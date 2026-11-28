@@ -946,7 +946,7 @@ function drTabla(b,head,rows){ const t=el('table','dtb'), tr=el('tr'); head.forE
   rows.forEach(r=>{ const f=el('tr'); if(r.tot) f.className='tot'; (r.c||r).forEach(v=>{ const td=el('td'); if(v instanceof Node) td.append(v); else td.textContent=v; f.append(td) }); t.append(f) }); b.append(t) }
 const DR_EST={approved:['Aprobado','ok'],validated:['Validado','ok'],rejected:['Rechazado','no'],withdrawn:['Retirado','no'],pending_review:['Por revisar','s-pending']};
 const drEstado=s=>{ const e=DR_EST[s]||[s||'—','no']; return badge(e[0],e[1]) };
-function drExtra(o,c){ c.textContent='';
+function drExtra(o,c,facturas){ c.textContent='';
   /* --- fotos */
   const F=DRM[o.id], bf=drBloque(c,'Fotos del trabajo'+(Array.isArray(F)&&F.length?' · '+F.length:''));
   if(F===undefined) bf.append(el('div','muted','Cargando fotos…'));
@@ -969,6 +969,18 @@ function drExtra(o,c){ c.textContent='';
     const mi=x&&x.mat_informe;
     if(mi&&mi.fuente&&mi.fuente!=='sin_materiales') drFila(bm,'En el informe al cliente',mi.fuente==='pendiente'?'No entra: falta ticket aprobado o autorización de AMJ':eur(mi.total)+(mi.fuente==='ticket'?' · ticket aprobado':' · autorizado por AMJ, sin ticket'),'tot');
   }
+  const bfCliente=drBloque(c,'Facturación al cliente');
+  if(facturas===undefined) bfCliente.append(el('div','muted','Cargando facturas…'));
+  else if(facturas===null) bfCliente.append(el('div','muted','No se pudo leer la facturación de esta orden. Vuelve a abrir la ficha.'));
+  else if(!facturas.length) bfCliente.append(el('div','muted','Sin facturas vinculadas a esta orden.'));
+  else for(const factura of facturas){
+    const importe=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
+    const total=importe(factura.total), cobrado=importe(factura.cobrado);
+    bfCliente.append(el('strong',null,factura.numero||factura.concepto||'Factura vinculada'));
+    drFila(bfCliente,'Total factura',total===null?'—':eur(total/100));
+    drFila(bfCliente,'Cobrado',cobrado===null?'—':eur(cobrado/100));
+    drFila(bfCliente,'Pendiente de cobro',total===null||cobrado===null?'—':eur((total-cobrado)/100),'tot');
+  }
   /* --- pago al técnico: lo mismo que la sección «Pagos a técnicos», para esta orden */
   const bp=drBloque(c,'Pago al técnico');
   if(o.test) bp.append(el('div','muted','Orden de prueba: no genera pago.'));
@@ -990,7 +1002,12 @@ function drExtra(o,c){ c.textContent='';
       if(r.external_invoice===true) bp.append(el('div','dsn','El técnico la facturó fuera de la app: no genera pendiente en la app y no se vuelve a pagar por aquí.'));
       else if(r.invoiced) bp.append(el('div','dsn','Incluida en una factura del técnico.')) } }
 }
-function drCarga(o,c){ drId=o.id; const pinta=()=>{ if(drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c) }; pinta();
+function drCarga(o,c){ drId=o.id; let facturas;
+  const pinta=()=>{ if(c.isConnected&&drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c,facturas) }; pinta();
+  rpc('amj_admin_hilo',{p_ref:o.ref}).then(datos=>{
+    const orden=datos?.ordenes?.find(fila=>String(fila.ref)===String(o.ref));
+    facturas=Array.isArray(orden?.factura_cliente)&&orden.factura_cliente.every(f=>f&&typeof f==='object')?orden.factura_cliente:null;
+  }).catch(()=>{ facturas=null }).then(pinta);
   const inl='('+o.id+')';
   Promise.all([rest('amj_service_media?select=id,order_id,object_path,content_type,created_at,caption&state=eq.verified&content_type=like.image%2F*&order_id=in.'+inl+'&order=created_at'),
     rest('amj_order_materials?select=order_id,position,description,quantity,unit_price,subtotal,iva,total&order_id=in.'+inl+'&order=position')])
