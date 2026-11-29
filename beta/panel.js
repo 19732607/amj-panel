@@ -973,6 +973,7 @@ function drExtra(o,c,facturas){ c.textContent='';
   }
   const bfCliente=drBloque(c,'Facturación al cliente');
   if(facturas===undefined) bfCliente.append(el('div','muted','Cargando facturas…'));
+  else if(facturas==='orden_pendiente') bfCliente.append(el('div','muted','Esta orden está pendiente de revisión. El informe de facturación solo incluye órdenes completadas.'));
   else if(facturas===null) bfCliente.append(el('div','muted','No se pudo leer la facturación de esta orden. Vuelve a abrir la ficha.'));
   else if(!facturas.length) bfCliente.append(el('div','muted','Sin facturas vinculadas a esta orden.'));
   else for(const factura of facturas){
@@ -1018,7 +1019,8 @@ function drCarga(o,c){ drId=o.id; let facturas;
     try{
       const datos=await rpc('amj_admin_hilo',{p_ref:o.ref});
       const orden=datos?.ordenes?.find(f=>String(f.ref)===String(o.ref));
-      if(orden?.factura_cliente===null) filas=[];
+      if(Array.isArray(datos?.ordenes)&&!orden&&o.st==='pending_review') filas='orden_pendiente';
+      else if(orden?.factura_cliente===null) filas=[];
       else if(Array.isArray(orden?.factura_cliente)&&orden.factura_cliente.every(f=>f&&typeof f==='object')) filas=orden.factura_cliente;
     }catch(_){}
     if(turno===lectura){ facturas=filas; pinta() }
