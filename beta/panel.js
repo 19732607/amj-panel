@@ -529,6 +529,7 @@ async function load(){
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s
        no debe borrar ni desenfocar lo que Antonio está escribiendo. */
     if(!payForm&&!ingForm) renderSec();
+    if(actualizarFacturaAbierta) await actualizarFacturaAbierta();
   }catch(e){
     if(e.message==='ACCESS_DENIED'){ showErr('Esta cuenta no es de administración. Entra con la cuenta de administrador de AMJ.'); logout(); }
     else if(e.status===400||e.message==='NO_SESSION'){ logout(); }
@@ -589,7 +590,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   const extra=el('div','dx'); c.append(extra);
   c.append(el('div','note','Las acciones (asignar, cancelar, ajustar horas) se hacen de momento desde la app.'));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
-function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null }
+function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null; actualizarFacturaAbierta=null }
 
 /* ---------- ficha de la orden: fotos, materiales con tickets y pago al técnico ----------
    Solo lectura. Usa las mismas lecturas que Informes (fotos verificadas y materiales de la orden), Materiales y tickets (histórico de tickets),
@@ -939,7 +940,7 @@ function ingPanel(clientes){ const f=ingForm; if(!f) return null; const c=el('di
   if(f.error){ const e=el('div',null,f.error); e.style.cssText='color:var(--no,#b4232a);font-size:13px;margin:4px 0 10px'; c.append(e) }
   const bar=el('div'); bar.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:4px';
   bar.append(ingBoton(ingBusy?'Guardando…':(f.tipo==='anular'?'Anular':'Guardar'),ingEnviar,true),ingBoton('Cancelar',ingCerrar)); c.append(bar); return c }
-const DRM={}, DRT={}; let drId=null;
+const DRM={}, DRT={}; let drId=null, actualizarFacturaAbierta=null;
 function drBloque(c,titulo){ c.append(el('h4','dsh',titulo)); const b=el('div','dsb'); c.append(b); return b }
 function drFila(b,k,v,cls){ const r=el('div','row'+(cls?' '+cls:'')), s=el('span'); if(v instanceof Node) s.append(v); else s.textContent=v; r.append(el('span',null,k),s); b.append(r) }
 function drTabla(b,head,rows){ const t=el('table','dtb'), tr=el('tr'); head.forEach(x=>tr.append(el('th',null,x))); t.append(tr);
@@ -977,6 +978,10 @@ function drExtra(o,c,facturas){ c.textContent='';
     const importe=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
     const total=importe(factura.total), cobrado=importe(factura.cobrado);
     bfCliente.append(el('strong',null,factura.numero||factura.concepto||'Factura vinculada'));
+    if(!String(factura.numero??'').trim()){
+      drFila(bfCliente,'Pendiente de facturación',total===null?'—':eur(total/100));
+      continue;
+    }
     drFila(bfCliente,'Total factura',total===null?'—':eur(total/100));
     drFila(bfCliente,'Cobrado',cobrado===null?'—':eur(cobrado/100));
     drFila(bfCliente,'Pendiente de cobro',total===null||cobrado===null?'—':eur((total-cobrado)/100),'tot');
@@ -1004,10 +1009,19 @@ function drExtra(o,c,facturas){ c.textContent='';
 }
 function drCarga(o,c){ drId=o.id; let facturas;
   const pinta=()=>{ if(c.isConnected&&drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c,facturas) }; pinta();
-  rpc('amj_admin_hilo',{p_ref:o.ref}).then(datos=>{
-    const orden=datos?.ordenes?.find(fila=>String(fila.ref)===String(o.ref));
-    facturas=Array.isArray(orden?.factura_cliente)&&orden.factura_cliente.every(f=>f&&typeof f==='object')?orden.factura_cliente:null;
-  }).catch(()=>{ facturas=null }).then(pinta);
+  let lectura=0;
+  actualizarFacturaAbierta=async ()=>{
+    const turno=++lectura;
+    let filas=null;
+    try{
+      const datos=await rpc('amj_admin_hilo',{p_ref:o.ref});
+      const orden=datos?.ordenes?.find(f=>String(f.ref)===String(o.ref));
+      if(orden?.factura_cliente===null) filas=[];
+      else if(Array.isArray(orden?.factura_cliente)&&orden.factura_cliente.every(f=>f&&typeof f==='object')) filas=orden.factura_cliente;
+    }catch(_){}
+    if(turno===lectura){ facturas=filas; pinta() }
+  };
+  actualizarFacturaAbierta();
   const inl='('+o.id+')';
   Promise.all([rest('amj_service_media?select=id,order_id,object_path,content_type,created_at,caption&state=eq.verified&content_type=like.image%2F*&order_id=in.'+inl+'&order=created_at'),
     rest('amj_order_materials?select=order_id,position,description,quantity,unit_price,subtotal,iva,total&order_id=in.'+inl+'&order=position')])
