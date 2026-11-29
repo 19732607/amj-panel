@@ -815,7 +815,8 @@ function finBloque(C){
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
   if(Number(fi.cuota_mensual)>0&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
-  nodos.push(kpis([[eur(entra),'entra sin IVA (cuota, extras y materiales)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'materiales pagados a técnicos (sin IVA)'],[eur(entra-mo-matT),'queda'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
+  const pagadoMat=cost.reduce((total,orden)=>total+Number(orden.materials_paid||0),0);
+  nodos.push(kpis([[eur(entra),'base del periodo, cobrada o pendiente (sin IVA)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'materiales reconocidos (sin IVA)'],[eur(pagadoMat),'materiales pagados de estas órdenes (IVA incluido)'],[eur(entra-mo-matT),'margen sobre costes reconocidos (sin IVA)'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
   if(!CTX||!HILO) nodos.push(src('Materiales: comprobando importes…'));
   const tb=c.querySelector('table'); nodos.forEach(n=>c.insertBefore(n,tb));
   const bar=el('div'); bar.style.cssText='margin:10px 0 4px'; bar.append(ingMini('＋ Extra de '+(fi.nombre||C.cod),()=>ingAbrir('extra',{soloCliente:C.cod})),ingMini('＋ Cuota fija',()=>ingAbrir('fijo',{soloCliente:C.cod}))); c.append(bar);
@@ -982,6 +983,7 @@ function drExtra(o,c,facturas){ c.textContent='';
       drFila(bfCliente,'Pendiente de facturación',total===null?'—':eur(total/100));
       continue;
     }
+    bfCliente.append(el('div','dsn','Importes de la factura completa. Si agrupa órdenes, el reparto por orden requiere el desglose del cierre.'));
     drFila(bfCliente,'Total factura',total===null?'—':eur(total/100));
     drFila(bfCliente,'Cobrado',cobrado===null?'—':eur(cobrado/100));
     drFila(bfCliente,'Pendiente de cobro',total===null||cobrado===null?'—':eur((total-cobrado)/100),'tot');
