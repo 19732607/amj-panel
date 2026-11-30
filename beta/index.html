@@ -192,7 +192,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <button type="button" class="nav" data-sec="clientes">⌂ Clientes e inmuebles</button>
  <div class="sec">DINERO</div>
  <button type="button" class="nav" data-sec="ingresos">↗ FINANCE por cliente</button>
- <button type="button" class="nav" data-sec="gastos">Gastos extra</button>
+ <button type="button" class="nav" data-sec="gastos">Gastos extra y facturas</button>
  <button type="button" class="nav" data-sec="pagos">€ Pagos a técnicos</button>
  <button type="button" class="nav" data-sec="materiales">🧾 Materiales y tickets</button>
  <div class="sec">CONTROL</div>
@@ -241,7 +241,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=finance9';
+  programa.src = 'panel.js?v=finance10';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

@@ -1035,7 +1035,7 @@ function vistaSaldoBanco(){
 const categoriasGasto=['Banco y comisiones','Seguros','Tributos y tasas','Servicios profesionales',
   'Tecnología y software','Publicidad','Telefonía e internet','Suministros','Transporte','Otros'];
 function nuevoEstadoGastos(){
-  return {mes:todayStr().slice(0,7),inicio:'',categoria:'',listado:null,peticion:0,cargando:false,
+  return {mes:todayStr().slice(0,7),inicio:'',vista:'extra',categoria:'',listado:null,peticion:0,cargando:false,
     errorLectura:'',mensaje:'',formulario:null,enviando:false};
 }
 let gastos=nuevoEstadoGastos();
@@ -1155,6 +1155,51 @@ function formularioGasto(f){
   formulario.onsubmit=ev=>{ev.preventDefault(); guardarGasto()};
   return formulario;
 }
+function vistaPagosConFactura(datos){
+  const pagos=datos.pagos_con_factura;
+  const aviso=texto=>{const p=el('p','muted',texto); p.setAttribute('role','status'); return [p]};
+  if(!Array.isArray(pagos)||datos.importe_con_factura==null)
+    return aviso('El desglose de pagos con factura todavía no está disponible para este periodo.');
+  const ids=new Set();
+  let total;
+  try{
+    total=centimosBanco(datos.importe_con_factura);
+    let suma=0;
+    for(const pago of pagos){
+      const importe=centimosBanco(pago.importe), banco=centimosBanco(pago.importe_bancario), comision=centimosBanco(pago.comision_extra);
+      if(!pago.id||ids.has(pago.id)||!pago.factura||!pago.proveedor||!/^\d{4}-\d{2}-\d{2}$/.test(pago.fecha_operacion)||
+          pago.fecha_operacion<datos.inicio_contable||pago.fecha_operacion.slice(0,7)!==gastos.mes||
+          importe<=0||comision<0||importe+comision!==banco) throw new Error('PAGO_INVALIDO');
+      ids.add(pago.id); suma+=importe;
+    }
+    if(suma!==total) throw new Error('TOTAL_INVALIDO');
+  }catch{
+    return aviso('Hay una diferencia en el desglose de pagos con factura. Actualiza el periodo para volver a consultarlo.');
+  }
+  const filas=pagos.map(pago=>{
+    const referencia=el('div',null,pago.factura);
+    if(pago.evidencia) referencia.append(el('div','muted',pago.evidencia));
+    if(pago.fuente){
+      try{
+        const u=new URL(pago.fuente);
+        if(u.protocol==='https:'&&!u.username&&!u.password&&['drive.google.com','docs.google.com','mail.google.com','chatgpt.com','airtable.com','www.airtable.com'].includes(u.hostname)){
+          const a=el('a',null,'Ver documento'); a.href=u.href; a.target='_blank'; a.rel='noopener noreferrer'; referencia.append(a);
+        }
+      }catch{}
+    }
+    const operacion=el('div',null,fechaTxt(pago.fecha_operacion));
+    if(pago.fecha_valor&&pago.fecha_valor!==pago.fecha_operacion) operacion.append(el('div','muted','Valor '+fechaTxt(pago.fecha_valor)));
+    const posicion=/^(\d+)\.(\d+)$/.exec(pago.apunte||'');
+    if(posicion) operacion.append(el('small','muted','Extracto pág. '+posicion[1]+', fila '+Number(posicion[2])));
+    const banco=el('div',null,pago.proveedor);
+    if(pago.concepto&&pago.concepto!==pago.proveedor) banco.append(el('div','muted',pago.concepto));
+    return [operacion,banco,referencia,pago.motivo||'—',eur(pago.importe),eur(pago.comision_extra),eur(pago.importe_bancario)];
+  });
+  const tabla=card('Pagos con factura',['Apunte bancario','Proveedor y concepto','Factura y soporte','Motivo anotado','Importe con factura','Comisión extra','Cargo bancario'],filas,
+    'No hay pagos con factura en este mes.');
+  tabla.classList.add('gasto-lista');
+  return [kpis([[eur(total/100),'Importe con factura del mes'],[pagos.length,'Pagos con factura']]),tabla];
+}
 function vistaGastos(){
   if(!gastos.listado&&!gastos.cargando&&!gastos.errorLectura) cargarGastos();
   const barra=el('div','card gasto-filtros'), mes=el('input');
@@ -1167,26 +1212,32 @@ function vistaGastos(){
   });
   const actualizar=ingMini('Actualizar',()=>{cargarGastos(); actualizarVistaGastos()});
   actualizar.disabled=gastos.cargando;
-  barra.append(campoGasto('Mes',mes),campoGasto('Filtrar por categoría',categoria),actualizar);
-  if(!gastos.formulario){
+  const vista=seleccionGasto([['extra','Gastos extra'],['factura','Pagos con factura']],gastos.vista,v=>{
+    gastos.vista=v; actualizarVistaGastos();
+  });
+  barra.append(campoGasto('Mes',mes),campoGasto('Vista',vista));
+  if(gastos.vista==='extra') barra.append(campoGasto('Filtrar por categoría',categoria));
+  barra.append(actualizar);
+  if(gastos.vista==='extra'&&!gastos.formulario){
     const nuevo=ingBoton('Registrar gasto',abrirGasto,true);
     nuevo.disabled=!gastos.listado||todayStr()<gastos.inicio; barra.append(nuevo);
   }
   const nodos=[vistaSaldoBanco(),barra];
   if(gastos.inicio) nodos.push(el('p','muted','FINANCE contabiliza gastos con fecha de operación desde el '+fechaTxt(gastos.inicio)+', inclusive.'));
   if(gastos.mensaje){ const aviso=el('p',null,gastos.mensaje); aviso.setAttribute('role','status'); nodos.push(aviso) }
-  if(gastos.formulario) nodos.push(formularioGasto(gastos.formulario));
+  if(gastos.formulario&&gastos.vista==='extra') nodos.push(formularioGasto(gastos.formulario));
   if(!gastos.listado){
     const aviso=el('p',gastos.errorLectura?'gasto-error':'muted',gastos.errorLectura||'Consultando los gastos del periodo…');
     aviso.setAttribute('role',gastos.errorLectura?'alert':'status'); nodos.push(aviso); return nodos;
   }
+  if(gastos.vista==='factura') return nodos.concat(vistaPagosConFactura(gastos.listado));
   const {gastos:registros,total}=gastos.listado;
   const visibles=gastos.categoria?registros.filter(g=>g.categoria===gastos.categoria):registros;
-  const cifras=[[eur(Number(total)),'Total de gastos del mes']];
+  const cifras=[[eur(Number(total)),'Total de gastos extra del mes']];
   if(gastos.categoria){ const centimos=visibles.reduce((s,g)=>s+Math.round(Number(g.importe)*100),0);
     cifras.push([eur(centimos/100),gastos.categoria]); }
   nodos.push(kpis(cifras));
-  const tabla=card('Gastos registrados',['Operación','Fecha valor','Categoría','Proveedor','Concepto','Importe','Referencia','Origen'],
+  const tabla=card('Gastos extra registrados',['Operación','Fecha valor','Categoría','Proveedor','Concepto','Importe','Referencia','Origen'],
     visibles.map(g=>[fechaTxt(g.fecha_operacion),g.fecha_valor?fechaTxt(g.fecha_valor):'—',g.categoria,g.proveedor,
       g.concepto,eur(Number(g.importe)),g.referencia||'—',g.origen==='extracto'?'Extracto bancario':'Manual']),
     gastos.categoria?'No hay gastos de esta categoría en el mes.':'No hay gastos registrados en el mes.');
@@ -1467,7 +1518,7 @@ const SECS={
        .sort((a,b)=>b.n-a.n||a.c.localeCompare(b.c));
      out.push(card(clName(g.cl)+' · '+g.ci+' · '+P_.length+(P_.length===1?' inmueble':' inmuebles')+' · '+conOrd+' con órdenes',['Piso','Dirección','Ciudad','Órdenes','Terminadas','Abiertas','Horas','Última'],rows)) });
    return out }],
- gastos:['FINANCE · Gastos extra',vistaGastos],
+ gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
  ingresos:['FINANCE · por cliente',()=>{ const out=[vistaSaldoBanco()];
    if(!ING) return [...out,el('div','empty','Cargando FINANCE…')]; repCtx(); repHilo();
    const CL=finDatos();
