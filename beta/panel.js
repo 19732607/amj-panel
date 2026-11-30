@@ -924,7 +924,7 @@ async function ingEnviar(){ const f=ingForm; let nombre, args, hecho;
 const categoriasGasto=['Banco y comisiones','Seguros','Tributos y tasas','Servicios profesionales',
   'Tecnología y software','Publicidad','Telefonía e internet','Suministros','Transporte','Otros'];
 function nuevoEstadoGastos(){
-  return {mes:todayStr().slice(0,7),categoria:'',listado:null,peticion:0,cargando:false,
+  return {mes:todayStr().slice(0,7),inicio:'',categoria:'',listado:null,peticion:0,cargando:false,
     errorLectura:'',mensaje:'',formulario:null,enviando:false};
 }
 let gastos=nuevoEstadoGastos();
@@ -933,10 +933,21 @@ async function cargarGastos(){
   const estado=gastos, peticion=++estado.peticion;
   estado.cargando=true; estado.errorLectura=''; estado.listado=null;
   try{
-    const datos=await rpc('amj_admin_gastos_extra_listar',{p_desde:estado.mes+'-01',p_hasta:mesFin(estado.mes)});
-    if(!Array.isArray(datos?.gastos)||!Number.isFinite(Number(datos.total))||Number(datos.numero)!==datos.gastos.length)
+    const primero=estado.mes+'-01';
+    const desde=estado.inicio>primero?estado.inicio:primero;
+    const datos=await rpc('amj_admin_gastos_extra_listar',{p_desde:desde,p_hasta:mesFin(estado.mes)});
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(datos?.inicio_contable)||!Array.isArray(datos.gastos)||
+       datos.gastos.some(g=>!g?.fecha_operacion||g.fecha_operacion<datos.inicio_contable)||
+       Number(datos.numero)!==datos.gastos.length||!Number.isFinite(Number(datos.total))||
+       Math.round(Number(datos.total)*100)!==datos.gastos.reduce((c,g)=>c+Math.round(Number(g.importe)*100),0))
       throw new Error('LISTADO_INCOMPLETO');
-    if(estado===gastos&&estado.peticion===peticion) estado.listado=datos;
+    if(estado!==gastos||estado.peticion!==peticion) return;
+    estado.inicio=datos.inicio_contable;
+    if(estado.mes<estado.inicio.slice(0,7)){
+      estado.mes=estado.inicio.slice(0,7);
+      return await cargarGastos();
+    }
+    estado.listado=datos;
   }catch(error){
     if(estado===gastos&&estado.peticion===peticion) estado.errorLectura=error.message==='ACCESS_DENIED'?
       'Tu cuenta no tiene permiso para consultar los gastos.':'No se pudieron leer todos los gastos del periodo. Pulsa «Actualizar» para reintentar.';
@@ -958,6 +969,7 @@ function seleccionGasto(opciones,actual,alCambiar){
   return selector;
 }
 function abrirGasto(){
+  if(!gastos.listado||todayStr()<gastos.inicio) return;
   gastos.formulario={id:nuevoId(),fecha:todayStr(),valor:'',categoria:'',proveedor:'',concepto:'',
     importe:'',referencia:'',origen:'manual',error:'',verificar:false};
   gastos.mensaje=''; actualizarVistaGastos();
@@ -965,6 +977,8 @@ function abrirGasto(){
 function errorGasto(error){
   const mensaje=String(error.message||'');
   if(/ACCESS_DENIED|NO_SESSION/.test(mensaje)) return 'La sesión no permite registrar este gasto. Revisa el acceso de administración.';
+  if(mensaje.includes('GASTO_ANTERIOR_AL_INICIO_CONTABLE')) return 'La fecha de operación es anterior al inicio contable de FINANCE.';
+  if(mensaje.includes('GASTO_YA_ARCHIVADO')) return 'Este movimiento ya figura en el archivo anterior al inicio de FINANCE. Comprueba su fecha y referencia.';
   if(mensaje.includes('GASTO_DUPLICADO_CON_DATOS_DISTINTOS')) return 'La referencia o el apunte ya están registrados con otros datos. Revisa el movimiento existente.';
   if(/GASTO_/.test(mensaje)) return 'El servidor ha rechazado los datos del gasto. Revisa la fecha, categoría, importe y referencia.';
   return '';
@@ -974,7 +988,8 @@ async function guardarGasto(){
   if(!f||estado.enviando) return;
   const importe=Number(f.importe.trim().replace(',','.'));
   let fallo='';
-  if(!f.fecha||f.fecha>todayStr()||f.fecha<'2015-01-01') fallo='Revisa la fecha de operación.';
+  if(!f.fecha||f.fecha>todayStr()||!estado.inicio) fallo='Revisa la fecha de operación.';
+  else if(f.fecha<estado.inicio) fallo='La fecha de operación debe ser igual o posterior al '+fechaTxt(estado.inicio)+'.';
   else if(f.valor&&f.valor<'2015-01-01') fallo='Revisa la fecha valor.';
   else if(!categoriasGasto.includes(f.categoria)||!f.proveedor.trim()||!f.concepto.trim()) fallo='Indica la categoría, el proveedor y el concepto.';
   else if(!/^\d+(?:[.,]\d{1,2})?$/.test(f.importe.trim())||!(importe>0&&importe<10000000)) fallo='Indica un importe positivo con un máximo de dos decimales.';
@@ -1011,7 +1026,7 @@ function formularioGasto(f){
   });
   referencia.required=f.origen==='extracto';
   campos.append(campoGasto('Origen',origen),
-    campoGasto('Fecha de operación',entrada('fecha','date',{required:true,max:todayStr()})),
+    campoGasto('Fecha de operación',entrada('fecha','date',{required:true,min:gastos.inicio,max:todayStr()})),
     campoGasto('Fecha valor (opcional)',entrada('valor','date',{min:'2015-01-01'})),
     campoGasto('Categoría',seleccionGasto([['','Seleccionar categoría'],...categoriasGasto.map(c=>[c,c])],f.categoria,v=>{f.categoria=v})),
     campoGasto('Proveedor',entrada('proveedor','text',{required:true,maxLength:120})),
@@ -1032,9 +1047,9 @@ function formularioGasto(f){
 function vistaGastos(){
   if(!gastos.listado&&!gastos.cargando&&!gastos.errorLectura) cargarGastos();
   const barra=el('div','card gasto-filtros'), mes=el('input');
-  mes.type='month'; mes.value=gastos.mes;
+  mes.type='month'; mes.value=gastos.mes; mes.min=gastos.inicio.slice(0,7); mes.disabled=!gastos.inicio;
   mes.onchange=()=>{if(/^\d{4}-\d{2}$/.test(mes.value)){
-    gastos.mes=mes.value; gastos.mensaje=''; cargarGastos(); actualizarVistaGastos();
+    gastos.mes=mes.value<mes.min?mes.min:mes.value; gastos.mensaje=''; cargarGastos(); actualizarVistaGastos();
   }};
   const categoria=seleccionGasto([['','Todas las categorías'],...categoriasGasto.map(c=>[c,c])],gastos.categoria,v=>{
     gastos.categoria=v; actualizarVistaGastos();
@@ -1042,8 +1057,12 @@ function vistaGastos(){
   const actualizar=ingMini('Actualizar',()=>{cargarGastos(); actualizarVistaGastos()});
   actualizar.disabled=gastos.cargando;
   barra.append(campoGasto('Mes',mes),campoGasto('Filtrar por categoría',categoria),actualizar);
-  if(!gastos.formulario) barra.append(ingBoton('Registrar gasto',abrirGasto,true));
+  if(!gastos.formulario){
+    const nuevo=ingBoton('Registrar gasto',abrirGasto,true);
+    nuevo.disabled=!gastos.listado||todayStr()<gastos.inicio; barra.append(nuevo);
+  }
   const nodos=[barra];
+  if(gastos.inicio) nodos.push(el('p','muted','FINANCE contabiliza gastos con fecha de operación desde el '+fechaTxt(gastos.inicio)+', inclusive.'));
   if(gastos.mensaje){ const aviso=el('p',null,gastos.mensaje); aviso.setAttribute('role','status'); nodos.push(aviso) }
   if(gastos.formulario) nodos.push(formularioGasto(gastos.formulario));
   if(!gastos.listado){
