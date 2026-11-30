@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Solicitudes web · Panel AMJ</title>
+<link rel="stylesheet" href="solicitudes.css">
+<script defer src="solicitudes.js"></script>
+</head>
+<body>
+<header><a id="volver" href="../">← Volver al Panel</a><span>AMJ Maintenance</span></header>
+<main>
+<h1>Solicitudes web</h1>
+<p id="estado" role="status">Comprobando la sesión…</p>
+<p id="aviso" role="alert" hidden></p>
+<nav aria-label="Páginas de solicitudes" hidden><button id="actualizar" type="button">Actualizar</button><button id="anterior" type="button">Anterior</button><button id="siguiente" type="button">Siguiente</button></nav>
+<div class="tabla" id="tabla" hidden tabindex="0" aria-label="Solicitudes y oportunidades">
+<table><caption>Solicitudes y oportunidades</caption><thead><tr><th scope="col">Solicitud</th><th scope="col">Servicio</th><th scope="col">Localidad</th><th scope="col">Responsable</th><th scope="col">Estado</th><th scope="col">Ficha en CRM</th></tr></thead><tbody id="filas"></tbody></table>
+</div>
+<p id="vacio" hidden>La bandeja no contiene solicitudes web en esta página.</p>
+</main></body></html>
