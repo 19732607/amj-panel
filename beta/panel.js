@@ -528,7 +528,7 @@ async function load(){
     lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; render(changed); fillFilters();
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s
        no debe borrar ni desenfocar lo que Antonio está escribiendo. */
-    if(!payForm&&!ingForm) renderSec();
+    if(!payForm&&!ingForm&&!(sec==='gastos'&&gastos.formulario)) renderSec();
   }catch(e){
     if(e.message==='ACCESS_DENIED'){ showErr('Esta cuenta no es de administración. Entra con la cuenta de administrador de AMJ.'); logout(); }
     else if(e.status===400||e.message==='NO_SESSION'){ logout(); }
@@ -705,6 +705,7 @@ const ING_ERR={
   ANULACION_NO_VALIDA:'Escribe el motivo de la anulación (al menos 5 letras).',
   COBRO_NO_VALIDO:'Revisa el importe cobrado (mayor que cero, dos decimales) y la fecha, que no puede ser futura.',
   COBRO_SUPERA_LO_FACTURADO:'Ese cobro supera lo que queda por cobrar de esa factura o cuota.',
+  COBRO_CAMBIADO:'Otro administrador actualizó este cobro. Cierra el formulario, actualiza el Panel y revisa la anotación.',
   COBRO_ANULADO:'Ese cobro está anulado y ya no se puede cambiar.',
   COBRO_NO_ENCONTRADO:'No encuentro ese cobro. Recarga el panel.',
   INGRESO_CON_COBROS:'Tiene cobros anotados. Anula antes sus cobros.',
@@ -825,7 +826,10 @@ function finBloque(C){
   const ids=new Set(C.items.map(i=>i.ref)), cobs=(ING.cobros||[]).filter(k=>!k.anulado_en&&ids.has(k.tipo==='fijo'?k.fijo_id:k.extra_id));
   if(cobs.length){ const tit={}; C.items.forEach(i=>{ tit[i.ref+'|'+(i.mes||'')]=i.titulo });
     const kc=card('Cobros anotados',['Fecha','Importe','De qué','Referencia',''],cobs.slice().reverse().map(k=>{ const de=tit[(k.tipo==='fijo'?k.fijo_id:k.extra_id)+'|'+(k.tipo==='fijo'?String(k.mes).slice(0,7):'')]||'—';
-      return [k.fecha?fechaTxt(k.fecha):'Sin fecha',eur(k.importe),de,k.referencia||'—',ingMini('Anular cobro',()=>ingAbrir('anular',{que:'cobro',id:k.id,titulo:'cobro de '+eur(k.importe)+' · '+de}))] }));
+      const acciones=el('span');
+      acciones.append(ingMini('Corregir cobro',()=>ingAbrir('corregirCobro',{cobro:k,titulo:de})),
+        ingMini('Anular cobro',()=>ingAbrir('anular',{que:'cobro',id:k.id,titulo:'cobro de '+eur(k.importe)+' · '+de})));
+      return [k.fecha?fechaTxt(k.fecha):'Sin fecha',eur(k.importe),de,k.referencia||'—',acciones] }));
     c.append(kc.querySelector('h3'),kc.querySelector('table')) }
   const ptAntes=C.costes.filter(x=>dayOf(x.finished_at)<d0).reduce((t,x)=>t+Number(x.pending_gross||0),0);
   const cc=card('Lo que cuesta en el periodo',['Órdenes hechas por técnicos','Mano de obra sin IVA','Materiales','Pendiente de pagar a técnicos (este periodo)','Pendiente de pagar a técnicos (periodos anteriores)'],[[cost.length,eur(mo),eur(mat),eur(pt),eur(ptAntes)]]);
@@ -854,6 +858,10 @@ function ingAbrir(tipo,dato){ ingMsg=null;
   else if(tipo==='fijo') ingForm={tipo,id:dato?dato.id:nuevoId(),nuevo:!dato,cliente:dato?dato.cliente:'',concepto:dato?dato.concepto:'Cuota mensual',importe:dato?String(dato.importe_mensual):'',iva:dato?String(Number(dato.iva_pct)):'21',desde:dato?dato.desde:'',hasta:dato&&dato.hasta?dato.hasta:'',notas:dato&&dato.notas?dato.notas:'',error:''};
   else if(tipo==='extra') ingForm={tipo,id:dato?dato.id:nuevoId(),nuevo:!dato,cliente:dato?dato.cliente:'',fecha:dato?dato.fecha:hoyISO(),concepto:dato?dato.concepto:'',importe:dato?String(dato.importe):'',iva:dato?String(Number(dato.iva_pct)):'21',orden:dato&&dato.orden_ref?String(dato.orden_ref):'',factura:dato&&dato.numero_factura?dato.numero_factura:'',notas:dato&&dato.notas?dato.notas:'',error:''};
   else if(tipo==='mes') ingForm={tipo,f:dato.f,mes:dato.m||todayStr().slice(0,7),importe:dato.imp!=null?String(dato.imp):'',motivo:'',error:''};
+  else if(tipo==='corregirCobro'){
+    const cobro=dato.cobro;
+    ingForm={tipo,original:cobro,titulo:dato.titulo,fecha:cobro.fecha||'',referencia:cobro.referencia||'',notas:cobro.notas||'',error:''};
+  }
   else if(tipo==='cobro') ingForm={tipo,id:nuevoId(),que:dato.clase,ref:dato.ref,mes:dato.mes,titulo:dato.titulo,total:dato.tot,pend:dato.pend,importe:dato.pend.toFixed(2),fecha:'',referencia:dato.doc&&dato.doc!=='—'?(dato.clase==='extra'?'Factura '+dato.doc:dato.doc):'',notas:'',error:''};
   else ingForm={tipo:'anular',que:dato.que,id:dato.id,titulo:dato.titulo,motivo:'',error:''};
   renderSec(); const b=$('obody'); if(b&&b.scrollIntoView) b.scrollIntoView({block:'start'}) }
@@ -890,6 +898,15 @@ async function ingEnviar(){ const f=ingForm; let nombre, args, hecho;
         .catch(e=>{ f.error=ingErrTxt((e&&e.message)||'') }).finally(()=>{ ingBusy=false; renderSec() }); return }
     nombre='amj_admin_ingreso_facturar'; args={p_tipo:f.que,p_ref:f.ref,p_mes:f.mes?f.mes+'-01':null,p_factura:f.factura.trim(),p_fecha:f.fecha};
     hecho='Facturado: '+f.titulo+' · factura '+f.factura.trim()+'.' }
+  else if(f.tipo==='corregirCobro'){
+    if(f.fecha&&f.fecha>hoyISO()) return ingFallo('La fecha del cobro no puede ser futura.');
+    const original=f.original;
+    nombre='amj_admin_cobro_conciliar';
+    args={p_id:original.id,p_fecha_previa:original.fecha||null,p_referencia_previa:original.referencia||null,
+      p_notas_previas:original.notas||null,p_fecha:f.fecha||null,
+      p_referencia:f.referencia.trim()||null,p_notas:f.notas.trim()||null};
+    hecho='Cobro actualizado: '+eur(original.importe)+' · '+f.titulo+'.';
+  }
   else if(f.tipo==='cobro'){
     if(!(imp>0)) return ingFallo('Escribe lo cobrado, IVA incluido.'); if(imp>f.pend+0.004) return ingFallo('No puedes anotar más de lo que queda por cobrar: '+eur(f.pend)+'.');
     if(f.fecha&&f.fecha>hoyISO()) return ingFallo('La fecha del cobro no puede ser futura.');
@@ -903,6 +920,149 @@ async function ingEnviar(){ const f=ingForm; let nombre, args, hecho;
     try{ ING=await rpc('amj_admin_ingresos',{}) }catch(_){ ING=null }
     ingBusy=false; renderSec() }
   catch(e){ ingBusy=false; f.error=ingErrTxt((e&&e.message)||''); renderSec() } }
+/* Gastos generales de AMJ. Los periodos y los importes corresponden al movimiento de salida. */
+const categoriasGasto=['Banco y comisiones','Seguros','Tributos y tasas','Servicios profesionales',
+  'Tecnología y software','Publicidad','Telefonía e internet','Suministros','Transporte','Otros'];
+function nuevoEstadoGastos(){
+  return {mes:todayStr().slice(0,7),categoria:'',listado:null,peticion:0,cargando:false,
+    errorLectura:'',mensaje:'',formulario:null,enviando:false};
+}
+let gastos=nuevoEstadoGastos();
+function actualizarVistaGastos(){ if(sec==='gastos'&&session) renderSec() }
+async function cargarGastos(){
+  const estado=gastos, peticion=++estado.peticion;
+  estado.cargando=true; estado.errorLectura=''; estado.listado=null;
+  try{
+    const datos=await rpc('amj_admin_gastos_extra_listar',{p_desde:estado.mes+'-01',p_hasta:mesFin(estado.mes)});
+    if(!Array.isArray(datos?.gastos)||!Number.isFinite(Number(datos.total))||Number(datos.numero)!==datos.gastos.length)
+      throw new Error('LISTADO_INCOMPLETO');
+    if(estado===gastos&&estado.peticion===peticion) estado.listado=datos;
+  }catch(error){
+    if(estado===gastos&&estado.peticion===peticion) estado.errorLectura=error.message==='ACCESS_DENIED'?
+      'Tu cuenta no tiene permiso para consultar los gastos.':'No se pudieron leer todos los gastos del periodo. Pulsa «Actualizar» para reintentar.';
+  }finally{
+    if(estado===gastos&&estado.peticion===peticion){ estado.cargando=false; actualizarVistaGastos() }
+  }
+}
+function campoGasto(nombre,control){
+  const etiqueta=el('label','gasto-campo');
+  control.setAttribute('aria-label',nombre);
+  etiqueta.append(el('span',null,nombre),control);
+  return etiqueta;
+}
+function seleccionGasto(opciones,actual,alCambiar){
+  const selector=el('select');
+  for(const [valor,nombre] of opciones) selector.add(new Option(nombre,valor));
+  selector.value=actual;
+  selector.onchange=()=>alCambiar(selector.value);
+  return selector;
+}
+function abrirGasto(){
+  gastos.formulario={id:nuevoId(),fecha:todayStr(),valor:'',categoria:'',proveedor:'',concepto:'',
+    importe:'',referencia:'',origen:'manual',error:'',verificar:false};
+  gastos.mensaje=''; actualizarVistaGastos();
+}
+function errorGasto(error){
+  const mensaje=String(error.message||'');
+  if(/ACCESS_DENIED|NO_SESSION/.test(mensaje)) return 'La sesión no permite registrar este gasto. Revisa el acceso de administración.';
+  if(mensaje.includes('GASTO_DUPLICADO_CON_DATOS_DISTINTOS')) return 'La referencia o el apunte ya están registrados con otros datos. Revisa el movimiento existente.';
+  if(/GASTO_/.test(mensaje)) return 'El servidor ha rechazado los datos del gasto. Revisa la fecha, categoría, importe y referencia.';
+  return '';
+}
+async function guardarGasto(){
+  const estado=gastos, f=estado.formulario;
+  if(!f||estado.enviando) return;
+  const importe=Number(f.importe.trim().replace(',','.'));
+  let fallo='';
+  if(!f.fecha||f.fecha>todayStr()||f.fecha<'2015-01-01') fallo='Revisa la fecha de operación.';
+  else if(f.valor&&f.valor<'2015-01-01') fallo='Revisa la fecha valor.';
+  else if(!categoriasGasto.includes(f.categoria)||!f.proveedor.trim()||!f.concepto.trim()) fallo='Indica la categoría, el proveedor y el concepto.';
+  else if(!/^\d+(?:[.,]\d{1,2})?$/.test(f.importe.trim())||!(importe>0&&importe<10000000)) fallo='Indica un importe positivo con un máximo de dos decimales.';
+  else if(f.origen==='extracto'&&!f.referencia.trim()) fallo='Los gastos de extracto necesitan una referencia de movimiento.';
+  if(fallo){ f.error=fallo; actualizarVistaGastos(); return }
+  estado.enviando=true; f.error=''; actualizarVistaGastos();
+  try{
+    const resultado=await rpcW('amj_admin_gasto_extra_guardar',{p_id:f.id,p_fecha_operacion:f.fecha,p_fecha_valor:f.valor||null,
+      p_categoria:f.categoria,p_proveedor:f.proveedor.trim(),p_concepto:f.concepto.trim(),p_importe:importe,
+      p_referencia:f.referencia.trim()||null,p_origen:f.origen});
+    if(!resultado?.id||!['creado','sin_cambios'].includes(resultado.resultado)) throw new Error('RESPUESTA_INESPERADA');
+    if(gastos!==estado) return;
+    estado.mensaje=resultado.resultado==='sin_cambios'?'El gasto ya estaba registrado.':'Gasto registrado.';
+    estado.formulario=null; estado.mes=f.fecha.slice(0,7); estado.categoria='';
+    await cargarGastos();
+  }catch(error){
+    if(gastos!==estado) return;
+    const conocido=errorGasto(error);
+    f.verificar=!conocido;
+    f.error=conocido||'No se ha podido confirmar el registro. Pulsa «Reintentar» para comprobar el mismo gasto.';
+  }finally{
+    if(gastos===estado){ estado.enviando=false; actualizarVistaGastos() }
+  }
+}
+function formularioGasto(f){
+  const formulario=el('form','card gasto-form');
+  formulario.append(el('h3',null,'Registrar gasto'));
+  const campos=el('fieldset','gasto-campos');
+  campos.disabled=gastos.enviando||f.verificar;
+  const entrada=(clave,tipo,atributos={})=>payEntrada(f[clave],v=>{f[clave]=v},tipo,atributos);
+  const referencia=entrada('referencia','text',{maxLength:140});
+  const origen=seleccionGasto([['manual','Manual'],['extracto','Extracto bancario']],f.origen,v=>{
+    f.origen=v; referencia.required=v==='extracto';
+  });
+  referencia.required=f.origen==='extracto';
+  campos.append(campoGasto('Origen',origen),
+    campoGasto('Fecha de operación',entrada('fecha','date',{required:true,max:todayStr()})),
+    campoGasto('Fecha valor (opcional)',entrada('valor','date',{min:'2015-01-01'})),
+    campoGasto('Categoría',seleccionGasto([['','Seleccionar categoría'],...categoriasGasto.map(c=>[c,c])],f.categoria,v=>{f.categoria=v})),
+    campoGasto('Proveedor',entrada('proveedor','text',{required:true,maxLength:120})),
+    campoGasto('Concepto',entrada('concepto','text',{required:true,maxLength:300})),
+    campoGasto('Importe en euros',entrada('importe','text',{required:true,inputMode:'decimal',placeholder:'0,00'})),
+    campoGasto('Referencia del movimiento',referencia));
+  formulario.append(campos);
+  if(f.error){ const error=el('p','gasto-error',f.error); error.setAttribute('role','alert'); formulario.append(error) }
+  const acciones=el('div','gasto-acciones');
+  const guardar=el('button','gasto-primario',gastos.enviando?'Guardando…':f.verificar?'Reintentar':'Guardar gasto');
+  guardar.type='submit'; guardar.disabled=gastos.enviando;
+  const cancelar=ingMini('Cancelar',()=>{gastos.formulario=null; actualizarVistaGastos()});
+  cancelar.type='button'; cancelar.disabled=gastos.enviando;
+  acciones.append(guardar,cancelar); formulario.append(acciones);
+  formulario.onsubmit=ev=>{ev.preventDefault(); guardarGasto()};
+  return formulario;
+}
+function vistaGastos(){
+  if(!gastos.listado&&!gastos.cargando&&!gastos.errorLectura) cargarGastos();
+  const barra=el('div','card gasto-filtros'), mes=el('input');
+  mes.type='month'; mes.value=gastos.mes;
+  mes.onchange=()=>{if(/^\d{4}-\d{2}$/.test(mes.value)){
+    gastos.mes=mes.value; gastos.mensaje=''; cargarGastos(); actualizarVistaGastos();
+  }};
+  const categoria=seleccionGasto([['','Todas las categorías'],...categoriasGasto.map(c=>[c,c])],gastos.categoria,v=>{
+    gastos.categoria=v; actualizarVistaGastos();
+  });
+  const actualizar=ingMini('Actualizar',()=>{cargarGastos(); actualizarVistaGastos()});
+  actualizar.disabled=gastos.cargando;
+  barra.append(campoGasto('Mes',mes),campoGasto('Filtrar por categoría',categoria),actualizar);
+  if(!gastos.formulario) barra.append(ingBoton('Registrar gasto',abrirGasto,true));
+  const nodos=[barra];
+  if(gastos.mensaje){ const aviso=el('p',null,gastos.mensaje); aviso.setAttribute('role','status'); nodos.push(aviso) }
+  if(gastos.formulario) nodos.push(formularioGasto(gastos.formulario));
+  if(!gastos.listado){
+    const aviso=el('p',gastos.errorLectura?'gasto-error':'muted',gastos.errorLectura||'Consultando los gastos del periodo…');
+    aviso.setAttribute('role',gastos.errorLectura?'alert':'status'); nodos.push(aviso); return nodos;
+  }
+  const {gastos:registros,total}=gastos.listado;
+  const visibles=gastos.categoria?registros.filter(g=>g.categoria===gastos.categoria):registros;
+  const cifras=[[eur(Number(total)),'Total de gastos del mes']];
+  if(gastos.categoria){ const centimos=visibles.reduce((s,g)=>s+Math.round(Number(g.importe)*100),0);
+    cifras.push([eur(centimos/100),gastos.categoria]); }
+  nodos.push(kpis(cifras));
+  const tabla=card('Gastos registrados',['Operación','Fecha valor','Categoría','Proveedor','Concepto','Importe','Referencia','Origen'],
+    visibles.map(g=>[fechaTxt(g.fecha_operacion),g.fecha_valor?fechaTxt(g.fecha_valor):'—',g.categoria,g.proveedor,
+      g.concepto,eur(Number(g.importe)),g.referencia||'—',g.origen==='extracto'?'Extracto bancario':'Manual']),
+    gastos.categoria?'No hay gastos de esta categoría en el mes.':'No hay gastos registrados en el mes.');
+  tabla.classList.add('gasto-lista'); nodos.push(tabla); return nodos;
+}
+
 function ingFallo(t){ ingForm.error=t; renderSec() }
 function ingBoton(txt,fn,primario){ const b=el('button',null,txt); b.disabled=ingBusy;
   b.style.cssText='border:1px solid var(--line);border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer;'+(primario?'background:var(--az,#0b3b6f);color:#fff;border-color:transparent':'background:#fff');
@@ -928,6 +1088,12 @@ function ingPanel(clientes){ const f=ingForm; if(!f) return null; const c=el('di
   else if(f.tipo==='factura'){ c.append(el('h3',null,'Anotar factura · '+f.titulo));
     c.append(src('Total con IVA: '+eur(f.total)+'. Al anotar la factura pasa de «Pendiente de facturación» a «Facturado». El cobro se anota después, cuando entre el dinero.'));
     fila.append(campo('N.º de factura',payEntrada(f.factura,v=>{f.factura=v},'text',{maxLength:60,placeholder:'075/26/57'})),campo('Fecha de la factura',payEntrada(f.fecha,v=>{f.fecha=v},'date'))) }
+  else if(f.tipo==='corregirCobro'){
+    c.append(el('h3',null,'Corregir cobro · '+f.titulo),src('Importe registrado: '+eur(f.original.importe)+'.'));
+    fila.append(campo('Fecha del cobro (opcional)',payEntrada(f.fecha,v=>{f.fecha=v},'date',{ariaLabel:'Fecha del cobro'})),
+      campo('Referencia',payEntrada(f.referencia,v=>{f.referencia=v},'text',{ariaLabel:'Referencia',maxLength:120})),
+      campo('Notas',payEntrada(f.notas,v=>{f.notas=v},'text',{ariaLabel:'Notas',maxLength:1000})));
+  }
   else if(f.tipo==='cobro'){ c.append(el('h3',null,'Anotar cobro · '+f.titulo));
     c.append(src('Lo que ha entrado en el banco, IVA INCLUIDO. Facturado: '+eur(f.total)+' · queda por cobrar: '+eur(f.pend)+'. Si te pagan en dos veces, anota cada cobro por separado. La fecha puede quedar vacía si ahora no la sabes.'));
     fila.append(campo('Cobrado, IVA incluido',payEntrada(f.importe,v=>{f.importe=v},'text',{inputMode:'decimal'})),campo('Fecha del cobro (opcional)',payEntrada(f.fecha,v=>{f.fecha=v},'date')),
@@ -1171,8 +1337,10 @@ const SECS={
        .sort((a,b)=>b.n-a.n||a.c.localeCompare(b.c));
      out.push(card(clName(g.cl)+' · '+g.ci+' · '+P_.length+(P_.length===1?' inmueble':' inmuebles')+' · '+conOrd+' con órdenes',['Piso','Dirección','Ciudad','Órdenes','Terminadas','Abiertas','Horas','Última'],rows)) });
    return out }],
+ gastos:['FINANCE · Gastos extra',vistaGastos],
  ingresos:['FINANCE · por cliente',()=>{ if(!ING) return [el('div','empty','Cargando FINANCE…')]; repCtx(); repHilo();
    const out=[], CL=finDatos();
+   out.push(ingMini('Gastos extra',()=>document.querySelector('.nav[data-sec="gastos"]').click()));
    /* Resumen: una tarjeta por cliente con lo que tiene pendiente; nunca un total que mezcle clientes. */
    out.push(kpis(CL.map(C=>{ const pf=C.items.filter(i=>i.e==='pf').reduce((t,i)=>t+i.tot,0), pc=C.items.filter(i=>i.e==='fp'||i.e==='fx').reduce((t,i)=>t+i.pend,0), nom=C.fi.nombre||C.cod;
      if(pf<0.005&&pc<0.005) return ['Al día',nom+': nada pendiente de facturar ni de cobrar'];
@@ -1480,8 +1648,10 @@ function nwSummary(){
 }
 
 /* ---------- arranque ---------- */
-function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false; load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false;
+  if(new URLSearchParams(location.search).get('seccion')==='gastos') document.querySelector('.nav[data-sec="gastos"]').click();
+  load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
+function logout(){ gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }

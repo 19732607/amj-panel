@@ -154,6 +154,13 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .dsb .row.tot span{font-weight:700;color:var(--txt)}
 .dsb .row span:last-child{text-align:right}
 .drawer .rth{width:112px;height:112px}
+
+.gasto-filtros,.gasto-acciones{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+.gasto-filtros{padding:14px}.gasto-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;padding:0;margin:12px 0 16px;border:0}
+.gasto-campo{display:grid;gap:5px;align-content:start;min-width:0}.gasto-campo span{font-size:13px;color:var(--muted)}
+.gasto-campo input,.gasto-campo select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:var(--card);color:var(--txt);font:inherit}
+.gasto-error{color:var(--redT)}.gasto-primario{background:var(--navy);border:0;border-radius:9px;padding:10px 16px;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.gasto-primario:disabled{opacity:.65}.gasto-lista{max-width:100%;overflow-x:auto}.gasto-lista td{overflow-wrap:anywhere}
 </style>
 <script defer src="../solicitudes/navegacion.js"></script>
 </head>
@@ -174,6 +181,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <button type="button" class="nav" data-sec="clientes">⌂ Clientes e inmuebles</button>
  <div class="sec">DINERO</div>
  <button type="button" class="nav" data-sec="ingresos">↗ FINANCE por cliente</button>
+ <button type="button" class="nav" data-sec="gastos">Gastos extra</button>
  <button type="button" class="nav" data-sec="pagos">€ Pagos a técnicos</button>
  <button type="button" class="nav" data-sec="materiales">🧾 Materiales y tickets</button>
  <div class="sec">CONTROL</div>
@@ -222,7 +230,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=finance5';
+  programa.src = 'panel.js?v=finance7';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

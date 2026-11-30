@@ -16,8 +16,14 @@
     });
   }
   form.add(new Option(inbox.textContent.trim(),'solicitudes'),1);
+  const gastos=document.getElementById('gastos-extra');
+  if(gastos){
+    const pagos=Array.from(form.options).find(option=>option.value==='pagos');
+    form.add(new Option(gastos.textContent.trim(),'gastos'),pagos||null);
+  }
   form.value='ordenes';
   form.addEventListener('change',()=>{
+    if(form.value==='gastos'&&gastos){location.assign(gastos.href);return}
     if(form.value==='solicitudes'){location.assign(inbox.href);return}
     sections.find(button=>button.dataset.sec===form.value)?.click();
   });
