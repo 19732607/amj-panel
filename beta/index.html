@@ -155,6 +155,17 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .dsb .row span:last-child{text-align:right}
 .drawer .rth{width:112px;height:112px}
 
+
+.banco-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.banco-cab h3{margin:0}
+.banco-actualizar{padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--navy);cursor:pointer;font:inherit;font-size:12.5px}
+.banco-fuente,.banco-cuadra,.banco-diferencia{font-size:13px;margin:7px 0}.banco-fuente{color:var(--muted)}
+.banco dl{margin:10px 0}.banco dt{color:var(--muted);font-size:13px}.banco dd{margin:3px 0 0;color:var(--navy);font-weight:650;font-variant-numeric:tabular-nums}
+.banco-saldos,.banco-movimientos{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+.banco-saldos{padding:10px 0;border-bottom:1px solid var(--line)}.banco-saldos dd{font-size:clamp(18px,2.2vw,26px)}.banco h4{font-size:14px;margin:14px 0 6px}
+.banco-cuadra{color:var(--greenT)}.banco-diferencia{color:var(--redT);font-weight:700}
+.banco-detalle{border-top:1px solid var(--line);margin-top:10px;padding-top:9px}.banco-detalle summary{color:var(--navy);cursor:pointer;font-weight:600;font-size:13.5px}
+.banco-desglose{max-width:480px}.banco-desglose div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:3px 0}.banco-desglose dd{text-align:right;white-space:nowrap}.banco-desglose small{display:block;margin:3px 0 4px;font-size:12px;line-height:1.35}
+
 .gasto-filtros,.gasto-acciones{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
 .gasto-filtros{padding:14px}.gasto-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;padding:0;margin:12px 0 16px;border:0}
 .gasto-campo{display:grid;gap:5px;align-content:start;min-width:0}.gasto-campo span{font-size:13px;color:var(--muted)}
@@ -230,7 +241,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=finance8';
+  programa.src = 'panel.js?v=finance9';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

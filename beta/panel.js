@@ -815,7 +815,8 @@ function finBloque(C){
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
   if(Number(fi.cuota_mensual)>0&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
-  nodos.push(kpis([[eur(entra),'entra sin IVA (cuota, extras y materiales)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'materiales pagados a técnicos (sin IVA)'],[eur(entra-mo-matT),'queda'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
+  nodos.push(kpis([[eur(entra),'Importe del periodo sin IVA (cuota, extras y materiales)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'coste de materiales de técnicos (sin IVA)'],[eur(entra-mo-matT),'Margen estimado antes de gastos generales'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
+  nodos.push(src('El margen incluye importes pendientes de facturar o cobrar. Se calcula con las bases del periodo y descuenta la mano de obra y los materiales de los técnicos.'));
   if(!CTX||!HILO) nodos.push(src('Materiales: comprobando importes…'));
   const tb=c.querySelector('table'); nodos.forEach(n=>c.insertBefore(n,tb));
   const bar=el('div'); bar.style.cssText='margin:10px 0 4px'; bar.append(ingMini('＋ Extra de '+(fi.nombre||C.cod),()=>ingAbrir('extra',{soloCliente:C.cod})),ingMini('＋ Cuota fija',()=>ingAbrir('fijo',{soloCliente:C.cod}))); c.append(bar);
@@ -920,6 +921,116 @@ async function ingEnviar(){ const f=ingForm; let nombre, args, hecho;
     try{ ING=await rpc('amj_admin_ingresos',{}) }catch(_){ ING=null }
     ingBusy=false; renderSec() }
   catch(e){ ingBusy=false; f.error=ingErrTxt((e&&e.message)||''); renderSec() } }
+/* Saldo de la cuenta de empresa. El último extracto es común a todos los clientes y periodos de facturación. */
+let banco={estado:'inicial',extracto:null,detalle:false};
+const eurosBanco=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',useGrouping:'always'});
+function centimosBanco(valor){
+  if((typeof valor!=='number'&&typeof valor!=='string')||!/^[-+]?\d+(?:\.\d{1,2})?$/.test(String(valor))) throw new Error('EXTRACTO_INVALIDO');
+  const centimos=Math.round(Number(valor)*100);
+  if(!Number.isSafeInteger(centimos)) throw new Error('EXTRACTO_INVALIDO');
+  return centimos;
+}
+function leerExtracto(datos){
+  if(!datos||!Object.hasOwn(datos,'extracto')) throw new Error('EXTRACTO_INVALIDO');
+  if(datos.extracto===null) return null;
+  const e=datos.extracto;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(e.desde)||!/^\d{4}-\d{2}-\d{2}$/.test(e.hasta)||e.desde>e.hasta||
+     !/(?:Z|[+-]\d{2}:\d{2})$/i.test(e.emitido_en)||!Number.isFinite(Date.parse(e.emitido_en))) throw new Error('EXTRACTO_INVALIDO');
+  const resultado={desde:e.desde,hasta:e.hasta,emitido_en:e.emitido_en};
+  for(const campo of ['saldo_apertura','entradas','salidas','saldo_contable','saldo_disponible','retenciones']){
+    resultado[campo]=centimosBanco(e[campo]);
+  }
+  if(resultado.entradas<0||resultado.salidas<0||resultado.retenciones<0) throw new Error('EXTRACTO_INVALIDO');
+  for(const campo of ['numero_entradas','numero_salidas']){
+    if(!Number.isSafeInteger(e[campo])||e[campo]<0) throw new Error('EXTRACTO_INVALIDO');
+    resultado[campo]=e[campo];
+  }
+  if(e.saldo_consolidado!=null) resultado.saldo_consolidado=centimosBanco(e.saldo_consolidado);
+  if(e.puente!=null){
+    try{
+      const p={};
+      for(const campo of ['cobros_panel','otros_abonos','gastos_extra','otras_salidas']){
+        p[campo]=centimosBanco(e.puente[campo]);
+        if(p[campo]<0) throw new Error('DESGLOSE_INVALIDO');
+      }
+      for(const campo of ['abonos_cliente_sin_vinculo','devoluciones','pagos_tecnicos']){
+        if(e.puente[campo]==null) continue;
+        p[campo]=centimosBanco(e.puente[campo]);
+        if(p[campo]<0) throw new Error('DESGLOSE_INVALIDO');
+      }
+      if((p.abonos_cliente_sin_vinculo||0)+(p.devoluciones||0)>p.otros_abonos||(p.pagos_tecnicos||0)>p.otras_salidas) throw new Error('DESGLOSE_INVALIDO');
+      p.cotejado_en=e.puente.cotejado_en;
+      if(p.cobros_panel+p.otros_abonos!==resultado.entradas||p.gastos_extra+p.otras_salidas!==resultado.salidas) throw new Error('DESGLOSE_INVALIDO');
+      resultado.puente=p;
+    }catch(_){ resultado.errorDesglose=true }
+  }
+  return resultado;
+}
+async function cargarSaldoBanco(){
+  const solicitud=banco;
+  if(solicitud.estado==='cargando') return;
+  solicitud.estado='cargando'; solicitud.extracto=null;
+  function actualizar(){const tarjeta=$('saldo-cuenta-amj'); if(solicitud===banco&&tarjeta) tarjeta.replaceWith(vistaSaldoBanco())}
+  actualizar();
+  try{ solicitud.extracto=leerExtracto(await rpc('amj_admin_saldo_bancario',{})); solicitud.estado='listo' }
+  catch(error){ solicitud.estado=error.message==='ACCESS_DENIED'?'denegado':'error' }
+  actualizar();
+}
+function vistaSaldoBanco(){
+  const c=el('section','card banco'); c.id='saldo-cuenta-amj';
+  c.setAttribute('aria-labelledby','titulo-saldo-cuenta');
+  const cabecera=el('div','banco-cab'), titulo=el('h3',null,'Saldo de la cuenta de empresa'); titulo.id='titulo-saldo-cuenta';
+  cabecera.append(titulo); c.append(cabecera);
+  if(banco.estado==='inicial') cargarSaldoBanco();
+  if(banco.estado!=='cargando'){
+    const boton=el('button','banco-actualizar','Consultar último extracto'); boton.type='button'; boton.onclick=cargarSaldoBanco; cabecera.append(boton);
+  }
+  const e=banco.extracto;
+  if(!e){
+    const mensajes={cargando:'Consultando el último extracto…',listo:'Aún no hay un extracto bancario registrado.',denegado:'Tu cuenta no tiene permiso para consultar el extracto.',error:'No se pudo verificar el extracto. Vuelve a consultarlo.'};
+    const problema=banco.estado==='error'||banco.estado==='denegado';
+    const aviso=el('p',problema?'gasto-error':'muted',mensajes[banco.estado]); aviso.setAttribute('role',problema?'alert':'status'); c.append(aviso); return c;
+  }
+  const fechaHora=instante=>new Date(instante).toLocaleString('es-ES',{timeZone:TZ,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const formato=cents=>eurosBanco.format(cents/100);
+  const fila=(nombre,valor)=>{const f=el('div');f.append(el('dt',null,nombre),el('dd',null,formato(valor)));return f};
+  c.append(el('p','banco-fuente','Último extracto del '+fechaHora(e.emitido_en)+' (Madrid). Actualización por extracto.'));
+  const saldos=el('dl','banco-saldos');
+  saldos.append(fila('Saldo contable',e.saldo_contable),fila('Saldo disponible',e.saldo_disponible),fila('Retenciones',e.retenciones)); c.append(saldos);
+  c.append(el('h4',null,'Movimientos del '+fechaTxt(e.desde)+' al '+fechaTxt(e.hasta)));
+  const suma=e.saldo_apertura+e.entradas-e.salidas;
+  const mov=el('dl','banco-movimientos');
+  mov.append(fila('Saldo de apertura',e.saldo_apertura),fila('Entradas ('+e.numero_entradas+')',e.entradas),fila('Salidas ('+e.numero_salidas+')',-e.salidas),fila('Saldo calculado',suma));
+  c.append(mov);
+  const diferencia=suma-e.saldo_contable;
+  const contraste=el('p',diferencia?'banco-diferencia':'banco-cuadra','Diferencia con el saldo contable del extracto: '+formato(diferencia));
+  if(diferencia) contraste.setAttribute('role','alert');
+  c.append(contraste);
+  if(e.errorDesglose){
+    const aviso=el('p','banco-diferencia','El desglose de movimientos vinculados a FINANCE requiere revisión.'); aviso.setAttribute('role','alert'); c.append(aviso);
+  }
+  if(e.puente||e.saldo_consolidado!=null){
+    const detalle=el('details','banco-detalle'); detalle.open=banco.detalle;
+    detalle.ontoggle=()=>{if(detalle.isConnected) banco.detalle=detalle.open};
+    detalle.append(el('summary',null,'Ver detalle del extracto'));
+    const lista=el('dl','banco-desglose');
+    if(e.puente){
+      const p=e.puente, fechaCotejo=/(?:Z|[+-]\d{2}:\d{2})$/i.test(p.cotejado_en)&&Number.isFinite(Date.parse(p.cotejado_en));
+      detalle.append(el('p','banco-fuente','Cobros y gastos vinculados al revisar este extracto'+(fechaCotejo?' el '+fechaHora(p.cotejado_en)+' (Madrid).':'.')));
+      const otrosAbonos=fila('Otros abonos bancarios',p.otros_abonos), otrasSalidas=fila('Otras salidas bancarias',p.otras_salidas);
+      const abonos=[];
+      if(p.abonos_cliente_sin_vinculo>0) abonos.push('cobros de clientes pendientes de vincular ('+formato(p.abonos_cliente_sin_vinculo)+')');
+      if(p.devoluciones>0) abonos.push('devoluciones ('+formato(p.devoluciones)+')');
+      if(abonos.length) otrosAbonos.firstElementChild.append(el('small',null,'Incluye '+abonos.join(' y ')+'.'));
+      if(p.pagos_tecnicos>0) otrasSalidas.firstElementChild.append(el('small',null,'Incluye pagos a técnicos ('+formato(p.pagos_tecnicos)+').'));
+      lista.append(fila('Cobros del Panel conciliados',p.cobros_panel),otrosAbonos,fila('Gastos extra conciliados',p.gastos_extra),otrasSalidas);
+    }
+    if(e.saldo_consolidado!=null) lista.append(fila('Saldo consolidado indicado por el banco',e.saldo_consolidado));
+    detalle.append(lista);c.append(detalle);
+  }
+  return c;
+}
+
 /* Gastos generales de AMJ. Los periodos y los importes corresponden al movimiento de salida. */
 const categoriasGasto=['Banco y comisiones','Seguros','Tributos y tasas','Servicios profesionales',
   'Tecnología y software','Publicidad','Telefonía e internet','Suministros','Transporte','Otros'];
@@ -1061,7 +1172,7 @@ function vistaGastos(){
     const nuevo=ingBoton('Registrar gasto',abrirGasto,true);
     nuevo.disabled=!gastos.listado||todayStr()<gastos.inicio; barra.append(nuevo);
   }
-  const nodos=[barra];
+  const nodos=[vistaSaldoBanco(),barra];
   if(gastos.inicio) nodos.push(el('p','muted','FINANCE contabiliza gastos con fecha de operación desde el '+fechaTxt(gastos.inicio)+', inclusive.'));
   if(gastos.mensaje){ const aviso=el('p',null,gastos.mensaje); aviso.setAttribute('role','status'); nodos.push(aviso) }
   if(gastos.formulario) nodos.push(formularioGasto(gastos.formulario));
@@ -1357,8 +1468,9 @@ const SECS={
      out.push(card(clName(g.cl)+' · '+g.ci+' · '+P_.length+(P_.length===1?' inmueble':' inmuebles')+' · '+conOrd+' con órdenes',['Piso','Dirección','Ciudad','Órdenes','Terminadas','Abiertas','Horas','Última'],rows)) });
    return out }],
  gastos:['FINANCE · Gastos extra',vistaGastos],
- ingresos:['FINANCE · por cliente',()=>{ if(!ING) return [el('div','empty','Cargando FINANCE…')]; repCtx(); repHilo();
-   const out=[], CL=finDatos();
+ ingresos:['FINANCE · por cliente',()=>{ const out=[vistaSaldoBanco()];
+   if(!ING) return [...out,el('div','empty','Cargando FINANCE…')]; repCtx(); repHilo();
+   const CL=finDatos();
    out.push(ingMini('Gastos extra',()=>document.querySelector('.nav[data-sec="gastos"]').click()));
    /* Resumen: una tarjeta por cliente con lo que tiene pendiente; nunca un total que mezcle clientes. */
    out.push(kpis(CL.map(C=>{ const pf=C.items.filter(i=>i.e==='pf').reduce((t,i)=>t+i.tot,0), pc=C.items.filter(i=>i.e==='fp'||i.e==='fx').reduce((t,i)=>t+i.pend,0), nom=C.fi.nombre||C.cod;
@@ -1668,9 +1780,10 @@ function nwSummary(){
 
 /* ---------- arranque ---------- */
 function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false;
-  if(new URLSearchParams(location.search).get('seccion')==='gastos') document.querySelector('.nav[data-sec="gastos"]').click();
+  const entrada=new URLSearchParams(location.search).get('seccion');
+  if(entrada==='gastos'||entrada==='ingresos') document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
