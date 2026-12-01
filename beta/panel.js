@@ -339,7 +339,7 @@ function repPendOpen(){ repSendClose(); const fdl=d=>d.slice(8,10)+'/'+d.slice(5
     if(e.caducado){ say('Han pasado más de 23 horas: el PDF guardado se ha eliminado y ya no se puede garantizar que un reintento no se duplique. Comprueba en la copia de AMJ si llegó; para enviarlo de nuevo, genera el informe y cambia el asunto.','err'); card.append(st); box.append(card); return }
     const bar=el('div','rpma'), bv=el('button','out','📄 Ver el PDF guardado'), bs=el('button','go','↻ Reintentar el mismo envío'), fot=el('div','rpmf'), busy=b=>{ bv.disabled=bs.disabled=b }; bar.append(bv,bs); card.append(bar,fot,st);
     bv.onclick=async()=>{ busy(true); say('Recuperando el PDF guardado…');
-      try{ const j=await repCall({accion:'recuperar',clave:e.clave}); if(R.mat&&j.formato!=='cliente-v2') throw new Error('El servidor aún no dispone del formato de cliente aprobado.'); const bin=atob(j.pdf_b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+      try{ const j=await repCall({accion:'recuperar',clave:e.clave}); const bin=atob(j.pdf_b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
         if(await repSha(u)!==e.sha256||u.length!==e.bytes) throw new Error('el archivo recuperado no coincide con el registrado');
         const url=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); repLibera.push(url); fot.textContent=''; const dl=el('a','rpmlk','Descargar este PDF'); dl.href=url; dl.download=e.archivo; fot.append(dl);
         say('Este es el PDF que se adjuntó en el intento (huella '+e.sha256.slice(0,12)+'…).','ok'); const old=card.querySelector('.rpmv'); if(old) old.remove(); const host=el('div','rpmv'); card.append(host); box.classList.add('wide');
@@ -369,7 +369,7 @@ function repSendOpen(previsualizar=false){
   repSendClose();
   const ov=el('div','rpm'); ov.id='rpm'; const box=el('div','rpmb'); ov.append(box); const hd=el('div','rpmh'); const x=el('button','out','✕ Cerrar'); x.onclick=repSendClose; hd.append(el('h3',null,previsualizar?'Informe de cliente':'Enviar por email'),x); box.append(hd);
   const logo=repLogo(), fdl=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
-  docs.forEach(d=>{ const R=d._rep, model=R.mat?{blocks:R.ids.map(id=>({t:'photos',paths:(MED[id]||[]).map(m=>m.object_path)}))}:repModel(d), card=el('div','rpmc'), nombre='Informe '+R.tipo+' de servicio '+R.cname;
+  docs.forEach(d=>{ const R=d._rep, model=R.mat?{blocks:R.ids.map(id=>({t:'photos',paths:(MED[id]||[]).map(m=>m.object_path)}))}:repModel(d), card=el('div','rpmc'), nombre=(R.tipo==='mensual'?'Informe final de servicio':'Informe '+R.tipo+' de servicio')+' · '+R.cname;
     const perTxt=R.tipo==='diario'?'del '+R.per:R.tipo==='mensual'?'de '+R.per:R.per, archivo='Informe_'+R.tipo+'_'+R.cl.replace(/\+/g,'-')+'_'+R.d0+(R.d1!==R.d0?'_'+R.d1:'');
     card.append(el('h4',null,nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per)));
     if(!R.one){ card.append(el('div','rpmw','Este informe mezcla órdenes de varios clientes. Vuelve atrás y marca solo las de un cliente para poder enviarlo.')); box.append(card); return }
@@ -1623,7 +1623,7 @@ const SECS={
    const per=MS?(m=>m.charAt(0).toUpperCase()+m.slice(1))(fd(d1,{month:'long',year:'numeric'}))+' · del '+fd(d0,{day:'numeric',month:'long'})+' al '+fd(d1,{day:'numeric',month:'long'}):WK?((QN?(d0.slice(8)==='01'?'1.ª':'2.ª')+' quincena · del ':'Semana del ')+fd(d0,{day:'numeric',month:'long'})+' al '+fd(d1,{day:'numeric',month:'long',year:'numeric'})):(()=>{ const f=fd(repDay,{weekday:'long',day:'numeric',month:'long',year:'numeric'}); return f.charAt(0).toUpperCase()+f.slice(1) })();
    const dcL=d1>todayStr()?todayStr():d1, LA=real().filter(o=>{ if(!repCli(o)) return false; /* orden fuera de cliente (p. ej. AMJ-423): no va en ningún informe */ if(repCl&&repCli(o)!==repCl) return false; const c=repCierreAl(o,dcL); return !!c&&repEstadoAl(o,dcL)!=='cancelada'&&dayOf(c.t)>=d0&&dayOf(c.t)<=dcL }).map(o=>{ const c=repCierreAl(o,dcL); return c.t===o.fa?o:Object.assign({},o,{fa:c.t}) }).sort((x,y)=>new Date(x.fa)-new Date(y.fa)||x.ref-y.ref);
    /* también los clientes con actividad anterior aunque no tengan cierres en el periodo: su informe (a cero) debe poder consultarse */
-   const wcl=[...new Set((WK?real().filter(o=>(repCli(o)==='HELP'||repCli(o)==='ENSO')&&o.st!=='cancelled'&&dayOf(o.ca)<=d1&&(!repCl||repCli(o)===repCl)):LA).map(o=>repCli(o)).concat(LA.map(o=>repCli(o))))].sort((x,y)=>clName(x).localeCompare(clName(y)));
+   const wcl=[...new Set((WK?real().filter(o=>repCli(o)&&o.st!=='cancelled'&&dayOf(o.ca)<=d1&&(!repCl||repCli(o)===repCl)):LA).map(o=>repCli(o)).concat(LA.map(o=>repCli(o))))].sort((x,y)=>clName(x).localeCompare(clName(y)));
    selN=()=>WK?wcl.filter(c=>repSelW.has(c)).length:LA.filter(o=>repSel.has(o.id)).length;
    if(repView&&!selN()) repView=false;
    const L=repView?LA.filter(o=>repSel.has(o.id)):LA, SEL=!repView; updSel();
@@ -1642,7 +1642,8 @@ const SECS={
        if(repAuto && (listo || CTX===null || repMsg)){
          const ver=repAuto==='vista';repAuto=false;setTimeout(()=>repSendOpen(ver),0)
        }
-       return [ctl,src(clientes.map(clName).join(' · ')+' · '+per+(listo?'':' · Comprobando datos del informe…')),contenedor]
+       const avisoMateriales=repMatCheck(ordenes);
+       return [ctl,...(avisoMateriales?[avisoMateriales]:[]),src(clientes.map(clName).join(' · ')+' · '+per+(listo?'':' · Comprobando datos del informe…')),contenedor]
      }
      const card=el('div','repdoc'); card.append(el('h3','reph3','Informe '+ADJ+' · '+per));
      const tb=el('table','reptb sel wk'), hr=el('tr'); ['','Cliente','Órdenes finalizadas','Inmuebles identificados','Materiales con IVA'].forEach((h,i)=>hr.append(el('th',i?null:'ck',h))); const th=el('thead'); th.append(hr); const bd=el('tbody');
