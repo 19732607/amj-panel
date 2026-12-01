@@ -169,7 +169,7 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   const sumM=(arr,f)=>arr.reduce((a,m)=>a+Number(m[f]||0),0), allM=L.flatMap(o=>repMat(o)||[]);
   const perErr=one&&PERS===null, perCarga=one&&PERS===undefined; /* null = la consulta de periodos contractuales FALLÓ; undefined = aún cargando */
   const PERI=one?repPeriodos(cls[0]):[], help=PERI.length>0, vkey=o=>repInm(o)+'|'+dayOf(o.sa);
-  const hAll=help?real().filter(o=>repCli(o)===cls[0]&&o.sa&&!['rejected','draft'].includes(o.st)):[]; /* la cancelación se mira en la fecha de cada periodo (abajo) */
+  const hAll=help?real().filter(o=>repCli(o)===cls[0]&&o.sa&&CTX?.[o.id]?.computa_cupo!==false&&!['rejected','draft'].includes(o.st)):[]; /* la cancelación se mira en la fecha de cada periodo (abajo) */
   /* periodos contractuales que toca el informe (hasta la fecha de corte); cada uno con sus visitas y su saldo */
   const pers=PERI.filter(p=>p[0]<=dc&&p[1]>=d0).map(([a,b,tot])=>{ const upto=dc<b?dc:b, from=d0>a?d0:a, T=hAll.filter(o=>dayOf(o.sa)>=a&&dayOf(o.sa)<=upto&&repNoCancAl(o,upto)), V=T.filter(repInm) /* sin inmueble en la ficha: pendiente de clasificar, no consume aviso */; return {a,b,tot,upto,from,V,sinInm:T.filter(o=>!repInm(o)),n:new Set(V.map(vkey)).size,inR:V.filter(o=>dayOf(o.sa)>=from)} });
   const PM=pers.slice().reverse().find(p=>p.inR.length)||pers[pers.length-1]||null;
@@ -770,9 +770,9 @@ function finDatos(){
     F.filter(f=>f.cliente===cod).forEach(f=>{ for(let m=f.desde.slice(0,7); m<=hoyM&&(!f.hasta||m<=f.hasta.slice(0,7)); m=mesMas(m,1)){ const r=ingFijoMes(f,m,ovr); if(!r) continue;
       const mr=ovr[f.id+'|'+m]||{}, tot=ingR2(r.imp*(1+Number(f.iva_pct)/100)), cob=ingR2(cobF[f.id+'|'+m]||0), fac=mr.numero_factura||null, fin=finPer(dia,m)[1];
       let e=est(tot,fac,cob); if(e==='pf'&&fin>=todayStr()) e='pr';
-      items.push({clase:'fijo',ref:f.id,mes:m,orden:fin,cierre:fin,cuando:'Cuota de '+mesTxt(m),tipo:'Tarifa plana',concepto:f.concepto,base:r.imp,tot,cob,pend:ingR2(tot-cob),fac,ffac:mr.fecha_factura||null,doc:fac||'—',e,titulo:cod+' · '+f.concepto+' · '+mesTxt(m)}) } });
+      items.push({clase:'fijo',ref:f.id,mes:m,orden:fin,cierre:fin,cuando:'Cuota de '+mesTxt(m),tipo:'Tarifa plana',diaFactura:fi.dia_emision_factura,concepto:f.concepto+(fi.materiales_por_sociedad&&fi.pagador_cuota?' · '+fi.pagador_cuota:''),base:r.imp,tot,cob,pend:ingR2(tot-cob),fac,ffac:mr.fecha_factura||null,doc:fac||'—',e,titulo:cod+' · '+f.concepto+' · '+mesTxt(m)}) } });
     X.filter(x=>x.cliente===cod).forEach(x=>{ const tot=ingR2(Number(x.importe)*(1+Number(x.iva_pct)/100)), cob=ingR2(cobX[x.id]||0), fac=x.numero_factura||null;
-      items.push({clase:'extra',ref:x.id,mes:null,fecha:String(x.fecha),orden:String(x.fecha),cuando:fechaTxt(x.fecha),tipo:'Extra',concepto:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:''),base:Number(x.importe),tot,cob,pend:ingR2(tot-cob),fac,ffac:x.fecha_factura||null,doc:fac||'—',e:est(tot,fac,cob),titulo:cod+' · '+x.concepto,x}) });
+      items.push({clase:'extra',ref:x.id,mes:null,fecha:String(x.fecha),orden:String(x.fecha),cuando:fechaTxt(x.fecha),tipo:'Extra',concepto:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:'')+(fi.materiales_por_sociedad&&x.pagador_nif?' · '+(x.pagador_nombre||x.pagador_nif):''),base:Number(x.importe),tot,cob,pend:ingR2(tot-cob),fac,ffac:x.fecha_factura||null,doc:fac||'—',e:est(tot,fac,cob),titulo:cod+' · '+x.concepto,x}) });
     /* Órdenes con presupuesto aceptado o urgencia (misma regla que el informe mensual): mientras no estén en Ingresos con su orden,
        salen como «pendiente de facturación»; al anotar la factura se crean como ingreso extra con esa orden. */
     if(CTX){ const refsX=new Set(X.filter(x=>x.cliente===cod).map(x=>Number(x.orden_ref)).filter(Boolean));
@@ -781,12 +781,21 @@ function finDatos(){
         items.push({clase:'ord',ref:'orden:'+o.ref,mes:null,fecha:f,orden:f,cuando:fechaTxt(f),tipo,concepto:'AMJ-'+o.ref+' · '+(o.work||'').replace(/\.$/,'')+' · '+finPiso(o),
           base:b,tot,cob:0,pend:tot,fac:null,ffac:null,doc:'—',e:'pf',titulo:cod+' · AMJ-'+o.ref+' · '+tipo,cod,d1:f,oref:Number(o.ref),texto:tipo+' · '+(o.work||'').replace(/\.$/,'')+' · '+finPiso(o)}) }) }
     /* Materiales del cliente por periodo de cierre (desde octubre de 2026, inicio del piloto). Si ya se anotó su factura, sale como extra. */
-    for(let m='2026-10'; m<=hoyM; m=mesMas(m,1)){ const [p0,p1]=finPer(dia,m), tag='materiales:'+cod+':'+m;
-      if(X.some(x=>x.cliente===cod&&String(x.notas||'').includes(tag))) continue;
-      const fm=finMat(cod,p0,p1); if(!fm||!(fm.base>0)) continue; const tot=Math.round((fm.base+fm.iva)*100)/100;
-      items.push({clase:'mat',ref:tag,mes:m,orden:p1,cierre:p1,cuando:'Materiales '+fechaTxt(p0).slice(0,5)+'–'+fechaTxt(p1).slice(0,5),tipo:'Materiales',
-        concepto:'Materiales de las órdenes del periodo, a precio de compra (sin recargo) · '+fm.refs.join(', '),base:fm.base,tot,cob:0,pend:tot,fac:null,ffac:null,doc:'—',
-        e:p1>=todayStr()?'pr':'pf',titulo:cod+' · materiales '+fechaTxt(p0)+'–'+fechaTxt(p1),refs:fm.refs,cod,d1:p1}) }
+    for(let m='2026-10'; m<=hoyM; m=mesMas(m,1)){
+      const [p0,p1]=finPer(dia,m), tag='materiales:'+cod+':'+m;
+      const anotados=new Set(X.filter(x=>x.cliente===cod).map(x=>String(x.notas||'').split(' · ')[0]));
+      if(anotados.has(tag)) continue; // Facturación conjunta histórica del periodo.
+      for(const fm of finMat(cod,p0,p1,fi.materiales_por_sociedad)){
+        const ref=fm.nif?tag+':'+fm.nif:tag;
+        if(!fm.base||anotados.has(ref)) continue;
+        const destinatario=fm.nombre||fm.nif||(fi.materiales_por_sociedad?'Sociedad pendiente de identificar':'');
+        const concepto='Materiales a precio de compra · '+fm.refs.join(', ')+(destinatario?' · '+destinatario:'');
+        items.push({clase:'mat',ref,mes:m,orden:p1,cierre:p1,cuando:'Materiales '+fechaTxt(p0).slice(0,5)+'–'+fechaTxt(p1).slice(0,5),tipo:'Materiales',
+          concepto,base:fm.base,tot:ingR2(fm.base+fm.iva),cob:0,pend:ingR2(fm.base+fm.iva),fac:null,ffac:null,doc:'—',
+          e:p1>=todayStr()?'pr':'pf',titulo:cod+' · materiales '+fechaTxt(p0)+'–'+fechaTxt(p1)+(destinatario?' · '+destinatario:''),
+          refs:fm.refs,cod,d1:p1,diaFactura:fi.dia_emision_factura,faltaPagador:fi.materiales_por_sociedad&&!fm.nif});
+      }
+    }
     items.sort((a,b)=>b.orden.localeCompare(a.orden));
     const costes=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]===cod);
     return {cod,fi,dia,hoyM,items,costes} }) }
@@ -794,19 +803,34 @@ function finDatos(){
    en su periodo se le facturan a precio de compra (base del ticket) + 21 % de IVA. Mismo cálculo que el informe del Panel (repMat):
    lo que llegó tarde a un periodo cerrado lo asume AMJ y no sale; lo ya informado sale por el importe informado. */
 const finPiso=o=>stripCatalogCode(o.piso||o.ad||'—',o.cl);
-function finMat(cod,d0,d1){ if(!CTX||!HILO) return null; const O2=real().filter(o=>{ const c=repCli(o); return c&&clName(c)===cod&&o.st==='completed'&&o.fa&&dayOf(o.fa)>=d0&&dayOf(o.fa)<=d1 });
-  let base=0,iva=0; const refs=[]; O2.forEach(o=>{ repMat(o).forEach(l=>{ base+=l.subtotal; iva+=l.iva; refs.push('AMJ-'+o.ref) }) });
-  return {base:Math.round(base*100)/100, iva:Math.round(iva*100)/100, refs:[...new Set(refs)]} }
+function finMat(cod,d0,d1,porSociedad){
+  if(!CTX||!HILO) return [];
+  const grupos=new Map();
+  for(const o of real()){
+    const cliente=repCli(o);
+    if(!cliente||clName(cliente)!==cod||o.st!=='completed'||!o.fa||dayOf(o.fa)<d0||dayOf(o.fa)>d1) continue;
+    const lineas=repMat(o); if(!lineas.length) continue;
+    const ficha=CTX[o.id]||{}, nif=porSociedad?(ficha.pagador_nif||''):'';
+    if(!grupos.has(nif)) grupos.set(nif,{nif,nombre:porSociedad?ficha.pagador_nombre:'',base:0,iva:0,refs:[]});
+    const grupo=grupos.get(nif);grupo.refs.push('AMJ-'+o.ref);
+    for(const l of lineas){ grupo.base+=Math.round(l.subtotal*100); grupo.iva+=Math.round(l.iva*100) }
+  }
+  return [...grupos.values()].map(g=>({...g,base:g.base/100,iva:g.iva/100}));
+}
 function finFila(i){ const acc=el('span');
-  if(i.e==='pf'||i.e==='pr') acc.append(ingMini('Anotar factura',()=>ingAbrir('factura',i)));
+  if((i.e==='pf'||i.e==='pr')&&!i.faltaPagador) acc.append(ingMini('Anotar factura',()=>ingAbrir('factura',i)));
   if(i.e==='fp'||i.e==='fx') acc.append(ingMini('Anotar cobro',()=>ingAbrir('cobro',i)));
   if(i.clase==='mat'&&i.refs&&i.refs.length) acc.append(el('span','muted',' '+i.refs.length+' órdenes'));
   if(i.clase==='extra') acc.append(ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
   const t=FIN_TXT[i.e];
-  return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),i.fac?i.fac+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?t[0]+' del '+fechaTxt(i.cierre):t[0],t[1]),acc] }
+  return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),i.fac?i.fac+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?(i.diaFactura?'Periodo en curso · emisión el día '+i.diaFactura:t[0]+' del '+fechaTxt(i.cierre)):t[0],t[1]),acc] }
 function finBloque(C){
   /* Del día siguiente al cierre a fin de mes se abre el periodo que acaba de cerrar, que es el que toca facturar. */
   const ym=finMes[C.cod]||(C.dia&&Number(todayStr().slice(8))>C.dia?mesMas(C.hoyM,-1):C.hoyM), [d0,d1]=finPer(C.dia,ym), fi=C.fi;
+  if(fi.materiales_por_sociedad&&(!CTX||!HILO)){
+    const c=el('div','card');c.append(el('h3',null,(fi.nombre||C.cod)+' · '+C.cod),src('Consultando las órdenes, sus sociedades de facturación y sus materiales en el servidor.'));
+    return c;
+  }
   const enP=i=>i.clase==='fijo'||i.clase==='mat'?i.mes===ym:(i.fecha>=d0&&i.fecha<=d1);
   const delP=C.items.filter(enP), antes=C.items.filter(i=>!enP(i)&&i.e!=='co'&&(i.clase==='fijo'||i.clase==='mat'?i.mes<ym:i.fecha<d0));
   const cost=C.costes.filter(x=>{ const d=dayOf(x.finished_at); return d>=d0&&d<=d1 });
@@ -819,12 +843,13 @@ function finBloque(C){
   const per=el('b',null,(C.dia?'Cierre del '+fechaTxt(d0)+' al '+fechaTxt(d1):'Mes de '+mesTxt(ym))+(ym===C.hoyM?' · en curso':''));
   top.append(ingMini('‹ Anterior',()=>{ finMes[C.cod]=mesMas(ym,-1); renderSec() }),per);
   if(ym<C.hoyM) top.append(ingMini('Siguiente ›',()=>{ finMes[C.cod]=mesMas(ym,1); renderSec() }));
-  const ficha=[]; if(Number(fi.cuota_mensual)>0) ficha.push('Tarifa plana '+eur(fi.cuota_mensual)+' + IVA'); if(fi.cupo_mensual) ficha.push('cupo '+fi.cupo_mensual+' avisos');
+  const ficha=[]; if(fi.dia_emision_factura) ficha.push('facturación el día '+fi.dia_emision_factura); if(fi.limite_compra_material_mes!=null) ficha.push('materiales autorizados hasta '+eur(fi.limite_compra_material_mes)+' sin IVA al mes entre ambas sociedades'); if(Number(fi.cuota_mensual)>0) ficha.push('Tarifa plana '+eur(fi.cuota_mensual)+' + IVA'); if(fi.cupo_mensual) ficha.push('cupo '+fi.cupo_mensual+' avisos');
   if(fi.tarifa_hora_bloque) ficha.push(eur(fi.tarifa_hora_bloque)+'/h'+(fi.tarifa_hora_fuera_horario?' ('+eur(fi.tarifa_hora_fuera_horario)+'/h fuera de horario)':''));
   ficha.push(C.dia?'cierre el día '+C.dia:'cierre a fin de mes'); if(fi.contrato_fin) ficha.push('contrato hasta el '+fechaTxt(fi.contrato_fin));
   const cuotaF=delP.filter(i=>i.clase==='fijo').reduce((t,i)=>t+i.base,0);
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
-  if(Number(fi.cuota_mensual)>0&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
+  const ajusteVigente=(ING.meses||[]).some(a=>String(a.mes).slice(0,7)===ym&&delP.some(i=>i.clase==='fijo'&&i.ref===a.fijo_id));
+  if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
   nodos.push(kpis([[eur(entra),'Importe del periodo sin IVA (cuota, extras y materiales)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'coste de materiales de técnicos (sin IVA)'],[eur(entra-mo-matT),'Margen estimado antes de gastos generales'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
   nodos.push(src('El margen incluye importes pendientes de facturar o cobrar. Se calcula con las bases del periodo y descuenta la mano de obra y los materiales de los técnicos.'));
