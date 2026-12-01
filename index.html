@@ -14,6 +14,8 @@ if (panelPublicado) {
   document.head.append(fuente);
 }
 </script>
+<link rel="stylesheet" href="./clientes/pestanas.css">
+<script src="./clientes/pestanas.js" defer></script>
 <style>
 :root{--navy:#0d2a4a;--navy2:#13385f;--cyan:#1bb3d9;--bg:#f4f6fa;--card:#fff;--line:#e3e8ef;--muted:#6b7686;--txt:#1b2533;
 --green:#e5f6ec;--greenT:#1d7a45;--amber:#fff4d9;--amberT:#9a6a00;--red:#fde8e8;--redT:#b42323;--blue:#e6f1fb;--blueT:#1b5d9c;--grey:#eef1f5;--greyT:#556070;--violet:#efe9fb;--violetT:#5b3fa8}
@@ -207,7 +209,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=2af89ae';
+  programa.src = 'panel.js?v=clientes-pestanas-20261201';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

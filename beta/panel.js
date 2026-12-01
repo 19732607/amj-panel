@@ -753,6 +753,7 @@ function ingCalc(){ const hoyM=todayStr().slice(0,7), desdeM=mesMas(hoyM,-11);
    Cuota = tarifa plana por el periodo de cierre del cliente (día de cierre de la ficha; sin día = mes natural).
    Extras = cuando se facturen, sin atarse al cierre. Estados: pendiente de facturación → facturado → cobrado. */
 let finMes={};
+const borradoresFin=new Map();
 const FIN_TXT={pr:['Se factura en el cierre','s-cancelled'],pf:['Pendiente de facturación','s-pending'],fp:['Facturado · pendiente de cobro','s-active'],fx:['Facturado · cobro parcial','s-active'],co:['Cobrado','ok']};
 function finPer(dia,ym){ if(!dia) return [ym+'-01',mesFin(ym)]; return [mesMas(ym,-1)+'-'+String(dia+1).padStart(2,'0'), ym+'-'+String(dia).padStart(2,'0')] }
 function finMesHoy(dia){ const t=todayStr(), ym=t.slice(0,7); return dia&&Number(t.slice(8))>dia?mesMas(ym,1):ym }
@@ -871,6 +872,11 @@ function finBloque(C){
   const ptAntes=C.costes.filter(x=>dayOf(x.finished_at)<d0).reduce((t,x)=>t+Number(x.pending_gross||0),0);
   const cc=card('Lo que cuesta en el periodo',['Órdenes hechas por técnicos','Mano de obra sin IVA','Materiales','Pendiente de pagar a técnicos (este periodo)','Pendiente de pagar a técnicos (periodos anteriores)'],[[cost.length,eur(mo),eur(mat),eur(pt),eur(ptAntes)]]);
   c.append(cc.querySelector('h3'),cc.querySelector('table'));
+  if(CTX&&HILO){
+    const porFacturar=C.items.filter(i=>i.e==='pf').reduce((s,i)=>s+i.tot,0);
+    const porCobrar=C.items.filter(i=>i.e==='fp'||i.e==='fx').reduce((s,i)=>s+i.pend,0);
+    c.append(src('Todos los periodos · '+eur(porFacturar)+' pendientes de facturación · '+eur(porCobrar)+' pendientes de cobro.'));
+  }
   return c }
 /* COBROS (27/11): lo facturado y lo cobrado viven en tablas distintas. Un cobro es dinero que entra, IVA incluido. */
 const ingSuma=a=>(a||[]).reduce((t,c)=>t+Number(c.importe),0);
@@ -1540,38 +1546,53 @@ const SECS={
  clientes:['Clientes e inmuebles',()=>{ const R=real().filter(o=>o.st!=='cancelled');
    const city=v=>{ v=(v||'').trim(); return v?v.toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase()):'(sin ciudad)' };
    const G={}, idx={}, grpOf=(cl,ci)=>{ const k=cl+'|'+ci; return G[k]=G[k]||{cl,ci,props:{}} };
-   (CP||[]).forEach(a=>{ const code=a.client_code+'-'+a.code, ci=city(a.locality); const p={code,ad:a.address||'',ci,L:[]}; grpOf(a.client_code,ci).props[code]=p; idx[code.toUpperCase()]=p });
-   R.forEach(o=>{ const k=(o.piso||o.ad||'(sin piso)'); let p=idx[k.toUpperCase()];
-     if(!p){ const ci=city(o.loc); p={code:o.piso||'',ad:o.piso?(o.ad||''):k,ci,L:[]}; grpOf(o.cl,ci).props[k]=p; idx[k.toUpperCase()]=p }
+   (CP||[]).forEach(a=>{ const code=a.client_code+'-'+a.code, ci=city(a.locality); const p={code,ad:a.address||'',ci,L:[]}; grpOf(a.client_code,ci).props[code]=p; idx[clName(a.client_code)+'|'+code.toUpperCase()]=p });
+   R.forEach(o=>{ const k=(o.piso||o.ad||'(sin piso)'); const clave=clName(o.cl)+'|'+k.toUpperCase(); let p=idx[clave];
+     if(!p){ const ci=city(o.loc); p={code:o.piso||'',ad:o.piso?(o.ad||''):k,ci,L:[]}; grpOf(o.cl,ci).props[k]=p; idx[clave]=p }
      p.L.push(o) });
-   const byCl={}; R.forEach(o=>{ byCl[o.cl]=(byCl[o.cl]||0)+1 });
-   const out=[kpis(Object.keys(byCl).sort().map(c=>[byCl[c],'órdenes '+clName(c)]).concat([[Object.keys(idx).length,'inmuebles en total']])),
-     src(RANGE+' Inmuebles: listado de pisos de cada cliente guardado en el servidor; aparecen todos, también los que todavía no tienen órdenes.'+(CP===null?' (Cargando el listado de inmuebles…)':''))];
-   Object.values(G).sort((x,y)=>clName(x.cl).localeCompare(clName(y.cl))||x.ci.localeCompare(y.ci)).forEach(g=>{
+   const grupos=Object.values(G);
+   const codigos=[...new Set(grupos.map(g=>clName(g.cl)))].sort((a,b)=>a.localeCompare(b));
+   if(!codigos.length) return [el('div','empty',CP===null?'Cargando inmuebles…':'No hay clientes con inmuebles u órdenes.')];
+   return pestanasClientes.mostrar('clientes',codigos.map(codigo=>({codigo,nombre:codigo})),codigo=>{
+     const seleccion=grupos.filter(g=>clName(g.cl)===codigo).sort((a,b)=>a.ci.localeCompare(b.ci));
+     const pisos=seleccion.flatMap(g=>Object.values(g.props));
+     const out=[kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
+     if(CP===null) out.push(src('Cargando el catálogo de inmuebles…'));
+     seleccion.forEach(g=>{
      const P_=Object.values(g.props), conOrd=P_.filter(p=>p.L.length).length;
      const rows=P_.map(p=>{ const L=p.L, last=L.map(o=>o.fa||o.ca).sort().pop();
        return {n:L.length,c:p.code||p.ad,cells:[p.code||'—',p.ad||'—',p.ci,L.length,L.filter(o=>o.st==='completed').length,L.filter(o=>o.st!=='completed').length,L.length?dur(L.reduce((a,o)=>a+(o.min||0),0)||null):'—',L.length?fmtD(last):'—']} })
        .sort((a,b)=>b.n-a.n||a.c.localeCompare(b.c));
      out.push(card(clName(g.cl)+' · '+g.ci+' · '+P_.length+(P_.length===1?' inmueble':' inmuebles')+' · '+conOrd+' con órdenes',['Piso','Dirección','Ciudad','Órdenes','Terminadas','Abiertas','Horas','Última'],rows)) });
-   return out }],
+     return out
+   }) }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
- ingresos:['FINANCE · por cliente',()=>{ const out=[vistaSaldoBanco()];
-   if(!ING) return [...out,el('div','empty','Cargando FINANCE…')]; repCtx(); repHilo();
-   const CL=finDatos();
-   out.push(ingMini('Gastos extra',()=>document.querySelector('.nav[data-sec="gastos"]').click()));
-   /* Resumen: una tarjeta por cliente con lo que tiene pendiente; nunca un total que mezcle clientes. */
-   out.push(kpis(CL.map(C=>{ const pf=C.items.filter(i=>i.e==='pf').reduce((t,i)=>t+i.tot,0), pc=C.items.filter(i=>i.e==='fp'||i.e==='fx').reduce((t,i)=>t+i.pend,0), nom=C.fi.nombre||C.cod;
-     if(pf<0.005&&pc<0.005) return ['Al día',nom+': nada pendiente de facturar ni de cobrar'];
-     return [eur(pf+pc),nom+': '+[pf>=0.005?eur(pf)+' pendiente de facturación':'',pc>=0.005?eur(pc)+' pendiente de cobro':''].filter(Boolean).join(' · ')] })));
-   out.push(src('Cada cliente va por separado y sale de su ficha: tarifa plana, cupo, tarifas y día de cierre. La cuota va por el periodo de cierre del cliente; los extras se facturan cuando se quiera. Cada anotación pasa por tres estados: pendiente de facturación → facturado → cobrado. Base = sin IVA.'));
-   if(ingMsg){ const a=el('div','card'), t=el('div',null,ingMsg); t.style.cssText='font-weight:600'; a.append(t); out.push(a) }
-   const clientes=[...new Set([...(ING.clientes||[]),...(ING.fijos||[]).map(f=>f.cliente),...(ING.extras||[]).map(x=>x.cliente)])].sort((a,b)=>a.localeCompare(b));
-   const form=ingPanel(clientes); if(form) out.push(form);
+ banco:['Saldo bancario',()=>[vistaSaldoBanco()]],
+ ingresos:['FINANCE · por cliente',()=>{
+   if(!ING) return [el('div','empty','Cargando FINANCE…')];
+   repCtx(); repHilo();
+   const CL=finDatos(), out=[];
+   if(CL.length){
+     const porCodigo=new Map(CL.map(c=>[c.cod,c]));
+     const clientes=CL.map(c=>({codigo:c.cod,nombre:c.fi.nombre||c.cod}));
+     const opciones=[...new Set([...(ING.clientes||[]),...(ING.fijos||[]).map(f=>f.cliente),...(ING.extras||[]).map(x=>x.cliente)])].sort((a,b)=>a.localeCompare(b));
+     out.push(...pestanasClientes.mostrar('ingresos',clientes,codigo=>{
+       const ficha=[];
+       if(ingMsg){ const aviso=el('div','card',ingMsg); aviso.setAttribute('role','status'); ficha.push(aviso) }
+       const formulario=ingPanel(opciones); if(formulario) ficha.push(formulario);
+       ficha.push(finBloque(porCodigo.get(codigo)));
+       return ficha;
+     },{bloqueado:ingBusy,alCambiar:(anterior,siguiente)=>{
+       if(ingForm) borradoresFin.set(anterior,ingForm); else borradoresFin.delete(anterior);
+       ingForm=borradoresFin.get(siguiente)||null;
+       borradoresFin.delete(siguiente);
+       ingMsg=null;
+     }}));
+   }
    /* Control: ninguna orden con coste puede quedarse fuera de un cliente sin que se vea. */
    const conFicha=new Set(CL.map(C=>C.cod)), refCl={}; O.forEach(o=>{ refCl[Number(o.ref)]=o.test?null:clName(o.cl) });
    const huerf=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]&&!conFicha.has(refCl[Number(x.reference)])&&Number(x.labor_total||0)+Number(x.materials_total||0)>0);
    if(huerf.length){ const t=el('div','card'), m=el('div',null,'⚠ Hay '+huerf.length+' orden(es) con coste de técnicos de clientes sin ficha ('+[...new Set(huerf.map(x=>refCl[Number(x.reference)]))].join(', ')+'): '+eur(huerf.reduce((a,x)=>a+Number(x.labor_total||0),0)/1.21)+' de mano de obra sin IVA. Da de alta la ficha del cliente para que tenga su bloque.'); m.style.cssText='font-weight:600;color:var(--no,#b4232a)'; t.append(m); out.push(t) }
-   CL.forEach(C=>out.push(finBloque(C)));
    if(!CL.length) out.push(el('div','empty','Todavía no hay ningún cliente con cuota, extras ni órdenes.'));
    return out }],
  pagos:['Pagos a técnicos',()=>{
@@ -1776,10 +1797,11 @@ const SECS={
 function renderSec(){
   const n=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
-  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'); b.innerHTML='';
+  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
   if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
   if(WARN) b.append(el('div','banner',WARN));
   fn().forEach(x=>b.append(x));
+  if(focoPestana) b.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});
 }
 
 /* ---------- Nueva orden (MAQUETA: no escribe nada en el servidor) ---------- */
@@ -1919,9 +1941,9 @@ function nwSummary(){
 /* ---------- arranque ---------- */
 function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false;
   const entrada=new URLSearchParams(location.search).get('seccion');
-  if(entrada==='gastos'||entrada==='ingresos'||entrada==='informes') document.querySelector('.nav[data-sec="'+entrada+'"]').click();
+  if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }

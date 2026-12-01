@@ -638,20 +638,26 @@ const SECS={
  clientes:['Clientes e inmuebles',()=>{ const R=real().filter(o=>o.st!=='cancelled');
    const city=v=>{ v=(v||'').trim(); return v?v.toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase()):'(sin ciudad)' };
    const G={}, idx={}, grpOf=(cl,ci)=>{ const k=cl+'|'+ci; return G[k]=G[k]||{cl,ci,props:{}} };
-   (CP||[]).forEach(a=>{ const code=a.client_code+'-'+a.code, ci=city(a.locality); const p={code,ad:a.address||'',ci,L:[]}; grpOf(a.client_code,ci).props[code]=p; idx[code.toUpperCase()]=p });
-   R.forEach(o=>{ const k=(o.piso||o.ad||'(sin piso)'); let p=idx[k.toUpperCase()];
-     if(!p){ const ci=city(o.loc); p={code:o.piso||'',ad:o.piso?(o.ad||''):k,ci,L:[]}; grpOf(o.cl,ci).props[k]=p; idx[k.toUpperCase()]=p }
+   (CP||[]).forEach(a=>{ const code=a.client_code+'-'+a.code, ci=city(a.locality); const p={code,ad:a.address||'',ci,L:[]}; grpOf(a.client_code,ci).props[code]=p; idx[clName(a.client_code)+'|'+code.toUpperCase()]=p });
+   R.forEach(o=>{ const k=(o.piso||o.ad||'(sin piso)'); const clave=clName(o.cl)+'|'+k.toUpperCase(); let p=idx[clave];
+     if(!p){ const ci=city(o.loc); p={code:o.piso||'',ad:o.piso?(o.ad||''):k,ci,L:[]}; grpOf(o.cl,ci).props[k]=p; idx[clave]=p }
      p.L.push(o) });
-   const byCl={}; R.forEach(o=>{ byCl[o.cl]=(byCl[o.cl]||0)+1 });
-   const out=[kpis(Object.keys(byCl).sort().map(c=>[byCl[c],'órdenes '+clName(c)]).concat([[Object.keys(idx).length,'inmuebles en total']])),
-     src(RANGE+' Inmuebles: listado de pisos de cada cliente guardado en el servidor; aparecen todos, también los que todavía no tienen órdenes.'+(CP===null?' (Cargando el listado de inmuebles…)':''))];
-   Object.values(G).sort((x,y)=>clName(x.cl).localeCompare(clName(y.cl))||x.ci.localeCompare(y.ci)).forEach(g=>{
+   const grupos=Object.values(G);
+   const codigos=[...new Set(grupos.map(g=>clName(g.cl)))].sort((a,b)=>a.localeCompare(b));
+   if(!codigos.length) return [el('div','empty',CP===null?'Cargando inmuebles…':'No hay clientes con inmuebles u órdenes.')];
+   return pestanasClientes.mostrar('clientes',codigos.map(codigo=>({codigo,nombre:codigo})),codigo=>{
+     const seleccion=grupos.filter(g=>clName(g.cl)===codigo).sort((a,b)=>a.ci.localeCompare(b.ci));
+     const pisos=seleccion.flatMap(g=>Object.values(g.props));
+     const out=[kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
+     if(CP===null) out.push(src('Cargando el catálogo de inmuebles…'));
+     seleccion.forEach(g=>{
      const P_=Object.values(g.props), conOrd=P_.filter(p=>p.L.length).length;
      const rows=P_.map(p=>{ const L=p.L, last=L.map(o=>o.fa||o.ca).sort().pop();
        return {n:L.length,c:p.code||p.ad,cells:[p.code||'—',p.ad||'—',p.ci,L.length,L.filter(o=>o.st==='completed').length,L.filter(o=>o.st!=='completed').length,L.length?dur(L.reduce((a,o)=>a+(o.min||0),0)||null):'—',L.length?fmtD(last):'—']} })
        .sort((a,b)=>b.n-a.n||a.c.localeCompare(b.c));
      out.push(card(clName(g.cl)+' · '+g.ci+' · '+P_.length+(P_.length===1?' inmueble':' inmuebles')+' · '+conOrd+' con órdenes',['Piso','Dirección','Ciudad','Órdenes','Terminadas','Abiertas','Horas','Última'],rows)) });
-   return out }],
+     return out
+   }) }],
  pagos:['Pagos a técnicos',()=>{
    if(!P) return [el('div','empty','Cargando pagos…')];
    const rows=P.filter(x=>!/prueba|NO ASIGNAR/i.test(x.technician||'')).map(x=>{ const lt=x.labor_total==null?null:Number(x.labor_total), mt=x.materials_total==null?null:Number(x.materials_total);
@@ -807,10 +813,11 @@ const SECS={
 function renderSec(){
   const n=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
-  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'); b.innerHTML='';
+  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
   if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
   if(WARN) b.append(el('div','banner',WARN));
   fn().forEach(x=>b.append(x));
+  if(focoPestana) b.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});
 }
 
 /* ---------- Nueva orden (MAQUETA: no escribe nada en el servidor) ---------- */
@@ -948,8 +955,8 @@ function nwSummary(){
 }
 
 /* ---------- arranque ---------- */
-function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false; load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false; if(new URLSearchParams(location.search).get('seccion')==='clientes') document.querySelector('.nav[data-sec="clientes"]').click(); load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
+function logout(){ pestanasClientes.limpiar(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
