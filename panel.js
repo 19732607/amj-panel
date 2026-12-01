@@ -816,7 +816,28 @@ function renderSec(){
 /* ---------- Nueva orden (MAQUETA: no escribe nada en el servidor) ---------- */
 const NW={};
 function nwCity(v){ v=(v||'').trim(); return v?v.toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase()):'' }
-function nwOpen(){ $('nw').hidden=false; nwForm() }
+async function nwOpen(){
+  const modal=$('nw'), body=$('nwbody'), foot=$('nwfoot'), notice=modal.querySelector('.mq');
+  modal.hidden=false; notice.hidden=true; body.replaceChildren(); foot.replaceChildren();
+  const status=el('div','sum','Cargando el acceso de coordinación…');
+  body.append(status);
+  const demo=el('button',null,'Ver simulación');
+  demo.onclick=()=>{ notice.hidden=false; nwForm() };
+  foot.append(demo);
+  try{
+    const destination=new URL(await rpc('amj_admin_entrada_ordenes',{}));
+    if(destination.origin!=='https://airtable.com'||!/^\/app[A-Za-z0-9]{14}\/tbl[A-Za-z0-9]{14}$/.test(destination.pathname)) throw new Error('Ruta de alta inválida');
+    if(!body.contains(status)) return;
+    status.textContent='Selecciona el piso en Airtable, anota la incidencia y marca «Crear orden en app». La ficha mostrará el número AMJ para seguir la orden en el Panel.';
+    const link=el('a','go','Registrar aviso en Airtable');
+    link.href=destination.href; link.target='_blank'; link.rel='noopener noreferrer';
+    foot.prepend(link);
+  }catch(error){
+    if(!body.contains(status)) return;
+    status.textContent='No se ha podido cargar el acceso de coordinación.';
+    const retry=el('button','go','Reintentar'); retry.onclick=nwOpen; foot.prepend(retry);
+  }
+}
 function nwClose(){ $('nw').hidden=true }
 function nwField(label,node,full){ const l=el('label',full?'full':null,label); l.append(node); return l }
 function nwForm(){
