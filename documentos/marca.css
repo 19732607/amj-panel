@@ -1,0 +1,31 @@
+.cabecera-amj {
+  position: relative; display: flex; align-items: center; justify-content: space-between;
+  gap: 1.15rem; background: #fff; padding: 0 0 1.3rem; margin-bottom: 1.2rem;
+  border-bottom: 1px solid #d2dbe5; color: #061a38;
+}
+.cabecera-amj::after {
+  content: ""; position: absolute; bottom: -1px; left: 0; width: 3.2rem;
+  border-bottom: 2px solid #009cce;
+}
+.cabecera-amj img {width: min(31%, 210px); height: auto; object-fit: contain;}
+.cabecera-amj div {min-width: 0; text-align: right; overflow-wrap: anywhere;}
+.cabecera-amj h2 {margin: 0; font: bold clamp(1.15rem, 3vw, 2rem)/1.15 Arial, sans-serif;}
+.cabecera-amj p {margin: .3rem 0 0; font: .85rem/1.3 Arial, sans-serif; color: #52657a;}
+.enlace-plantilla-amj {white-space: nowrap;}
+#impresion-amj {display: none;}
+@page informe-amj {size: A4; margin: 12mm 15mm 16mm;}
+@media print {
+  body:has(> #impresion-amj) {page: informe-amj; margin: 0; background: #fff;}
+  body:has(> #impresion-amj) > :not(#impresion-amj) {display: none !important;}
+  #impresion-amj, #impresion-amj * {visibility: visible;}
+  #impresion-amj {display: block;}
+  #impresion-amj .documento-paginado-amj {width: 100%; max-width: none; border: 0; padding: 0; border-collapse: collapse; table-layout: fixed;}
+  .documento-paginado-amj + .documento-paginado-amj {break-before: page;}
+  .documento-paginado-amj > thead {display: table-header-group; break-inside: avoid;}
+  .documento-paginado-amj > :is(thead,tbody) > tr > td {border: 0; padding: 0; background: white; text-align: left;}
+  .documento-paginado-amj > tbody > tr {break-inside: auto;}
+  .documento-paginado-amj .cabecera-amj {min-height: 23mm; margin: 0 0 4mm; padding: 0 0 2mm; box-sizing: border-box;}
+  .documento-paginado-amj .cabecera-amj img {width: 55mm;}
+  .documento-paginado-amj .cabecera-amj h2 {font-size: 19pt;}
+  .documento-paginado-amj .cabecera-amj p {margin: 2pt 0 0; font-size: 9pt;}
+}

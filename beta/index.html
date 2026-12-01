@@ -176,6 +176,8 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .gasto-primario:disabled{opacity:.65}.gasto-lista{max-width:100%;overflow-x:auto}.gasto-lista td{overflow-wrap:anywhere}
 </style>
 <script defer src="../solicitudes/navegacion.js"></script>
+<link rel="stylesheet" href="../documentos/marca.css">
+<script src="../documentos/marca.js" defer></script>
 </head>
 <body>
 <div class="ensayo-banda">BETA · ficha de la orden con fotos, materiales y pago al técnico · datos reales, solo lectura</div>
@@ -244,7 +246,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=clientes-pestanas-20261201';
+  programa.src = 'panel.js?v=marca-documentos-20261202';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

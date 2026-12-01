@@ -159,9 +159,10 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   const row=(bd,cells,cl)=>{ const r=el('tr',cl||null); cells.forEach(c=>{ if(c instanceof Node) r.append(c); else r.append(el('td',null,c)) }); bd.append(r); return r };
   const td=(t,c)=>el('td',c||null,t);
   const doc=el('div','rf');
-  const top=el('div','rf-top'); const lg=document.querySelector('.brand img'); if(lg){ const im=el('img'); im.src=lg.src; im.alt='AMJ'; top.append(im) }
-  const tr=el('div','rf-tr'); tr.append(el('b',null,(cname+(city?' · '+city:'')).toUpperCase()),el('span',null,MS?'Informe mensual · '+per:WK?'Servicio '+dm(d0)+' – '+dm(d1)+' · '+d1.slice(0,4):'Informe diario · '+fd(d1,{day:'numeric',month:'short',year:'numeric'}))); top.append(tr); doc.append(top);
-  doc.append(el('h1','rf-h1',MS?'Informe mensual de servicio':WK?'Informe de servicio':'Informe diario de servicio'),el('div','rf-sub',[cname,city,per].filter(Boolean).join(' · ')));
+  const titulo=MS?'Informe mensual de servicio':WK?'Informe de servicio':'Informe diario de servicio', subtitulo=[cname,city,per].filter(Boolean).join(' · ');
+  const r1=(cname+(city?' · '+city:'')).toUpperCase(), r2=MS?'Informe mensual · '+per:WK?'Servicio '+dm(d0)+' – '+dm(d1)+' · '+d1.slice(0,4):'Informe diario · '+fd(d1,{day:'numeric',month:'short',year:'numeric'});
+  doc._modeloCabecera={r1,r2,titulo,subtitulo};
+  doc.append(documentosAMJ.cabecera(titulo,[cname,city].filter(Boolean).join(' · '),per));
   const identificadas=L.filter(repInm), sinInmueble=L.length-identificadas.length;
   const contextoListo=L.every(o=>CTX&&CTX[o.id]), pisos=repCuentaInmuebles(L);
   const etiquetaInmuebles=sinInmueble?(pisos===1?'inmueble identificado':'inmuebles identificados'):(pisos===1?'inmueble atendido':'inmuebles atendidos');
@@ -295,7 +296,8 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
 /* ---------- envío de informes por email (función amj-informes-enviar: PDF adjunto) ---------- */
 const REP_COPIA='antonio@amjmaintenance.es';
 function repModel(d){
-  const tx=e=>(e?e.textContent:'').replace(/(\d) ★/g,'$1 / 5').replace(/(★+)(☆*)/g,(m,a,b)=>a.length+' / '+(a.length+b.length)).trim(), B=[], out={r1:tx(d.querySelector('.rf-tr b')),r2:tx(d.querySelector('.rf-tr span')),foot:tx(d.querySelector('.rf-ft span')),blocks:B};
+  const tx=e=>(e?e.textContent:'').replace(/(\d) ★/g,'$1 / 5').replace(/(★+)(☆*)/g,(m,a,b)=>a.length+' / '+(a.length+b.length)).trim(), B=[], out={r1:d._modeloCabecera.r1,r2:d._modeloCabecera.r2,foot:tx(d.querySelector('.rf-ft span')),blocks:B};
+  B.push({t:'h1',x:d._modeloCabecera.titulo},{t:'sub',x:d._modeloCabecera.subtitulo});
   for(const e of d.children){ const c=e.classList;
     if(c.contains('rf-h1')) B.push({t:'h1',x:tx(e)}); else if(c.contains('rf-sub')) B.push({t:'sub',x:tx(e)}); else if(c.contains('rf-h2')) B.push({t:'h2',x:tx(e)});
     else if(c.contains('rf-live')) B.push({t:'live',x:tx(e)}); else if(c.contains('rf-note')) B.push({t:'note',x:tx(e)});
@@ -1454,10 +1456,8 @@ function payInforme(tec,rt){
   const d0=iso(L[0].finished_at), d1=iso(L[L.length-1].finished_at);
   const periodo=d0.slice(0,7)===d1.slice(0,7)?'Del '+(+d0.slice(8))+' al '+dLargo(d1):'Del '+(+d0.slice(8))+' de '+MESL[+d0.slice(5,7)-1]+' al '+dLargo(d1);
   const doc=el('div','rf');
-  const top=el('div','rf-top'); const lg=document.querySelector('.brand img'); if(lg){ const im=el('img'); im.src=lg.src; im.alt='AMJ'; top.append(im) }
-  const tr0=el('div','rf-tr'); tr0.append(el('b',null,'A.M.J. MAINTENANCE SERVICES CORP. S.L.'),el('span',null,'Informe emitido el '+dLargo(iso(Date.now()))));
-  top.append(tr0); doc.append(top);
-  doc.append(el('h1','rf-h1','Informe de trabajos'+(fin?' · finalizado':'')),el('div','rf-sub',tec+' · '+periodo));
+  doc.append(documentosAMJ.cabecera('Informe de trabajos'+(fin?' · finalizado':''),tec,periodo));
+  doc.append(el('div','rf-sub','Emitido el '+dLargo(iso(Date.now()))));
   const kp=el('div','rf-kp rf-kpi');
   [[eur(pagado),'pagado'],[eur(pendiente),fin?'pendiente: todo liquidado':'pendiente de pago'],[eur(total),'generado en el periodo'],[String(L.length),'órdenes cerradas']]
     .forEach(([v,t])=>{ const k=el('div'); k.append(el('b',null,v),el('span',null,t)); kp.append(k) });
@@ -1666,7 +1666,7 @@ const SECS={
    }
    if(repMsg) ctl.append(el('div','repmsg',repMsg));
    repPend(); if(PEND&&PEND.length){ const pb=el('div','repmsg reppend'), b=el('button','out','Ver y retomar'); b.onclick=repPendOpen; pb.append(document.createTextNode((PEND.length===1?'Hay 1 envío de informe sin confirmar. ':'Hay '+PEND.length+' envíos de informes sin confirmar. ')),b); ctl.append(pb) }
-   { const lr=el('a','rpmlk','Registro de envíos'); lr.href='#'; lr.id='represg'; lr.onclick=ev=>{ ev.preventDefault(); repPendOpen() }; row.append(lr) }
+   { const lr=el('a','rpmlk','Registro de envíos'); lr.href='#'; lr.id='represg'; lr.onclick=ev=>{ ev.preventDefault(); repPendOpen() }; row.append(lr,documentosAMJ.plantilla()) }
    /* periodo */
    let d0=repDay, d1=repDay; if(WK){ const wd=(new Date(repDay+'T12:00:00').getDay()+6)%7; d0=addD(repDay,-wd); d1=addD(d0,6) }
    /* Mensual = cierre de facturación del día 27 (Antonio, 27/11/2026): del 28 del mes anterior al 27 del mes. Del 28 en adelante ya es el mes siguiente. */
