@@ -1,0 +1,65 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estado de tu reserva | AMJ Maintenance Services</title><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" type="image/png" href="https://amjmaintenance.es/assets/amj-favicon.png"><link rel="stylesheet" href="https://amjmaintenance.es/styles.css"><link rel="stylesheet" href="https://amjmaintenance.es/legal.css"><style>
+.r-wrap{max-width:720px;margin:auto;padding:48px 24px 88px}
+.r-card{border:1px solid #dce5ec;border-radius:14px;padding:24px;background:#fff;margin-bottom:18px}
+.r-card h2{color:#002b56;font-size:1.15rem;margin:0 0 12px}
+.r-big{font-size:1.5rem;font-weight:800;color:#002b56;margin:0 0 6px}
+.r-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eef2f6;color:#415466}
+.r-row:last-child{border-bottom:0}
+.r-note{background:#f5f8fb;border-left:4px solid #00b8d9;padding:12px 14px;margin:14px 0;color:#415466}
+.r-warn{background:#fff7e6;border-left:4px solid #f0a500;padding:12px 14px;margin:14px 0;color:#5a4300}
+.r-btn{display:inline-block;padding:12px 18px;border-radius:10px;background:#005ea8;color:#fff;font-weight:800;text-decoration:none}
+.r-help{color:#6a7c8c;font-size:.9rem}
+</style></head><body>
+<header class="legal-header"><img src="../../documentos/amj-horizontal.png" alt="AMJ Maintenance Services" style="width:160px;max-width:100%;height:auto;background:white;border-radius:4px;padding:5px"><h1>Tu reserva de prueba</h1><p id="sub">Comprobando el estado…</p></header>
+<main class="r-wrap">
+<div id="out"><div class="r-card"><p class="r-help">Un momento, estamos confirmando tu reserva con la pasarela de pago…</p></div></div>
+<p class="r-help">¿Dudas? Escríbenos a <a href="mailto:amjfacility@gmail.com">amjfacility@gmail.com</a> o llama al 656 458 826.</p>
+</main>
+<script>
+(function(){
+  var API="https://gktignfhalpwhewhkzya.supabase.co/functions/v1/amj-pagos";
+  var params=new URLSearchParams(location.hash.slice(1) || location.search);
+  var id=params.get("id")||"";
+  var out=document.getElementById("out"),sub=document.getElementById("sub");
+  var T={iniciada:"Pago pendiente de confirmar",retenida:"Confirmada · garantía bloqueada",liquidando:"Servicio terminado · cobrando",pagada:"Servicio terminado y pagado",atencion:"Pendiente de tu autorización",cancelada:"Cancelada · garantía liberada",expirada:"No se completó el pago"};
+  var C={base:"Garantía (bloqueo temporal)",ampliacion:"Ampliación de tiempo (bloqueo)",materiales:"Materiales aprobados (bloqueo)",resto:"Importe pendiente"};
+  var E={autorizado:"bloqueado, sin cobrar",capturado:"cobrado",pagado:"cobrado",cancelado:"liberado",pendiente_cliente:"pendiente de tu autorización",creado:"en proceso",fallido:"rechazado por el banco"};
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function fecha(f){try{return new Date(f+"T12:00:00Z").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});}catch(e){return f;}}
+  var intentos=0;
+  function pinta(d){
+    sub.textContent=T[d.estado]||d.estado;
+    var h='<div class="r-card">';
+    if(d.estado==="iniciada" && params.get("salida")==="1"){sub.textContent="Pago sin completar";h+='<p class="r-big">Has salido del pago de prueba</p><p>Puedes volver a la sesión de Stripe para continuar.</p>';}
+    else if(d.estado==="iniciada"){h+='<p class="r-big">Confirmando el pago…</p><p class="r-help">Si acabas de pagar, esta página se actualizará sola en unos segundos.</p>';}
+    else if(d.estado==="expirada"){h+='<p class="r-big">El pago no se completó</p><p>No se ha bloqueado ningún importe.</p>';}
+    else if(d.estado==="cancelada"){h+='<p class="r-big">Reserva cancelada</p><p>El bloqueo de tu tarjeta queda liberado; tu banco puede tardar unos días en reflejarlo.</p>';}
+    else{
+      h+='<p class="r-big">'+(d.orden?esc(d.orden.referencia):(d.estado==="retenida"?"Confirmando la referencia de tu orden…":esc(T[d.estado]||d.estado)))+'</p>';
+      h+='<div class="r-row"><span>Fecha</span><span>'+esc(fecha(d.fecha))+', hora orientativa '+esc(d.franja)+'</span></div>';
+      h+='<div class="r-row"><span>Ciudad</span><span>'+esc(d.ciudad)+'</span></div>';
+      if(d.estado==="retenida")h+='<div class="r-note">Hemos bloqueado temporalmente <strong>'+esc(d.bloqueo)+'</strong> en tu tarjeta (no es un cobro). Al terminar se cobra solo el tiempo real (mínimo '+esc(d.minimo)+') y los materiales aprobados; el resto se libera.</div>';
+      if(d.estado==="pagada")h+='<div class="r-note">Servicio terminado y cobrado. Cualquier parte del bloqueo no utilizada queda liberada.</div>';
+    }
+    if(d.aviso)h+='<div class="r-warn">'+esc(d.aviso)+'</div>';
+    if(d.pago_pendiente && /^https:\/\/checkout\.stripe\.com\//.test(d.pago_pendiente.url))h+='<p><a class="r-btn" href="'+esc(d.pago_pendiente.url)+'">Autorizar '+esc(d.pago_pendiente.importe)+' ahora</a></p><p class="r-help">Enlace seguro de Stripe. Hasta que lo autorices, el técnico no continuará con esa parte.</p>';
+    h+='</div>';
+    if(d.cobros&&d.cobros.length){h+='<div class="r-card"><h2>Importes</h2>';d.cobros.forEach(function(c){h+='<div class="r-row"><span>'+esc(C[c.concepto]||c.concepto)+'</span><span>'+esc(c.importe)+' · '+esc(E[c.estado]||c.estado)+'</span></div>';});h+='</div>';}
+    if(d.factura && /^https:\/\//.test(d.factura.pdf))h+='<div class="r-card"><h2>Factura</h2><p>'+esc(d.factura.numero)+' · <a href="'+esc(d.factura.pdf)+'" target="_blank" rel="noopener">Descargar PDF</a></p></div>';
+    out.innerHTML=h;
+    if((d.estado==="iniciada"||d.estado==="retenida"&&!d.orden)&&intentos<12){intentos++;setTimeout(carga,5000);}
+  }
+  function carga(){
+    if(!/^[0-9a-f-]{36}$/i.test(id)){sub.textContent="Reserva no encontrada";out.innerHTML='<div class="r-card"><p>No encontramos esta reserva. Revisa el enlace de tu correo.</p></div>';return;}
+    fetch(API+"/estado?id="+encodeURIComponent(id),{cache:"no-store",credentials:"omit"}).then(function(r){
+      if(r.status===404){sub.textContent="Reserva no encontrada";out.textContent="No encontramos esta reserva en AMJ-Pruebas.";return;}
+      if(!r.ok) throw new Error("estado");
+      return r.json().then(pinta);
+    })
+      .catch(function(){sub.textContent="Sin conexión";out.innerHTML='<div class="r-card"><p>No hay conexión con el servidor. Recarga la página en unos segundos.</p></div>';});
+  }
+  carga();
+})();
+</script>
+</body></html>
+
