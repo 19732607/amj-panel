@@ -846,6 +846,19 @@ function finBloque(C){
   const per=el('b',null,(C.dia?'Cierre del '+fechaTxt(d0)+' al '+fechaTxt(d1):'Mes de '+mesTxt(ym))+(ym===C.hoyM?' · en curso':''));
   top.append(ingMini('‹ Anterior',()=>{ finMes[C.cod]=mesMas(ym,-1); renderSec() }),per);
   if(ym<C.hoyM) top.append(ingMini('Siguiente ›',()=>{ finMes[C.cod]=mesMas(ym,1); renderSec() }));
+  top.append(ingMini('Crear factura',async()=>{
+    try{
+      const {abrir}=await import('../facturas/generador.mjs');
+      await abrir({codigo:C.cod,mes:ym,items:delP,fi,rpc:rpcW,
+        pdf:async b=>{
+          const r=await fetch(SB+'/functions/v1/amj-finance-facturas',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify(b)});
+          if(!r.ok)throw new Error(r.status===409?'VISTA_DESACTUALIZADA':'HTTP '+r.status);
+          return r.blob();
+        },
+        actualizar:async()=>{ING=await rpc('amj_admin_ingresos',{});renderSec();}
+      });
+    }catch(e){ingMsg='No se pudo abrir el generador de facturas. Actualiza la página y vuelve a intentarlo.';renderSec();}
+  }));
   const ficha=[]; if(fi.dia_emision_factura) ficha.push('facturación el día '+fi.dia_emision_factura); if(fi.limite_compra_material_mes!=null) ficha.push('materiales autorizados hasta '+eur(fi.limite_compra_material_mes)+' sin IVA al mes entre ambas sociedades'); if(Number(fi.cuota_mensual)>0) ficha.push('Tarifa plana '+eur(fi.cuota_mensual)+' + IVA'); if(fi.cupo_mensual) ficha.push('cupo '+fi.cupo_mensual+' avisos');
   if(fi.tarifa_hora_bloque) ficha.push(eur(fi.tarifa_hora_bloque)+'/h'+(fi.tarifa_hora_fuera_horario?' ('+eur(fi.tarifa_hora_fuera_horario)+'/h fuera de horario)':''));
   ficha.push(C.dia?'cierre el día '+C.dia:'cierre a fin de mes'); if(fi.contrato_fin) ficha.push('contrato hasta el '+fechaTxt(fi.contrato_fin));
