@@ -848,7 +848,7 @@ function finBloque(C){
   if(ym<C.hoyM) top.append(ingMini('Siguiente ›',()=>{ finMes[C.cod]=mesMas(ym,1); renderSec() }));
   top.append(ingMini('Crear factura',async()=>{
     try{
-      const {abrir}=await import('../facturas/generador.mjs');
+      const {abrir}=await import('../facturas/generador.mjs?v=modelo61-1');
       await abrir({codigo:C.cod,mes:ym,items:delP,fi,rpc:rpcW,
         pdf:async b=>{
           const r=await fetch(SB+'/functions/v1/amj-finance-facturas',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify(b)});
