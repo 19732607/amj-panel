@@ -1732,8 +1732,7 @@ const SECS={
      const vis=new Set(L.filter(o=>repInm(o)&&o.sa).map(o=>repInm(o)+'|'+dayOf(o.sa))).size;
      const box=el('div','repkp'); const k=(v,t)=>{ const d=el('div'); d.append(el('b',null,v),el('span',null,t)); box.append(d) };
      k(String(L.length),'órdenes terminadas'); k(String(vis),'visitas (piso + día)'); k(loaded?eur2(matTot):'…','materiales declarados por el técnico');
-     if(repCl==='HELP'){ const m0=d1.slice(0,8)+'01'; const mv2=new Set(real().filter(o=>repCli(o)==='HELP'&&o.st!=='cancelled'&&o.sa&&dayOf(o.sa)>=m0&&dayOf(o.sa)<=d1&&repInm(o)).map(o=>repInm(o)+'|'+dayOf(o.sa))).size;
-       k(mv2+' / 100','cupo del mes consumido al '+fd(d1,{day:'2-digit',month:'2-digit'})); k(String(Math.max(100-mv2,0)),'avisos disponibles') }
+
      doc.append(box); if(repCl==='HELP') doc.append(el('div','repnote','Cupo: 1 inmueble + día de inicio = 1 aviso (mismo criterio que el control de avisos).')) }
    /* tabla de órdenes */
    doc.append(el('h3','reph3',WK?'Órdenes terminadas':'Intervenciones'));
