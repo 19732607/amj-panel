@@ -41,7 +41,24 @@
   const E = (tag, attrs, ...hijos) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } hijos.flat().forEach((h) => h != null && e.append(h)); return e; };
   const campo = (etiqueta, nodo) => E('label', { class: 'gx-c' }, E('span', { text: etiqueta }), nodo);
   const fmt = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
-  const llamar = (n, a) => window.rpc(n, a, true);
+  /* El Panel guarda su sesión de administrador en el navegador ('amj.panel.session') y la renueva solo cada 15 s.
+     Este módulo solo LEE esa sesión (nunca la renueva, para no invalidar la del Panel) y solo funciona en el Panel
+     publicado contra producción: en una copia local o de ensayo no hace nada. */
+  const PROD = { url: 'https://biwjrbcfupmbpoxnrolt.supabase.co', clave: 'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm' };
+  const OFICIAL = ['https://19732607.github.io', 'https://panel.amjmaintenance.es'].includes(location.origin)
+    && document.documentElement.dataset.amjModo !== 'ensayo' && new URLSearchParams(location.search).get('entorno') !== 'ensayo';
+  const sesion = () => { for (const st of [localStorage, sessionStorage]) { try { const v = st.getItem('amj.panel.session'); if (v) return JSON.parse(v); } catch (_) {} } return null; };
+  async function llamar(nombre, args) {
+    if (!OFICIAL) throw new Error('Esta copia del Panel no está conectada a producción.');
+    let s = sesion();
+    for (let i = 0; i < 10 && s && s.expires_at && s.expires_at < Date.now() + 30000; i++) { await new Promise((r) => setTimeout(r, 1500)); s = sesion(); }
+    if (!s || !s.access_token) throw new Error('ACCESS_DENIED');
+    if (s.expires_at && s.expires_at < Date.now()) throw new Error('Tu sesión ha caducado. Recarga el Panel y vuelve a entrar.');
+    const r = await fetch(PROD.url + '/rest/v1/rpc/' + nombre, { method: 'POST', headers: { apikey: PROD.clave, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
+    const t = await r.text();
+    if (!r.ok) { let m = 'HTTP ' + r.status; try { const j = JSON.parse(t); m = j.message || j.hint || m; } catch (_) {} if (r.status === 401 || r.status === 403 || /ACCESS_DENIED/.test(t)) m = 'ACCESS_DENIED ' + m; throw new Error(m); }
+    return t ? JSON.parse(t) : null;
+  }
   const horas = () => { const r = []; for (let h = 7; h <= 21; h++) for (const m of ['00', '30']) r.push(String(h).padStart(2, '0') + ':' + m); return r; };
   const localISO = (v) => (v ? new Date(v).toISOString() : '');
 
@@ -103,7 +120,7 @@
           E('button', { class: 'bt', text: 'Asignar técnico ahora', onclick: () => asignar({ id: r.id, reference: r.reference, status: r.status }, () => gestionar('sin_tecnico')) }),
           E('button', { class: 'bt s', text: 'Otra orden', onclick: nuevaOrden }),
           E('button', { class: 'bt s', text: 'Ver órdenes sin técnico', onclick: () => gestionar('sin_tecnico') })));
-        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+        /* el Panel refresca la lista solo cada 15 s */
       } catch (e) { estado.className = 'err'; estado.textContent = msg(e); crear.disabled = false; }
     };
     c.append(campo('Cliente', cli), campo('Piso', piso), campo('Servicio', serv), campo('Incidencia', desc),
@@ -157,7 +174,7 @@
         await llamar('amj_order_set_work_class', { p_order: o.id, p_class: clase.value });
         await llamar('amj_service_admin_assign', { p_id: o.id, p_revision: o.revision, p_event: evento, p_technician: sel.value });
         estado.className = 'ok'; estado.textContent = '✔ Asignada a ' + sel.options[sel.selectedIndex].text.split(' · ')[0] + '. Le ha llegado el aviso.';
-        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+        /* el Panel refresca la lista solo cada 15 s */
         ok.replaceWith(E('button', { class: 'bt', text: 'Volver a la lista', onclick: volver }));
       } catch (e) { estado.className = 'err'; estado.textContent = msg(e); ok.disabled = false; }
     };
@@ -189,7 +206,7 @@
       try {
         await llamar('amj_service_admin_action', { p_id: o.id, p_event: evento, p_action: a, p_input: input });
         estado.className = 'ok'; estado.textContent = '✔ Aplicada: ' + titulo + '.';
-        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+        /* el Panel refresca la lista solo cada 15 s */
         ok.replaceWith(E('button', { class: 'bt', text: 'Volver a la lista', onclick: volver }));
       } catch (e) { estado.className = 'err'; estado.textContent = msg(e); ok.disabled = false; }
     };
@@ -197,8 +214,9 @@
 
   /* ---------- Conexión con el Panel ---------- */
   function conectar() {
-    if (typeof window.rpc !== 'function') return false;
-    window.nwOpen = nuevaOrden;
+    const nuevo0 = document.getElementById('newo');
+    // Espera a que el Panel haya montado sus botones (los enlaza al cargar) y entonces los dirige aquí.
+    if (!OFICIAL || !nuevo0 || typeof nuevo0.onclick !== 'function') return false;
     for (const id of ['newo', 'fab']) { const b = document.getElementById(id); if (b) b.onclick = nuevaOrden; }
     const nuevo = document.getElementById('newo');
     if (nuevo && !document.getElementById('gestion-btn')) {
