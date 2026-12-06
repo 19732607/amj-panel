@@ -405,7 +405,14 @@ function repSendOpen(previsualizar=false){
       const D=prev.dest; if(D){ const dd=el('div','rpmd'); if(D.solo_ficticios){ cc.checked=false; cc.disabled=true; cct.textContent=' Sin copia: en la versión de pruebas no se envía nada a correos reales ('+REP_COPIA+').' } else if(!cc.dataset.t){ cc.checked=true }
         if(D.solo_ficticios) dd.textContent='Versión de pruebas: solo se admiten destinatarios ficticios (por ejemplo, nombre@prueba.example).';
         else if(!D.autorizados.length){ fot.classList.add('warn'); dd.textContent='Este cliente no tiene destinatarios autorizados. Hay que darlos de alta antes de poder enviar.' }
-        else { dd.append(document.createTextNode('Destinatarios autorizados de este cliente: '+D.autorizados.join(', ')+'. ')); const u=el('a','rpmlk','Usar estos'); u.href='#'; u.onclick=ev=>{ ev.preventDefault(); to.value=D.autorizados.join(', '); reinicia() }; dd.append(u) }
+        else {
+          const autorizados=new Set(D.autorizados.map(email=>email.toLowerCase()));
+          const actuales=to.value.split(/[,;\s]+/).filter(Boolean);
+          if(!actuales.length||actuales.some(email=>!autorizados.has(email.toLowerCase()))){
+            to.value=D.autorizados.length===1?D.autorizados[0]:'';
+            reinicia();
+          }
+          dd.append(document.createTextNode('Destinatarios autorizados de este cliente: '+D.autorizados.join(', ')+'. ')); const u=el('a','rpmlk','Usar estos'); u.href='#'; u.onclick=ev=>{ ev.preventDefault(); to.value=D.autorizados.join(', '); reinicia() }; dd.append(u) }
         fot.append(dd) }
       const dl=el('a','rpmlk','Descargar este PDF'); dl.href=prev.url; dl.download=prev.archivo; fot.append(dl); /* fijo junto a los datos del archivo: los mensajes de estado no lo borran */
       fot.append(el('div','rpmh2','Archivo: '+prev.archivo+' · '+prev.paginas+(prev.paginas===1?' página':' páginas')+' · '+(prev.bytes.length/1048576).toFixed(1).replace('.',',')+' MB · huella '+prev.sha.slice(0,12)+'…')); fot.lastChild.title='SHA-256 completo: '+prev.sha; fot.lastChild.dataset.sha256=prev.sha };
