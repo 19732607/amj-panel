@@ -268,7 +268,7 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   doc._rep={bloqueo:perErr?'No se han podido leer los periodos contractuales en el servidor: no se sabe si el cliente tiene cupo. No se puede enviar el informe. Recarga el panel.':perCarga?'Todavía se están comprobando los periodos contractuales. Espera unos segundos y vuelve a pulsar «Enviar por email».':'',cl:cls.join('+'),cname,one,tipo:MS?'mensual':QN?'quincenal':WK?'semanal':'diario',d0,d1,per:MS?per:WK?per.replace(/^.* · /,''):dlong,ids:L.map(o=>o.id),refs:L.map(o=>o.ref),mat:WK,dc};
   return doc }
 /* ---------- envío de informes por email (función amj-informes-enviar: PDF adjunto) ---------- */
-const REP_COPIA='antonio@amjmaintenance.es';
+const REP_COPIA='amjfacility@gmail.com';
 function repModel(d){
   const tx=e=>(e?e.textContent:'').replace(/(\d) ★/g,'$1 / 5').replace(/(★+)(☆*)/g,(m,a,b)=>a.length+' / '+(a.length+b.length)).trim(), B=[], out={r1:d._modeloCabecera.r1,r2:d._modeloCabecera.r2,foot:tx(d.querySelector('.rf-ft span')),blocks:B};
   B.push({t:'h1',x:d._modeloCabecera.titulo},{t:'sub',x:d._modeloCabecera.subtitulo});
@@ -353,7 +353,7 @@ function repSendOpen(previsualizar=false){
     const to=fld('Para (correo del cliente; varios separados por coma)',el('input')); to.type='text'; to.value=saved; to.placeholder='nombre@cliente.com'; to.autocomplete='off';
     const su=fld('Asunto',el('input')); su.type='text'; su.value=nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per);
     const tx=fld('Texto del correo',el('textarea')); tx.rows=9; tx.value='Buenas tardes,\n\nAdjuntamos el informe '+R.tipo+' de servicio de '+R.cname+' '+perTxt+'.\n\nEn el PDF encontrará el detalle de las intervenciones por inmueble, con el informe del técnico y las fotografías de cada trabajo'+(R.mat?', y la relación de materiales':'')+'.\n\nQuedamos a su disposición para cualquier aclaración.\n\nUn saludo,\nAntonio Martins Junior\nAMJ Maintenance · Asset maintenance, just in time';
-    const cc=el('input'); cc.type='checkbox'; cc.checked=false; /* la copia a AMJ se marca sola al comprobar el PDF, salvo en la versión de pruebas (solo destinatarios ficticios) */ const ccl=el('label','rpmk'), cct=el('span',null,' Enviarme una copia a '+REP_COPIA); ccl.append(cc,cct); card.append(ccl);
+    const cc=el('input'); cc.type='checkbox'; cc.checked=false; /* la copia a AMJ se marca sola al comprobar el PDF, salvo en la versión de pruebas (solo destinatarios ficticios) */ const ccl=el('label','rpmk'), cct=el('span',null,' Enviarme una copia a '+REP_COPIA); ccl.append(cc,cct); card.append(ccl); card.append(el('div','rpmh2','Al final del correo se añade siempre: «Este correo se envía automáticamente y no admite respuesta. Para cualquier consulta, contacte con AMJ por los canales habituales.»'));
     const st=el('div','rpms'), bar=el('div','rpma'), bv=el('button','out','📄 Ver el PDF que se enviará'), bs=el('button','go','✉ Enviar ahora'); bar.append(bv,bs); card.append(bar,st);
     const base=()=>({...(formatoServidor?{formato:'cliente-v2',actividad:'columnas',costes:'columnas'}:{}),docs:[model],logo,archivo,informe:{cliente:R.cl,tipo:R.tipo,desde:R.d0,hasta:R.d1,corte:R.dc,refs:R.refs}}), say=(t,k)=>{ st.textContent=t; st.className='rpms'+(k?' '+k:'') }, busy=b=>{ bv.disabled=b; bs.disabled=b||!gate.ok };
     /* ENSAYO: antes de poder pulsar «Enviar» se lee de la función desplegada (lectura sin efectos) si el envío real está apagado.
