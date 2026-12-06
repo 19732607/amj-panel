@@ -58,12 +58,14 @@ async function refresh(){
   const j=await auth('token?grant_type=refresh_token',{refresh_token:session.refresh_token});
   saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:session.email},remembered());
 }
-async function rpc(name,args){ exigeEntorno();
+async function rpc(name,args,showServerError=false){ exigeEntorno();
   if(!session) throw new Error('NO_SESSION');
   if(Date.now()>session.expires_at-120000) await refresh();
   let r=await fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(args)});
   if(r.status===401){ await refresh(); r=await fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(args)}); }
-  const txt=await r.text(); if(!r.ok){ const e=new Error(/ACCESS_DENIED/.test(txt)?'ACCESS_DENIED':'HTTP '+r.status); e.status=r.status; throw e }
+  const txt=await r.text(); if(!r.ok){ let message=/ACCESS_DENIED/.test(txt)?'ACCESS_DENIED':'HTTP '+r.status;
+    if(showServerError){ try{ message=JSON.parse(txt).message||message }catch(_){} }
+    throw Object.assign(new Error(message),{status:r.status}) }
   return JSON.parse(txt);
 }
 
@@ -621,6 +623,36 @@ const src=t=>el('div','src',t);
 const eur=v=>Number(v).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
 const RANGE='Todas las órdenes reales del servidor, sin órdenes de prueba.';
 
+const pendingReceiptApprovals=new Set();
+let receiptApprovalStatus='';
+function receiptApprovalButton(receipt){
+  const button=el('button','out','Aprobar');
+  button.type='button';
+  const amount=Number(receipt.total);
+  button.disabled=pendingReceiptApprovals.has(receipt.id);
+  if(!receipt.id||!Number.isFinite(amount)||amount<=0) return 'Corrige el total en la app';
+  button.onclick=async()=>{
+    if(!session||pendingReceiptApprovals.has(receipt.id)) return;
+    if(!window.confirm('¿Aprobar '+eur(amount)+' del ticket de la orden AMJ-'+receipt.reference+'?')) return;
+    pendingReceiptApprovals.add(receipt.id);
+    button.disabled=true;
+    receiptApprovalStatus='';
+    try{
+      await rpc('amj_admin_review_receipt',{p_id:receipt.id,p_approve:true,p_amount:amount,p_note:null},true);
+      receiptApprovalStatus='Ticket aprobado para AMJ-'+receipt.reference+'.';
+      M={...M,receipts:(M?.receipts||[]).filter(row=>row.id!==receipt.id)};
+      if(RH) RH=RH.map(row=>row.id===receipt.id?{...row,status:'approved',accepted_total:amount}:row);
+    }catch(error){
+      receiptApprovalStatus='No se pudo confirmar la aprobación de AMJ-'+receipt.reference+'. '+error.message;
+    }finally{
+      pendingReceiptApprovals.delete(receipt.id);
+      if(sec==='materiales') renderSec();
+      await load();
+    }
+  };
+  return button;
+}
+
 const SECS={
  hoy:['Hoy por zona',()=>{ const today=todayStr();
    const L=real().filter(o=>o.st!=='cancelled'&&(o.day===today||dayOf(o.ca)===today||dayOf(o.appt)===today||dayOf(o.sa)===today||dayOf(o.fa)===today||['on_way','in_progress'].includes(o.st)));
@@ -682,8 +714,9 @@ const SECS={
          (r.gen<=0.004?badge('Sin importe','no'):badge(r.pend<=0.004?'Pagado':(r.paid>0?'Pago parcial':'Pendiente'),r.pend<=0.004?'ok':'s-pending'))]),'No hay órdenes.')] }],
  materiales:['Materiales y tickets',()=>{ const rc=((M&&M.receipts)||[]).filter(r=>!TEST.has(r.order_id)), od=((M&&M.orders)||[]).filter(x=>!TEST.has(x.id));
    return [kpis([[rc.length,'tickets por revisar'],[od.length,'órdenes con materiales pendientes de AMJ']]),
-     src('Datos en vivo del servidor: tickets que la IA no pudo validar y órdenes terminadas cuyos materiales esperan decisión de AMJ. La revisión se hace en la app.'),
-     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—']),'No hay tickets pendientes de revisar.'),
+     src('Aprueba los tickets con importe leído. Las decisiones sobre órdenes se gestionan en la app.'),
+     ...(receiptApprovalStatus?[Object.assign(src(receiptApprovalStatus),{role:'status'})]:[]),
+     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
      card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—']),'No hay órdenes pendientes.'),
      card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
  informes:['Informes',()=>{ if(!repDay) repDay=todayStr();
@@ -972,7 +1005,7 @@ function nwSummary(){
 
 /* ---------- arranque ---------- */
 function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false; if(new URLSearchParams(location.search).get('seccion')==='clientes') document.querySelector('.nav[data-sec="clientes"]').click(); load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ pestanasClientes.limpiar(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ receiptApprovalStatus=''; pestanasClientes.limpiar(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
