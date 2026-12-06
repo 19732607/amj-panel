@@ -653,6 +653,46 @@ function receiptApprovalButton(receipt){
   return button;
 }
 
+function orderMaterialsAction(order){
+  const state=order.materials_state||{};
+  if(!['NO_QUOTE','EXCEEDS_QUOTE'].includes(state.reason)) return 'Requiere revisión';
+  if(state.frozen_by_invoice) return 'Orden facturada';
+  const base=Number(state.ticket_base);
+  const amount=state.rule==='validado'&&state.ticket_base!=null
+    ?Math.round((base*1.21+Number.EPSILON)*100)/100:Number(state.ticket_total??state.receipts_total);
+  if(!order.id||!Number.isFinite(amount)||amount<=0) return 'Importe pendiente de revisión';
+  const key='order:'+order.id, label='AMJ-'+order.reference;
+  const button=el('button','out','Autorizar '+eur(amount));
+  button.type='button';
+  button.disabled=pendingReceiptApprovals.has(key);
+  button.onclick=async()=>{
+    if(!session||pendingReceiptApprovals.has(key)) return;
+    const note=window.prompt('Autorizar '+eur(amount)+' en materiales para '+label+'. Indica el motivo (mínimo 10 caracteres).');
+    if(note===null) return;
+    if(note.trim().length<10){
+      receiptApprovalStatus='Escribe un motivo de al menos 10 caracteres para '+label+'.';
+      renderSec();
+      return;
+    }
+    pendingReceiptApprovals.add(key);
+    button.disabled=true;
+    try{
+      const result=await rpc('amj_admin_material_exception',{p_order:order.id,p_amount:amount,p_reason:note.trim()},true);
+      receiptApprovalStatus=result?.state?.needs_amj===false
+        ?'Materiales autorizados para '+label+'.'
+        :'La decisión se registró, pero la orden '+label+' sigue pendiente de revisión.';
+      if(result?.state?.needs_amj===false) M={...M,orders:(M?.orders||[]).filter(row=>row.id!==order.id)};
+    }catch(error){
+      receiptApprovalStatus='No se pudo confirmar la autorización de '+label+'. '+error.message;
+    }finally{
+      pendingReceiptApprovals.delete(key);
+      if(sec==='materiales') renderSec();
+      await load();
+    }
+  };
+  return button;
+}
+
 const SECS={
  hoy:['Hoy por zona',()=>{ const today=todayStr();
    const L=real().filter(o=>o.st!=='cancelled'&&(o.day===today||dayOf(o.ca)===today||dayOf(o.appt)===today||dayOf(o.sa)===today||dayOf(o.fa)===today||['on_way','in_progress'].includes(o.st)));
@@ -714,10 +754,10 @@ const SECS={
          (r.gen<=0.004?badge('Sin importe','no'):badge(r.pend<=0.004?'Pagado':(r.paid>0?'Pago parcial':'Pendiente'),r.pend<=0.004?'ok':'s-pending'))]),'No hay órdenes.')] }],
  materiales:['Materiales y tickets',()=>{ const rc=((M&&M.receipts)||[]).filter(r=>!TEST.has(r.order_id)), od=((M&&M.orders)||[]).filter(x=>!TEST.has(x.id));
    return [kpis([[rc.length,'tickets por revisar'],[od.length,'órdenes con materiales pendientes de AMJ']]),
-     src('Aprueba los tickets con importe leído. Las decisiones sobre órdenes se gestionan en la app.'),
+     src('Revisa los tickets y autoriza el importe de materiales en las órdenes que requieren una decisión de AMJ.'),
      ...(receiptApprovalStatus?[Object.assign(src(receiptApprovalStatus),{role:'status'})]:[]),
      card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
-     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—']),'No hay órdenes pendientes.'),
+     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',orderMaterialsAction(x)]),'No hay órdenes pendientes.'),
      card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
  informes:['Informes',()=>{ if(!repDay) repDay=todayStr();
    const MS=repPer==='mes', QN=repPer==='qui', WK=repPer==='sem'||QN||MS, PW=MS?'mes':QN?'quincena':'semana', DELA=MS?'del mes':'de la '+PW, ADJ=MS?'mensual':QN?'quincenal':'semanal';
