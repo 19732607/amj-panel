@@ -480,7 +480,7 @@ const eur2=v=>Number(v||0).toLocaleString('es-ES',{minimumFractionDigits:2,maxim
 /* ---------- datos ---------- */
 const STATUS={pending_review:['Pendiente de revisión','s-pending','new'],pending_assignment:['Pendiente de asignar','s-pending','new'],
  awaiting_technician:['Esperando al técnico','s-pending','pend'],rejected:['Rechazada: asigna otro','s-pending','pend'],coordinating:['Coordinando visita','s-pending','pend'],
- scheduled:['Visita confirmada','s-active','run'],on_way:['Técnico en camino','s-active','run'],in_progress:['Trabajo en curso','s-active','run'],
+ scheduled:['Visita confirmada','s-active','run'],on_way:['Técnico en camino','s-active','run'],quote_sent:['Presupuesto enviado · pendiente de aprobación','s-pending','pend'],in_progress:['Trabajo en curso','s-active','run'],
  materials_pending_approval:['Materiales por aprobar','s-active','run'],materials_approved:['Materiales aprobados','s-active','run'],materials_rejected:['Materiales rechazados','s-active','run'],
  completed:['Terminada','s-completed','done'],cancelled:['Cancelada','s-cancelled','canc']};
 const dayOf=s=>s?new Date(s).toLocaleDateString('sv-SE',{timeZone:TZ}):'';
@@ -528,12 +528,22 @@ async function load(){
     }
     WARN=complete?'':'ATENCIÓN: hay más de '+(MAXPAGES*PAGE)+' órdenes y el panel no las ha cargado todas. Las cifras están incompletas: avisa a soporte.';
     if(sec==='clientes'||CP===null){ try{ CP=await rpc('amj_client_properties',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    let sentQuotes=[];
+    try{ sentQuotes=await rpc('amj_quotes_inbox',{p_status:'sent',p_limit:500}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
+    const awaitingQuoteApproval=new Set(sentQuotes.filter(q=>q.kind==='initial'&&q.status==='sent').map(q=>q.order_id));
     const fresh=normalize(all), changed=new Set();
+    for(const order of fresh){
+      if(order.st==='on_way'&&awaitingQuoteApproval.has(order.id)) order.st='quote_sent';
+    }
     if(O.length) fresh.forEach(o=>{ if(prevRev[o.id]!==o.rev) changed.add(o.id) });
     prevRev={}; fresh.forEach(o=>prevRev[o.id]=o.rev); O=fresh; computeTags();
     try{ T=await rpc('amj_admin_technicians',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     try{ M=await rpc('amj_admin_materials_pending',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
-    try{ VIG=await rpc('amj_admin_vigilancia',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
+    try{
+      VIG=await rpc('amj_admin_vigilancia',{});
+      const awaitingAlerts=new Set(fresh.filter(o=>o.st==='quote_sent').map(o=>'aviso_op_atascada:AMJ-'+o.ref));
+      if(Array.isArray(VIG)) VIG=VIG.filter(alert=>!awaitingAlerts.has(alert.clave));
+    }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
