@@ -1,6 +1,6 @@
 /* Panel AMJ · Órdenes — versión en vivo.
-   Solo lectura. Lee del servidor de producción con la cuenta de administración (RPC amj_admin_orders, la misma
-   comprobación de administrador que el resto del panel de la app). No escribe nada en el servidor. */
+   Lee del servidor de producción con la cuenta de administración (RPC amj_admin_orders, la misma
+   comprobación de administrador que el resto del panel de la app). Las decisiones de materiales se registran mediante RPC de administración. */
 (function(){
 'use strict';
 /* ---------- entorno ----------
@@ -827,7 +827,7 @@ const SECS={
    return out }]
 };
 /* AMJ-MATERIALES-ACCIONES: control con las RPC de administración, sin pagos. */
-let matModal=null, matBusy=false, matMsg='', matFresh=false;
+let matModal=null, matBusy=false, matMsg='', matFresh=false, matHistory=[];
 function matMoney(v){const t=String(v??'').trim().replace(',','.');if(!/^\d+(?:\.\d{1,2})?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<1000000?n:null}
 function matDuplicados(r,rows){
  const key=x=>String(x??'').trim().toUpperCase().replace(/\s+/g,' '),n=key(r.document_number),v=key(r.vendor_tax_id||r.vendor_name);
@@ -849,12 +849,12 @@ function matPayload(accion,r,d){
 }
 function matBoton(txt,fn){const b=el('button','out',txt);b.type='button';b.style.marginLeft='0';b.onclick=e=>{e.stopPropagation();fn()};return b}
 function matCerrar(){if(matBusy)return;if(matModal){matModal.remove();matModal=null}}
-function matLimpiar(){if(matModal){matModal.remove();matModal=null}matBusy=false;matFresh=false;matMsg=''}
+function matLimpiar(){if(matModal){matModal.remove();matModal=null}matBusy=false;matFresh=false;matMsg='';matHistory=[]}
 async function matReleer(){
  const test=new Set(await rpc('amj_admin_test_orders',{}));
  const [m,h,p]=await Promise.all([rpc('amj_admin_materials_pending',{}),rpc('amj_admin_receipts_history',{p_days:365}),rpc('amj_admin_payouts',{})]);
  if(!m||!Array.isArray(m.receipts)||!Array.isArray(m.orders)||!Array.isArray(h)||!Array.isArray(p))throw Error('Lectura incompleta del servidor.');
- TEST=test;M=m;RH=h;P=p;matFresh=true;
+ TEST=test;M=m;matHistory=h.filter(r=>!test.has(r.order_id));RH=matHistory.filter(r=>r.created_at&&Date.now()-new Date(r.created_at).getTime()<=60*86400000);P=p;matFresh=true;
 }
 async function matFoto(r,box){
  box.textContent='Cargando justificante original…';
@@ -866,10 +866,11 @@ async function matFoto(r,box){
   if(!box.isConnected)return false;
   const url=URL.createObjectURL(blob),im=el('img');im.alt='Justificante original de AMJ-'+r.reference;im.style.cssText='max-width:100%;max-height:60vh;object-fit:contain;display:block;margin:auto';
   const a=el('a',null,'Ampliar justificante');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
-  box.textContent='';box.append(im,a);box._url=url;return true;
+  box.textContent='';box.append(im,a);box._url=url;im.src=url;await im.decode();return true;
  }catch(e){box.textContent='No se pudo cargar el original: '+e.message+'. Aprobar y corregir quedan bloqueados.';return false}
 }
 async function matEscribir(nombre,args){
+ if(!['amj_admin_review_receipt','amj_admin_correct_receipt_reading','amj_admin_material_exception'].includes(nombre))throw Error('RPC no autorizada para materiales.');
  exigeEntorno();if(!session)throw Error('NO_SESSION');
  if(Date.now()>session.expires_at-120000)await refresh();
  const r=await fetch(SB+'/rest/v1/rpc/'+nombre,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(args)});
@@ -884,7 +885,7 @@ async function matAbrir(tipo,id){
  const foto=el('div'),remove=d.remove.bind(d);d.remove=()=>{if(foto._url)URL.revokeObjectURL(foto._url);remove()};
  try{
   await matReleer();if(matModal!==d)return;
-  const r=tipo==='ticket'?M.receipts.find(x=>x.id===id)||RH.find(x=>x.id===id):M.orders.find(x=>x.id===id);
+  const r=tipo==='ticket'?M.receipts.find(x=>x.id===id)||matHistory.find(x=>x.id===id):M.orders.find(x=>x.id===id);
   if(!r||TEST.has(tipo==='ticket'?r.order_id:r.id))throw Error('Expediente no disponible o de prueba.');
   const estado=r.materials_state||{};if(tipo==='orden'&&estado.frozen_by_invoice)throw Error('Derecho económico congelado por factura.');
   h.textContent='AMJ-'+r.reference+' · '+(r.technician||'Técnico');status.textContent='';
@@ -892,7 +893,7 @@ async function matAbrir(tipo,id){
   if(tipo==='ticket'){linea('Proveedor',r.vendor_name);linea('Documento',r.document_number);linea('Total',r.total!=null?eur(r.total):'Sin leer');linea('Estado',r.status);linea('Artículos',(r.items||[]).map(x=>(x.quantity??1)+' × '+(x.description||'Material')).join('; '))}
   else{linea('Motivo',estado.reason);linea('Ticket aceptado',estado.ticket_total==null?'—':eur(estado.ticket_total));linea('Declarado',estado.quote_total==null?'—':eur(estado.quote_total));linea('Importe previo',estado.entitlement==null?'—':eur(estado.entitlement));linea('Base cliente (servidor)',estado.customer_base==null?'—':eur(estado.customer_base))}
   box.append(dato,foto);
-  const dup=tipo==='ticket'?matDuplicados(r,RH):[];
+  const dup=tipo==='ticket'?matDuplicados(r,matHistory):[];
   if(dup.length)box.append(el('p','banner','POSIBLE DUPLICADO: '+dup.map(x=>'AMJ-'+x.reference+' ('+x.status+')').join(', ')+'. Rechaza la copia antes de aprobar el original.'));
   const campo=(label,val)=>{const l=el('label',null,label+' '),i=el('input');i.inputMode='decimal';i.value=val==null?'':String(val);i.style.cssText='width:120px;padding:8px;margin:6px';l.append(i);box.append(l);return i};
   const total=campo(tipo==='ticket'?'Total documento (€)':'Importe excepcional a reconocer (€)',tipo==='ticket'?r.total:(estado.ticket_total??estado.quote_total??0)),base=tipo==='ticket'?campo('Base (€)',r.base):null,iva=tipo==='ticket'?campo('IVA (€)',r.vat):null;
@@ -909,11 +910,11 @@ async function matAbrir(tipo,id){
     matBusy=true;matFresh=false;acciones.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Registrando decisión…';
     let registrada=false;
     try{
-     await matReleer();const actual=tipo==='ticket'?M.receipts.find(x=>x.id===id)||RH.find(x=>x.id===id):M.orders.find(x=>x.id===id);
+     await matReleer();if(matModal!==d||!session)throw Error('Sesión de revisión cerrada.');const actual=tipo==='ticket'?M.receipts.find(x=>x.id===id)||matHistory.find(x=>x.id===id):M.orders.find(x=>x.id===id);
      if(!actual||TEST.has(tipo==='ticket'?actual.order_id:actual.id))throw Error('Expediente no disponible.');
      if(tipo==='ticket'&&(actual.status!==r.status||actual.total!==r.total||actual.reviewed_at!==r.reviewed_at))throw Error('El ticket cambió. Abre de nuevo.');
-     if(accion==='aprobar'&&matDuplicados(actual,RH).length)throw Error('Duplicidad en la última lectura.');
-     if(tipo==='orden'&&(JSON.stringify(actual.materials_state)!==JSON.stringify(estado)||actual.materials_state?.frozen_by_invoice||RH.filter(t=>t.order_id===r.id&&!['withdrawn','rejected'].includes(t.status)).some(t=>t.status==='pending_review'||matDuplicados(t,RH).length)))throw Error('El estado económico o los justificantes requieren revisión.');
+     if(accion==='aprobar'&&matDuplicados(actual,matHistory).length)throw Error('Duplicidad en la última lectura.');
+     if(tipo==='orden'&&(JSON.stringify(actual.materials_state)!==JSON.stringify(estado)||actual.materials_state?.frozen_by_invoice||matHistory.filter(t=>t.order_id===r.id&&!['withdrawn','rejected'].includes(t.status)).some(t=>t.status==='pending_review'||matDuplicados(t,matHistory).length)))throw Error('El estado económico o los justificantes requieren revisión.');
      await matEscribir(nombre,args);registrada=true;
      await matReleer();CTX=undefined;for(const k in MAT)delete MAT[k];
      matMsg='AMJ-'+r.reference+': '+accion+' registrada y bandeja actualizada. Ningún pago ejecutado.';matBusy=false;matCerrar();renderSec();await load();
@@ -924,10 +925,10 @@ async function matAbrir(tipo,id){
    if(r.status==='pending_review'){const apr=matBoton('Aprobar ticket',()=>ejecutar('aprobar')),corr=matBoton('Corregir lectura',()=>ejecutar('corregir')),rech=matBoton('Rechazar ticket',()=>ejecutar('rechazar'));apr.disabled=corr.disabled=rech.disabled=true;acciones.append(apr,corr,rech);fotoOk=await matFoto(r,foto);apr.disabled=!fotoOk||dup.length>0;corr.disabled=!fotoOk;rech.disabled=false}
    else{await matFoto(r,foto);status.textContent='Histórico: este ticket ya no admite aprobación desde esta bandeja.'}
   }else{
-   const tickets=RH.filter(x=>x.order_id===r.id&&!['withdrawn','rejected'].includes(x.status));
+   const tickets=matHistory.filter(x=>x.order_id===r.id&&!['withdrawn','rejected'].includes(x.status));
    box.append(el('p','muted','Justificantes asociados: '+tickets.length+'. Revisa el original en el histórico antes de autorizar.'));
    const b=matBoton('Autorizar importe / excepción',()=>ejecutar('excepcion'));acciones.append(b);
-   if(tickets.some(t=>t.status==='pending_review'||matDuplicados(t,RH).length)){b.disabled=true;status.textContent='Resuelve primero los tickets pendientes o duplicados.'}
+   if(tickets.some(t=>t.status==='pending_review'||matDuplicados(t,matHistory).length)){b.disabled=true;status.textContent='Resuelve primero los tickets pendientes o duplicados.'}
   }
   matBusy=false;cerrar.disabled=false;
  }catch(e){status.textContent=e.message;matBusy=false;matFresh=false;cerrar.disabled=false}
