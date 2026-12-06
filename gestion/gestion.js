@@ -82,6 +82,41 @@
     m.hidden = false; return cuerpo;
   }
 
+  /* Fotos: mismo circuito que la app (función amj-service-media: reserva, tamaño, huella SHA-256 y verificación).
+     Las imágenes se convierten a JPEG (máx. 2000 px) en el navegador: así valen también las del iPhone (HEIC). */
+  async function aJpeg(file) {
+    if (/^video\//.test(file.type)) return { blob: file, type: file.type, name: file.name };
+    const img = await createImageBitmap(file); const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.85));
+    return { blob, type: 'image/jpeg', name: file.name.replace(/\.[^.]+$/, '') + '.jpg' };
+  }
+  async function subirFotos(orden, lista, progreso) {
+    const archivos = Array.from(lista).slice(0, 20); const res = { total: archivos.length, ok: 0, errores: [] };
+    for (let i = 0; i < archivos.length; i++) {
+      progreso(i + 1, archivos.length);
+      try {
+        const f = await aJpeg(archivos[i]);
+        if (!['image/jpeg', 'image/png', 'video/mp4', 'video/quicktime'].includes(f.type)) throw new Error('formato no admitido');
+        const bytes = new Uint8Array(await f.blob.arrayBuffer()); if (bytes.length > 52428800) throw new Error('más de 50 MB');
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map((b) => b.toString(16).padStart(2, '0')).join('');
+        const s = sesion(); if (!s || !s.access_token) throw new Error('sin sesión');
+        const q = new URLSearchParams({ order: orden, file: uuid(), name: f.name.slice(0, 200) });
+        let r;
+        for (let intento = 0; intento < 3; intento++) {
+          r = await fetch(PROD.url + '/functions/v1/amj-service-media?' + q, { method: 'POST', body: bytes,
+            headers: { apikey: PROD.clave, Authorization: 'Bearer ' + s.access_token, 'Content-Type': f.type, 'X-AMJ-Bytes': String(bytes.length), 'X-AMJ-SHA256': hash } });
+          if (r.ok || r.status < 500) break;
+        }
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error === 'MEDIA_READ_ONLY' ? 'el servidor aún no permite a AMJ subir fotos' : (j.error || 'HTTP ' + r.status));
+        res.ok++;
+      } catch (e) { res.errores.push(archivos[i].name + ': ' + (e.message || e)); }
+    }
+    return res;
+  }
+
   /* ---------- Nueva orden (real) ---------- */
   function nuevaOrden() {
     try { document.getElementById('nw').hidden = true; } catch (_) {}
@@ -96,6 +131,7 @@
     const hora = E('select', {}, horas().map((h) => E('option', { value: h, text: h, selected: h === '10:00' })));
     const acceso = E('input', { placeholder: 'Llaves, portero, teléfono del inquilino… (opcional)' });
     const prueba = E('input', { type: 'checkbox' });
+    const fotos = E('input', { type: 'file', accept: 'image/*,video/mp4,video/quicktime', multiple: true });
     const estado = E('div', { class: 'nota' });
     const crear = E('button', { class: 'bt', text: 'Crear orden' });
     async function cargarPisos() {
@@ -115,7 +151,10 @@
       try {
         const r = await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
           p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
-        estado.className = 'ok'; estado.textContent = '✔ AMJ-' + r.reference + ' creada' + (r.replayed ? ' (ya estaba creada; no se ha duplicado)' : '') + '. Estado: ' + (ESTADOS[r.status] || r.status) + '.';
+        let textoFotos = '';
+        if (fotos.files.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, fotos.files, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
+          textoFotos = ' Fotos: ' + sub.ok + ' de ' + sub.total + ' subidas' + (sub.errores.length ? ' (no se pudo: ' + sub.errores.join('; ') + ')' : '') + '.'; }
+        estado.className = 'ok'; estado.textContent = '✔ AMJ-' + r.reference + ' creada' + (r.replayed ? ' (ya estaba creada; no se ha duplicado)' : '') + '. Estado: ' + (ESTADOS[r.status] || r.status) + '.' + textoFotos;
         crear.replaceWith(E('div', { class: 'acc', style: 'display:flex;gap:8px;flex-wrap:wrap' },
           E('button', { class: 'bt', text: 'Asignar técnico ahora', onclick: () => asignar({ id: r.id, reference: r.reference, status: r.status }, () => gestionar('sin_tecnico')) }),
           E('button', { class: 'bt s', text: 'Otra orden', onclick: nuevaOrden }),
@@ -125,6 +164,7 @@
     };
     c.append(campo('Cliente', cli), campo('Piso', piso), campo('Servicio', serv), campo('Incidencia', desc),
       E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
+      campo('Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos),
       E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),
       E('div', { class: 'nota', text: 'La orden entra en el mismo circuito que las de la app: sale en el Panel y en la app al momento. Después asignas el técnico aquí mismo.' }),
       E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, crear, estado));
