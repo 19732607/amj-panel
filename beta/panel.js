@@ -537,6 +537,16 @@ async function load(){
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    if(sec==='ingresos'&&!ingForm){
+      try{
+        const orders=await rpc('amj_admin_informe_ordenes',{});
+        if(!Array.isArray(orders)) throw new Error('Contexto de órdenes incompleto');
+        CTX=Object.fromEntries(orders.map(order=>[order.id,order]));
+      }catch(e){
+        if(e.message==='ACCESS_DENIED') throw e;
+        CTX=null;
+      }
+    }
     if(sec==='materiales'||RH===null){ try{ RH=await rpc('amj_admin_receipts_history',{p_days:60}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; render(changed); fillFilters();
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s

@@ -681,7 +681,11 @@ function orderMaterialsAction(order){
       receiptApprovalStatus=result?.state?.needs_amj===false
         ?'Materiales autorizados para '+label+'.'
         :'La decisión se registró, pero la orden '+label+' sigue pendiente de revisión.';
-      if(result?.state?.needs_amj===false) M={...M,orders:(M?.orders||[]).filter(row=>row.id!==order.id)};
+      if(result?.state?.needs_amj===false){
+        M={...M,orders:(M?.orders||[]).filter(row=>row.id!==order.id)};
+        P=null;
+        CTX=undefined;
+      }
     }catch(error){
       receiptApprovalStatus='No se pudo confirmar la autorización de '+label+'. '+error.message;
     }finally{
