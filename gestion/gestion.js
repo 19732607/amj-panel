@@ -1,0 +1,212 @@
+/* Panel AMJ · Gestión de órdenes con las mismas funciones que la app de gestión (06/12/2026).
+   Ordenado por Antonio: «el Panel tiene que tener las mismas funciones que la app; Airtable es prescindible».
+   Usa EXACTAMENTE las mismas llamadas del servidor que la app AMJ Empresas (Gestión AMJ), con la sesión de administrador:
+     · Nueva orden ............ amj_admin_pisos + amj_admin_crear_orden (misma creación que las órdenes de Airtable)
+     · Lista de órdenes ....... amj_admin_orders (Sin técnico / Abiertas / Todas)
+     · Asignar / cambiar ...... amj_admin_technicians + amj_order_set_work_class + amj_service_admin_assign
+     · Gestión AMJ ............ amj_service_admin_action (reprogramar, no realizada, cierre manual, corregir informe,
+                                autorizar materiales), con los mismos estados permitidos que la app.
+   Cada envío lleva su clave de idempotencia: si se corta la conexión y se repite, no se duplica nada. */
+(function () {
+  'use strict';
+  const CLIENTES = [['HELP', 'HELPHOUSING Valencia'], ['HELPBCN', 'HELPHOUSING Barcelona'], ['ENSO', 'ENSO Coliving']];
+  const SERVICIOS = ['Fontanería', 'Electricidad', 'Mantenimiento general', 'Carpintería', 'Cerrajería', 'Climatización'];
+  const ESTADOS = { draft: 'Borrador', pending_review: 'Pendiente de revisar', pending_assignment: 'Sin técnico', rejected: 'Rechazada (sin técnico)',
+    awaiting_technician: 'Asignada, sin aceptar', coordinating: 'Coordinando hora', scheduled: 'Aceptada', on_way: 'En camino', in_progress: 'En curso',
+    materials_pending_approval: 'Materiales por aprobar', materials_approved: 'Materiales aprobados', materials_rejected: 'Materiales rechazados',
+    completed: 'Finalizada', cancelled: 'Cancelada', not_completed: 'No realizada' };
+  const ASIGNABLES = new Set(['pending_review', 'pending_assignment', 'awaiting_technician', 'rejected']);
+  const ACCIONES = {
+    reschedule: ['Reprogramar visita', 'Nueva hora orientativa. Se avisa al técnico.'],
+    not_completed: ['Cerrar como no realizada', 'Cierra como «Visita realizada sin posibilidad de ejecución del trabajo» con el motivo (lo ve el cliente). Cuenta como visita.'],
+    manual_close: ['Cerrar con horas manuales', 'Hora real de inicio, horas trabajadas e informe. Se paga como siempre (mínimo 1 h, fracciones de 15 min) y se avisa al cliente.'],
+    edit_report: ['Corregir informe', 'Sustituye el informe de una orden finalizada. Se guarda el anterior.'],
+    authorize_materials: ['Autorizar materiales', 'Importe de materiales (IVA incluido) que se reconoce al técnico en una orden finalizada.'],
+  };
+  const disponibles = (s) => (['awaiting_technician', 'coordinating', 'scheduled'].includes(s) ? ['reschedule', 'not_completed', 'manual_close']
+    : ['on_way', 'in_progress', 'materials_pending_approval', 'materials_approved', 'materials_rejected'].includes(s) ? ['not_completed', 'manual_close']
+    : s === 'completed' ? ['edit_report', 'authorize_materials'] : []);
+  const ERRORES = {
+    INVALID_SERVICE: 'Elige un servicio.', INCIDENT_DESCRIPTION_REQUIRED: 'Describe la incidencia (al menos 5 caracteres).',
+    SCHEDULE_REQUIRED: 'Elige fecha y una hora en punto o y media.', HELP_PROPERTY_NOT_FOUND: 'Ese piso no está en el catálogo del cliente.',
+    OUTSIDE_CONTRACT_DATES: 'La fecha está fuera de las fechas del contrato de HELPHOUSING (19/10–17/12).',
+    HELP_PROPERTY_PENDING_OPENING: 'Piso pendiente de apertura: confirma su puesta en funcionamiento antes de crear la orden.',
+    BCN_CONTRACT_NOT_IN_FORCE: 'El servicio de Barcelona debe estar vigente hoy y en la fecha solicitada.',
+    BCN_ASSET_BILLING_MISMATCH: 'Revisa el piso de Barcelona y su sociedad de facturación en el catálogo.',
+    SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'Esta orden ya se creó con otros datos. Cierra y vuelve a abrir «Nueva orden».',
+    ACCESS_DENIED: 'Tu sesión no es de administrador o ha caducado. Vuelve a entrar.', STALE_REVISION: 'La orden ha cambiado mientras la mirabas. Actualiza la lista.',
+  };
+  const msg = (e) => { const t = String((e && e.message) || e || ''); const k = Object.keys(ERRORES).find((x) => t.includes(x)); return k ? ERRORES[k] : (t || 'No se ha podido completar.'); };
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+  const E = (tag, attrs, ...hijos) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } hijos.flat().forEach((h) => h != null && e.append(h)); return e; };
+  const campo = (etiqueta, nodo) => E('label', { class: 'gx-c' }, E('span', { text: etiqueta }), nodo);
+  const fmt = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  const llamar = (n, a) => window.rpc(n, a, true);
+  const horas = () => { const r = []; for (let h = 7; h <= 21; h++) for (const m of ['00', '30']) r.push(String(h).padStart(2, '0') + ':' + m); return r; };
+  const localISO = (v) => (v ? new Date(v).toISOString() : '');
+
+  const css = `.gx{position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 10px}
+  .gx[hidden]{display:none}.gxb{background:#fff;border-radius:14px;max-width:760px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25);font:14px/1.45 system-ui,sans-serif;color:#0d2140}
+  .gxh{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e5eaf2}.gxh b{font-size:17px}
+  .gxh button{border:0;background:none;font-size:24px;cursor:pointer;color:#56657d}.gxc{padding:14px 18px}.gx-c{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
+  .gx-c span{font-weight:600;font-size:13px;color:#3b4a63}.gx input,.gx select,.gx textarea{font:inherit;padding:8px 10px;border:1px solid #c8d2e1;border-radius:8px;width:100%;box-sizing:border-box}
+  .gx textarea{min-height:76px}.gx .fila{display:grid;grid-template-columns:1fr 1fr;gap:10px}.gx .ok{color:#0a7a3c;font-weight:600}.gx .err{color:#b3261e;font-weight:600}
+  .gx .bt{background:#0d2140;color:#fff;border:0;border-radius:9px;padding:9px 14px;font-weight:600;cursor:pointer}.gx .bt.s{background:#e9eef6;color:#0d2140}
+  .gx .bt[disabled]{opacity:.5;cursor:default}.gx .tabs{display:flex;gap:6px;margin-bottom:10px}.gx .tabs button{border:1px solid #c8d2e1;background:#fff;border-radius:20px;padding:6px 12px;cursor:pointer}
+  .gx .tabs button[aria-selected=true]{background:#0d2140;color:#fff;border-color:#0d2140}.gx .ord{border:1px solid #e1e7f0;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+  .gx .ord .t{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.gx .ord .acc{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.gx .nota{color:#56657d;font-size:12.5px}
+  .gx .caja{background:#f5f8fc;border-radius:10px;padding:10px 12px;margin-top:8px}.gestion-btn{margin-left:8px}`;
+
+  function modal(titulo) {
+    let m = document.getElementById('gx');
+    if (!m) { document.head.append(E('style', { text: css })); m = E('div', { class: 'gx', id: 'gx', hidden: true }); document.body.append(m); m.onclick = (e) => { if (e.target === m) m.hidden = true; }; }
+    const cuerpo = E('div', { class: 'gxc' });
+    m.replaceChildren(E('div', { class: 'gxb', role: 'dialog', 'aria-label': titulo }, E('div', { class: 'gxh' }, E('b', { text: titulo }), E('button', { 'aria-label': 'Cerrar', text: '×', onclick: () => { m.hidden = true; } })), cuerpo));
+    m.hidden = false; return cuerpo;
+  }
+
+  /* ---------- Nueva orden (real) ---------- */
+  function nuevaOrden() {
+    try { document.getElementById('nw').hidden = true; } catch (_) {}
+    const c = modal('Nueva orden');
+    const evento = uuid();
+    const cli = E('select', {}, CLIENTES.map(([v, t]) => E('option', { value: v, text: t })));
+    const piso = E('select', {}, E('option', { value: '', text: 'Cargando pisos…' }));
+    const serv = E('select', {}, E('option', { value: '', text: 'Elige servicio' }), SERVICIOS.map((s) => E('option', { value: s, text: s })));
+    const desc = E('textarea', { placeholder: 'Qué pasa, dónde y cualquier detalle útil para el técnico' });
+    const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const fecha = E('input', { type: 'date', value: manana, min: new Date().toISOString().slice(0, 10) });
+    const hora = E('select', {}, horas().map((h) => E('option', { value: h, text: h, selected: h === '10:00' })));
+    const acceso = E('input', { placeholder: 'Llaves, portero, teléfono del inquilino… (opcional)' });
+    const prueba = E('input', { type: 'checkbox' });
+    const estado = E('div', { class: 'nota' });
+    const crear = E('button', { class: 'bt', text: 'Crear orden' });
+    async function cargarPisos() {
+      piso.replaceChildren(E('option', { value: '', text: 'Cargando pisos…' })); piso.disabled = true;
+      try {
+        const l = await llamar('amj_admin_pisos', { p_cliente: cli.value });
+        piso.replaceChildren(E('option', { value: '', text: l.length ? 'Elige el piso (' + l.length + ')' : 'Este cliente no tiene pisos en el catálogo' }),
+          ...l.map((p) => E('option', { value: p.codigo, text: p.codigo + ' · ' + (p.direccion || '') + (p.localidad ? ' · ' + p.localidad : '') + (p.estado && !/^(ok|activo|operativo)$/i.test(p.estado) ? ' · ' + p.estado : '') })));
+      } catch (e) { piso.replaceChildren(E('option', { value: '', text: 'No se pudieron cargar: ' + msg(e) })); }
+      piso.disabled = false;
+    }
+    cli.onchange = cargarPisos; cargarPisos();
+    crear.onclick = async () => {
+      estado.className = 'nota'; const falta = !piso.value ? 'Elige el piso.' : !serv.value ? 'Elige el servicio.' : desc.value.trim().length < 5 ? 'Describe la incidencia (al menos 5 caracteres).' : !fecha.value ? 'Elige la fecha.' : '';
+      if (falta) { estado.className = 'err'; estado.textContent = falta; return; }
+      crear.disabled = true; estado.textContent = 'Creando la orden…';
+      try {
+        const r = await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
+          p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
+        estado.className = 'ok'; estado.textContent = '✔ AMJ-' + r.reference + ' creada' + (r.replayed ? ' (ya estaba creada; no se ha duplicado)' : '') + '. Estado: ' + (ESTADOS[r.status] || r.status) + '.';
+        crear.replaceWith(E('div', { class: 'acc', style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          E('button', { class: 'bt', text: 'Asignar técnico ahora', onclick: () => asignar({ id: r.id, reference: r.reference, status: r.status }, () => gestionar('sin_tecnico')) }),
+          E('button', { class: 'bt s', text: 'Otra orden', onclick: nuevaOrden }),
+          E('button', { class: 'bt s', text: 'Ver órdenes sin técnico', onclick: () => gestionar('sin_tecnico') })));
+        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+      } catch (e) { estado.className = 'err'; estado.textContent = msg(e); crear.disabled = false; }
+    };
+    c.append(campo('Cliente', cli), campo('Piso', piso), campo('Servicio', serv), campo('Incidencia', desc),
+      E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
+      E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),
+      E('div', { class: 'nota', text: 'La orden entra en el mismo circuito que las de la app: sale en el Panel y en la app al momento. Después asignas el técnico aquí mismo.' }),
+      E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, crear, estado));
+  }
+
+  /* ---------- Gestión de órdenes ---------- */
+  async function gestionar(filtro = 'sin_tecnico') {
+    const c = modal('Gestión de órdenes');
+    const tabs = E('div', { class: 'tabs', role: 'tablist' }, [['sin_tecnico', 'Sin técnico'], ['abiertas', 'Abiertas'], ['todas', 'Todas']].map(([v, t]) =>
+      E('button', { role: 'tab', 'aria-selected': String(v === filtro), text: t, onclick: () => gestionar(v) })));
+    const lista = E('div', {}, E('div', { class: 'nota', text: 'Cargando órdenes…' }));
+    c.append(E('div', { style: 'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap' }, tabs, E('button', { class: 'bt', text: '+ Nueva orden', onclick: nuevaOrden })), lista);
+    try {
+      const filas = await llamar('amj_admin_orders', { p_filter: filtro, p_limit: 50 });
+      if (!filas.length) { lista.replaceChildren(E('div', { class: 'nota', text: 'No hay órdenes en esta vista.' })); return; }
+      lista.replaceChildren(...filas.map((o) => {
+        const acc = E('div', { class: 'acc' });
+        if (ASIGNABLES.has(o.status)) acc.append(E('button', { class: 'bt', text: o.technician_id && o.status !== 'rejected' ? 'Cambiar técnico' : 'Asignar técnico', onclick: () => asignar(o, () => gestionar(filtro)) }));
+        disponibles(o.status).forEach((a) => acc.append(E('button', { class: 'bt s', text: ACCIONES[a][0], onclick: () => accion(o, a, () => gestionar(filtro)) })));
+        return E('div', { class: 'ord' },
+          E('div', { class: 't' }, E('b', { text: 'AMJ-' + o.reference + ' · ' + (o.service || '') }), E('span', { text: ESTADOS[o.status] || o.status })),
+          E('div', { class: 'nota', text: [o.address, o.locality, o.confirmed_time ? 'hora ' + fmt(o.confirmed_time) : (o.preferred_date ? 'pedida ' + o.preferred_date + ' ' + (o.preferred_time || '') : ''),
+            o.technician_name ? 'técnico: ' + o.technician_name : 'sin técnico', o.customer_name].filter(Boolean).join(' · ') }), acc);
+      }));
+    } catch (e) { lista.replaceChildren(E('div', { class: 'err', text: msg(e) })); }
+  }
+
+  async function asignar(o, volver) {
+    const c = modal('Asignar técnico · AMJ-' + o.reference);
+    const sel = E('select', {}, E('option', { value: '', text: 'Cargando técnicos…' }));
+    const clase = E('select', {}, E('option', { value: 'maintenance', text: 'Mantenimiento' }), E('option', { value: 'specialized', text: 'Trabajo especializado (pide presupuesto)' }));
+    const estado = E('div', { class: 'nota' }); const ok = E('button', { class: 'bt', text: 'Asignar', disabled: true }); const evento = uuid();
+    c.append(campo('Técnico', sel), campo('Clase de trabajo', clase), E('div', { class: 'nota', text: 'Al asignar, al técnico le llega el aviso en la app. La clase se guarda antes, como en la app.' }),
+      E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, ok, E('button', { class: 'bt s', text: 'Volver', onclick: volver }), estado));
+    try {
+      const [ts, actual] = await Promise.all([llamar('amj_admin_technicians', {}), o.revision == null ? llamar('amj_admin_orders', { p_filter: 'todas', p_limit: 50 }).then((l) => l.find((x) => x.id === o.id)) : Promise.resolve(o)]);
+      if (!actual) throw new Error('No encuentro la orden en la lista. Actualiza y vuelve a intentarlo.');
+      o = actual;
+      sel.replaceChildren(E('option', { value: '', text: 'Elige técnico (' + ts.length + ')' }), ...ts.slice().sort((a, b) => (b.available - a.available) || a.name.localeCompare(b.name, 'es'))
+        .map((t) => E('option', { value: t.id, text: t.name + (t.available ? ' · disponible' : ' · no disponible') + ' · ' + t.open_orders + ' abiertas' })));
+      ok.disabled = false;
+    } catch (e) { estado.className = 'err'; estado.textContent = msg(e); }
+    ok.onclick = async () => {
+      if (!sel.value) { estado.className = 'err'; estado.textContent = 'Elige el técnico.'; return; }
+      ok.disabled = true; estado.className = 'nota'; estado.textContent = 'Asignando…';
+      try {
+        await llamar('amj_order_set_work_class', { p_order: o.id, p_class: clase.value });
+        await llamar('amj_service_admin_assign', { p_id: o.id, p_revision: o.revision, p_event: evento, p_technician: sel.value });
+        estado.className = 'ok'; estado.textContent = '✔ Asignada a ' + sel.options[sel.selectedIndex].text.split(' · ')[0] + '. Le ha llegado el aviso.';
+        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+        ok.replaceWith(E('button', { class: 'bt', text: 'Volver a la lista', onclick: volver }));
+      } catch (e) { estado.className = 'err'; estado.textContent = msg(e); ok.disabled = false; }
+    };
+  }
+
+  function accion(o, a, volver) {
+    const [titulo, ayuda] = ACCIONES[a]; const c = modal(titulo + ' · AMJ-' + o.reference); const evento = uuid();
+    const ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    const cuando = E('input', { type: 'datetime-local', value: new Date(ahora.getTime() + (a === 'reschedule' ? 3600000 : -3600000)).toISOString().slice(0, 16) });
+    const texto = E('textarea', {}); if (a === 'edit_report') texto.value = o.report || '';
+    const horasT = E('input', { type: 'number', min: '0.25', step: '0.25', value: '1' }); const pagar = E('input', { type: 'checkbox', checked: true });
+    const importe = E('input', { inputmode: 'decimal', placeholder: '0,00' }); const estado = E('div', { class: 'nota' }); const ok = E('button', { class: 'bt', text: 'Aplicar' });
+    c.append(E('div', { class: 'caja nota', text: ayuda }));
+    if (a === 'reschedule') c.append(campo('Nueva hora', cuando));
+    if (a === 'not_completed') c.append(campo('Hora de la visita', cuando), campo('Motivo (lo ve el cliente)', texto), E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, pagar, E('span', { text: 'Pagar la hora mínima al técnico' })));
+    if (a === 'manual_close') c.append(E('div', { class: 'fila' }, campo('Hora real de inicio', cuando), campo('Horas trabajadas', horasT)), campo('Informe', texto));
+    if (a === 'edit_report') c.append(campo('Informe', texto));
+    if (a === 'authorize_materials') c.append(campo('Importe de materiales con IVA (€)', importe), campo('Nota', texto));
+    c.append(E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, ok, E('button', { class: 'bt s', text: 'Volver', onclick: volver }), estado));
+    ok.onclick = async () => {
+      const t = texto.value.trim(); const fecha = cuando.value ? new Date(cuando.value) : null; let input; let falta = '';
+      if (a === 'reschedule') { falta = !fecha || fecha < new Date(Date.now() + 300000) ? 'La nueva hora debe ser futura.' : ''; input = { time: localISO(cuando.value) }; }
+      if (a === 'not_completed') { falta = t.length < 3 ? 'Escribe el motivo.' : ''; input = { reason: t, pay: pagar.checked, time: localISO(cuando.value) }; }
+      if (a === 'manual_close') { const h = Number(horasT.value); falta = !(h > 0) ? 'Escribe las horas.' : (fecha && fecha.getTime() + h * 3600000 > Date.now()) ? 'La hora de inicio más las horas termina en el futuro.' : t.length < 5 ? 'Escribe el informe.' : ''; input = { start: localISO(cuando.value), hours: h, report: t }; }
+      if (a === 'edit_report') { falta = t.length < 5 ? 'Escribe el informe.' : ''; input = { report: t }; }
+      if (a === 'authorize_materials') { const v = Number(String(importe.value).replace(',', '.')); falta = !(v >= 0) || importe.value === '' ? 'Escribe un importe válido.' : t.length < 3 ? 'Escribe una nota.' : ''; input = { amount: v, note: t }; }
+      if (falta) { estado.className = 'err'; estado.textContent = falta; return; }
+      ok.disabled = true; estado.className = 'nota'; estado.textContent = 'Aplicando…';
+      try {
+        await llamar('amj_service_admin_action', { p_id: o.id, p_event: evento, p_action: a, p_input: input });
+        estado.className = 'ok'; estado.textContent = '✔ Aplicada: ' + titulo + '.';
+        try { if (typeof window.load === 'function') window.load(); } catch (_) {}
+        ok.replaceWith(E('button', { class: 'bt', text: 'Volver a la lista', onclick: volver }));
+      } catch (e) { estado.className = 'err'; estado.textContent = msg(e); ok.disabled = false; }
+    };
+  }
+
+  /* ---------- Conexión con el Panel ---------- */
+  function conectar() {
+    if (typeof window.rpc !== 'function') return false;
+    window.nwOpen = nuevaOrden;
+    for (const id of ['newo', 'fab']) { const b = document.getElementById(id); if (b) b.onclick = nuevaOrden; }
+    const nuevo = document.getElementById('newo');
+    if (nuevo && !document.getElementById('gestion-btn')) {
+      const g = E('button', { class: (nuevo.className || '') + ' gestion-btn', id: 'gestion-btn', text: 'Gestionar órdenes', onclick: () => gestionar('sin_tecnico') });
+      nuevo.after(g);
+    }
+    window.AMJGestion = { nuevaOrden, gestionar, asignar, accion };
+    return true;
+  }
+  if (!conectar()) { const t = setInterval(() => { if (conectar()) clearInterval(t); }, 300); setTimeout(() => clearInterval(t), 60000); }
+})();

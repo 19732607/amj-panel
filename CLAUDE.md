@@ -10,3 +10,8 @@ Segunda escritura autorizada por Antonio el 26/11/2026 («OK INGRESOS», tambié
 `amj_admin_ingreso_extra_guardar` y `amj_admin_ingreso_anular`, y lee con `amj_admin_ingresos`. Reglas suyas: extra es todo lo
 facturado fuera de una cuota, a cualquier cliente; los materiales no son extras y van aparte; importes sin IVA; nada se borra,
 se anula con motivo. Cualquier otra escritura sigue necesitando su permiso.
+
+Tercera escritura autorizada por Antonio el 06/12/2026 («el Panel tiene que tener las mismas funciones que la app; Airtable es
+prescindible»), en `gestion/gestion.js` (Panel principal y beta): «Nueva orden» crea la orden con `amj_admin_crear_orden`
+(misma creación que las órdenes de Airtable) y «Gestionar órdenes» usa las mismas llamadas que la app de gestión:
+`amj_admin_orders`, `amj_admin_technicians`, `amj_order_set_work_class`, `amj_service_admin_assign` y `amj_service_admin_action`.
