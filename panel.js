@@ -370,6 +370,7 @@ function repSendOpen(previsualizar=false){
     /* Un solo PDF: el que se genera en «Ver» es el que se ve, se descarga y se adjunta. `prev` guarda esos bytes y el sello del servidor. */
     let prev=null, incierto=false; const fot=el('div','rpmf'); card.insertBefore(fot,st);
     const pintaFotos=()=>{ fot.textContent=''; fot.className='rpmf'; if(!prev) return; const f=prev.fotos;
+      fot.append(el('div',null,'📎 Se adjuntará este PDF: '+prev.archivo+' · '+prev.paginas+(prev.paginas===1?' página':' páginas')+' · '+Math.max(1,Math.round(prev.bytes.length/1024))+' KB. Es exactamente el que ves arriba.')); fot.append(el('br'));
       fot.append(el('b',null,'Fotos: '),document.createTextNode(f.solicitadas+' solicitadas · '+f.incluidas+' incluidas en el PDF · '+f.faltan+(f.faltan===1?' no se ha podido cargar':' no se han podido cargar')+'.'));
       if(f.plazo_agotado) fot.append(el('div',null,'El servidor agotó el tiempo de carga de las fotos: las que faltan no han entrado. Vuelve a generar el PDF o envía un periodo más corto.'));
       if(f.faltan){ fot.classList.add('warn'); fot.append(el('div',null,'Faltan en: '+f.detalle.map(d=>d.titulo.split(' · ')[0]+' ('+d.n+')').join(', ')+'. Si las necesitas, cierra, espera y vuelve a generar el PDF.')) }
@@ -422,6 +423,8 @@ function repSendOpen(previsualizar=false){
         else if(e.codigo==='EN_CURSO'){ incierto=true; repPend(true); bs.dataset.ok='1'; bs.textContent='↻ Reintentar el mismo envío'; say(e.message,'err') }
         else if(['ENVIO_PENDIENTE_OTRO_PDF','YA_ENVIADO_OTRO_PDF','ENVIO_INCIERTO_ANTIGUO'].includes(e.codigo)){ bs.dataset.ok=''; bs.textContent='✉ Enviar ahora'; say('No se envió: '+e.message,'err') }
         else { if(e.http===409){ prev=null; pintaFotos(); const v=card.querySelector('.rpmv'); if(v) v.remove() } bs.dataset.ok=''; bs.textContent='✉ Enviar ahora'; say('No se envió: '+e.message,'err') } } };
+    /* 06/12/2026 (Antonio): al abrir «Enviar por email» se prepara ya el PDF, así salen el destinatario autorizado y el adjunto sin pulsar «Ver». */
+    if(!previsualizar){ say('Preparando el PDF que se adjuntará y el destinatario del cliente…'); setTimeout(()=>{ if(!prev&&document.body.contains(bv)) bv.click() },0) }
     to.oninput=su.oninput=tx.oninput=reinicia; cc.onchange=()=>{ cc.dataset.t='1'; reinicia() }; /* cualquier cambio en destinatario, asunto, texto o copia exige confirmar otra vez */
     if(previsualizar){ [to,su,tx].forEach(input=>input.closest('label').hidden=true); cc.closest('label').hidden=true; bs.hidden=true; bv.textContent='Actualizar PDF'; queueMicrotask(()=>bv.click()); }
     box.append(card) });
