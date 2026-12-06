@@ -1,6 +1,6 @@
 /* Panel AMJ · Órdenes — versión en vivo.
-   Solo lectura. Lee del servidor de producción con la cuenta de administración (RPC amj_admin_orders, la misma
-   comprobación de administrador que el resto del panel de la app). No escribe nada en el servidor. */
+   Lee del servidor de producción con la cuenta de administración (RPC amj_admin_orders, la misma
+   comprobación de administrador que el resto del panel de la app). Las decisiones de materiales se registran mediante RPC de administración. */
 (function(){
 'use strict';
 /* ---------- entorno ----------
@@ -532,12 +532,12 @@ async function load(){
     if(O.length) fresh.forEach(o=>{ if(prevRev[o.id]!==o.rev) changed.add(o.id) });
     prevRev={}; fresh.forEach(o=>prevRev[o.id]=o.rev); O=fresh; computeTags();
     try{ T=await rpc('amj_admin_technicians',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
-    try{ M=await rpc('amj_admin_materials_pending',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
+    try{ if(!matModal) M=await rpc('amj_admin_materials_pending',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     try{ VIG=await rpc('amj_admin_vigilancia',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
-    if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    if(sec==='pagos'||sec==='ingresos'||sec==='materiales'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
-    if(sec==='materiales'||RH===null){ try{ RH=await rpc('amj_admin_receipts_history',{p_days:60}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    if((sec==='materiales'&&!matModal)||RH===null){ try{ RH=await rpc('amj_admin_receipts_history',{p_days:60}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; render(changed); fillFilters();
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s
        no debe borrar ni desenfocar lo que Antonio está escribiendo. */
@@ -1645,11 +1645,11 @@ const SECS={
          (r.ext||r.pend<=0.004)?'—':(()=>{ const b=el('button',null,'Anotar'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer';
            b.onclick=ev=>{ ev.stopPropagation(); payAbrir(r) }; return b })()]),'No hay órdenes.')] }],
  materiales:['Materiales y tickets',()=>{ const rc=((M&&M.receipts)||[]).filter(r=>!TEST.has(r.order_id)), od=((M&&M.orders)||[]).filter(x=>!TEST.has(x.id));
-   return [kpis([[rc.length,'tickets por revisar'],[od.length,'órdenes con materiales pendientes de AMJ']]),
-     src('Datos en vivo del servidor: tickets que la IA no pudo validar y órdenes terminadas cuyos materiales esperan decisión de AMJ. La revisión se hace en la app.'),
-     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—']),'No hay tickets pendientes de revisar.'),
-     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—']),'No hay órdenes pendientes.'),
-     card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
+   return [...(matMsg?[src(matMsg)]:[]),kpis([[rc.length,'tickets por revisar'],[od.length,'órdenes con materiales pendientes de AMJ']]),
+     src('Datos en vivo del servidor: tickets que la IA no pudo validar y órdenes terminadas cuyos materiales esperan decisión de AMJ. Revisa y resuelve desde aquí; no se ejecutan pagos.'),
+     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',matBoton('Revisar ticket',()=>matAbrir('ticket',r.id))]),'No hay tickets pendientes de revisar.'),
+     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',matBoton('Resolver materiales',()=>matAbrir('orden',x.id))]),'No hay órdenes pendientes.'),
+     card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado','Acción'],(RH||[]).filter(r=>!TEST.has(r.order_id)).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no')),matBoton('Ver justificante',()=>matAbrir('ticket',r.id))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
  informes:['Informes',()=>{ if(!repDay) repDay=todayStr();
    const MS=repPer==='mes', QN=repPer==='qui', WK=repPer==='sem'||QN||MS, PW=MS?'mes':QN?'quincena':'semana', DELA=MS?'del mes':'de la '+PW, ADJ=MS?'mensual':QN?'quincenal':'semanal';
    const fichas=(ING?.fichas||[]).filter(f=>!repCl||f.codigo===repCodigoCli(repCl));
@@ -1806,6 +1806,114 @@ const SECS={
    if(!A.length) out.push(card('Alertas de órdenes',['Orden'],[],'No hay alertas de órdenes ahora mismo.'));
    return out }]
 };
+/* AMJ-MATERIALES-ACCIONES: control con las RPC de administración, sin pagos. */
+let matModal=null, matBusy=false, matMsg='', matFresh=false, matHistory=[];
+function matMoney(v){const t=String(v??'').trim().replace(',','.');if(!/^\d+(?:\.\d{1,2})?$/.test(t))return null;const n=Number(t);return Number.isFinite(n)&&n>=0&&n<1000000?n:null}
+function matDuplicados(r,rows){
+ const key=x=>String(x??'').trim().toUpperCase().replace(/\s+/g,' '),n=key(r.document_number),v=key(r.vendor_tax_id||r.vendor_name);
+ if(!n||!v)return [];
+ return rows.filter(x=>x.id!==r.id&&!['rejected','withdrawn'].includes(x.status)&&key(x.document_number)===n&&(key(x.vendor_tax_id||x.vendor_name)===v||(key(r.vendor_name)&&key(x.vendor_name)===key(r.vendor_name))));
+}
+function matPayload(accion,r,d){
+ const nota=d.nota.trim();
+ if(accion==='aprobar'){const n=matMoney(r.total);if(n===null||n<=0)throw Error('Corrige primero el total del justificante.');return ['amj_admin_review_receipt',{p_id:r.id,p_approve:true,p_amount:n,p_note:nota||null}]}
+ if(accion==='rechazar'){if(nota.length<3)throw Error('Indica el motivo del rechazo.');return ['amj_admin_review_receipt',{p_id:r.id,p_approve:false,p_amount:null,p_note:nota}]}
+ if(accion==='corregir'){
+  const total=matMoney(d.total),base=d.base.trim()===''?null:matMoney(d.base),iva=d.iva.trim()===''?null:matMoney(d.iva);
+  if(total===null||total<=0||(d.base.trim()!==''&&base===null)||(d.iva.trim()!==''&&iva===null)||((base===null)!==(iva===null))||(base!==null&&Math.round(base*100)+Math.round(iva*100)!==Math.round(total*100)))throw Error('Base e IVA deben estar ambos vacíos o sumar exactamente el total.');
+  if(nota.length<10)throw Error('Explica la corrección (mínimo 10 caracteres).');
+  return ['amj_admin_correct_receipt_reading',{p_id:r.id,p_total:total,p_base:base,p_vat:iva,p_note:nota}]
+ }
+ if(accion==='excepcion'){const n=matMoney(d.total);if(n===null||nota.length<10)throw Error('Importe válido y justificación de al menos 10 caracteres.');return ['amj_admin_material_exception',{p_order:r.id,p_amount:n,p_reason:nota}]}
+ throw Error('Acción no reconocida.');
+}
+function matBoton(txt,fn){const b=el('button','out',txt);b.type='button';b.style.marginLeft='0';b.onclick=e=>{e.stopPropagation();fn()};return b}
+function matCerrar(){if(matBusy)return;if(matModal){matModal.remove();matModal=null}}
+function matLimpiar(){if(matModal){matModal.remove();matModal=null}matBusy=false;matFresh=false;matMsg='';matHistory=[]}
+async function matReleer(){
+ const test=new Set(await rpc('amj_admin_test_orders',{}));
+ const [m,h,p]=await Promise.all([rpc('amj_admin_materials_pending',{}),rpc('amj_admin_receipts_history',{p_days:365}),rpc('amj_admin_payouts',{})]);
+ if(!m||!Array.isArray(m.receipts)||!Array.isArray(m.orders)||!Array.isArray(h)||!Array.isArray(p))throw Error('Lectura incompleta del servidor.');
+ TEST=test;M=m;matHistory=h.filter(r=>!test.has(r.order_id));RH=matHistory.filter(r=>r.created_at&&Date.now()-new Date(r.created_at).getTime()<=60*86400000);P=p;matFresh=true;
+}
+async function matFoto(r,box){
+ box.textContent='Cargando justificante original…';
+ try{
+  const get=async()=>fetch(SB+'/functions/v1/amj-material-receipt?file='+encodeURIComponent(r.id),{headers:await authHdr(),cache:'no-store'});
+  let res=await get();if(res.status===401){await refresh();res=await get()}
+  if(!res.ok||!/^image\/jpeg(?:;|$)/i.test(res.headers.get('content-type')||''))throw Error('Imagen no disponible.');
+  const blob=await res.blob();if(!blob.size)throw Error('Justificante vacío.');
+  if(!box.isConnected)return false;
+  const url=URL.createObjectURL(blob),im=el('img');im.alt='Justificante original de AMJ-'+r.reference;im.style.cssText='max-width:100%;max-height:60vh;object-fit:contain;display:block;margin:auto';
+  const a=el('a',null,'Ampliar justificante');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+  box.textContent='';box.append(im,a);box._url=url;im.src=url;await im.decode();return true;
+ }catch(e){box.textContent='No se pudo cargar el original: '+e.message+'. Aprobar y corregir quedan bloqueados.';return false}
+}
+async function matEscribir(nombre,args){
+ if(!['amj_admin_review_receipt','amj_admin_correct_receipt_reading','amj_admin_material_exception'].includes(nombre))throw Error('RPC no autorizada para materiales.');
+ exigeEntorno();if(!session)throw Error('NO_SESSION');
+ if(Date.now()>session.expires_at-120000)await refresh();
+ const r=await fetch(SB+'/rest/v1/rpc/'+nombre,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(args)});
+ const txt=await r.text();if(!r.ok){let msg='HTTP '+r.status;try{msg=JSON.parse(txt).message||msg}catch(_){}throw Error(msg)}
+ return JSON.parse(txt);
+}
+async function matAbrir(tipo,id){
+ if(matBusy||matModal)return;matFresh=false;matBusy=true;
+ const d=el('dialog');d.setAttribute('aria-label','Revisión de materiales');d.style.cssText='width:min(720px,94vw);max-height:90vh;padding:20px;border:1px solid #bbb;border-radius:12px;overflow:auto';
+ const h=el('h3',null,'Materiales · decisión de AMJ'),status=el('p',null,'Comprobando datos en vivo…'),box=el('div'),acciones=el('div','repbar'),cerrar=matBoton('Cerrar',matCerrar);status.setAttribute('role','status');cerrar.disabled=true;acciones.append(cerrar);
+ d.append(h,status,box,acciones);document.body.append(d);matModal=d;d.showModal();d.addEventListener('cancel',e=>{e.preventDefault();matCerrar()});
+ const foto=el('div'),remove=d.remove.bind(d);d.remove=()=>{if(foto._url)URL.revokeObjectURL(foto._url);remove()};
+ try{
+  await matReleer();if(matModal!==d)return;
+  const r=tipo==='ticket'?M.receipts.find(x=>x.id===id)||matHistory.find(x=>x.id===id):M.orders.find(x=>x.id===id);
+  if(!r||TEST.has(tipo==='ticket'?r.order_id:r.id))throw Error('Expediente no disponible o de prueba.');
+  const estado=r.materials_state||{};if(tipo==='orden'&&estado.frozen_by_invoice)throw Error('Derecho económico congelado por factura.');
+  h.textContent='AMJ-'+r.reference+' · '+(r.technician||'Técnico');status.textContent='';
+  const dato=el('div','card'),linea=(k,v)=>dato.append(el('p',null,k+': '+(v??'—')));
+  if(tipo==='ticket'){linea('Proveedor',r.vendor_name);linea('Documento',r.document_number);linea('Total',r.total!=null?eur(r.total):'Sin leer');linea('Estado',r.status);linea('Artículos',(r.items||[]).map(x=>(x.quantity??1)+' × '+(x.description||'Material')).join('; '))}
+  else{linea('Motivo',estado.reason);linea('Ticket aceptado',estado.ticket_total==null?'—':eur(estado.ticket_total));linea('Declarado',estado.quote_total==null?'—':eur(estado.quote_total));linea('Importe previo',estado.entitlement==null?'—':eur(estado.entitlement));linea('Base cliente (servidor)',estado.customer_base==null?'—':eur(estado.customer_base))}
+  box.append(dato,foto);
+  const dup=tipo==='ticket'?matDuplicados(r,matHistory):[];
+  if(dup.length)box.append(el('p','banner','POSIBLE DUPLICADO: '+dup.map(x=>'AMJ-'+x.reference+' ('+x.status+')').join(', ')+'. Rechaza la copia antes de aprobar el original.'));
+  const campo=(label,val)=>{const l=el('label',null,label+' '),i=el('input');i.inputMode='decimal';i.value=val==null?'':String(val);i.style.cssText='width:120px;padding:8px;margin:6px';l.append(i);box.append(l);return i};
+  const total=campo(tipo==='ticket'?'Total documento (€)':'Importe excepcional a reconocer (€)',tipo==='ticket'?r.total:(estado.ticket_total??estado.quote_total??0)),base=tipo==='ticket'?campo('Base (€)',r.base):null,iva=tipo==='ticket'?campo('IVA (€)',r.vat):null;
+  const nota=el('textarea');nota.placeholder='Motivo de rechazo, corrección o excepción';nota.rows=3;nota.style.cssText='width:100%;padding:8px;margin:8px 0';box.append(nota,el('p','muted','La decisión se registra en el servidor. No realiza pagos ni modifica informes enviados.'));
+  let fotoOk=false;
+  const ejecutar=async accion=>{
+   if(matBusy||!matFresh||matModal!==d)return;
+   try{
+    if(['aprobar','corregir'].includes(accion)&&!fotoOk)throw Error('Consulta primero el justificante original.');
+    if(accion==='aprobar'&&dup.length)throw Error('Resuelve primero la duplicidad.');
+    if(accion==='aprobar'&&matMoney(total.value)!==matMoney(r.total))throw Error('Guarda primero la corrección del total.');
+    const [nombre,args]=matPayload(accion,r,{total:total.value,base:base?.value||'',iva:iva?.value||'',nota:nota.value||''});
+    if(!confirm('AMJ-'+r.reference+': '+accion+(accion==='aprobar'||accion==='excepcion'?' · '+eur(args.p_amount):'')+'. ¿Confirmas? No se realizará un pago.'))return;
+    matBusy=true;matFresh=false;acciones.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Registrando decisión…';
+    let registrada=false;
+    try{
+     await matReleer();if(matModal!==d||!session)throw Error('Sesión de revisión cerrada.');const actual=tipo==='ticket'?M.receipts.find(x=>x.id===id)||matHistory.find(x=>x.id===id):M.orders.find(x=>x.id===id);
+     if(!actual||TEST.has(tipo==='ticket'?actual.order_id:actual.id))throw Error('Expediente no disponible.');
+     if(tipo==='ticket'&&(actual.status!==r.status||actual.total!==r.total||actual.reviewed_at!==r.reviewed_at))throw Error('El ticket cambió. Abre de nuevo.');
+     if(accion==='aprobar'&&matDuplicados(actual,matHistory).length)throw Error('Duplicidad en la última lectura.');
+     if(tipo==='orden'&&(JSON.stringify(actual.materials_state)!==JSON.stringify(estado)||actual.materials_state?.frozen_by_invoice||matHistory.filter(t=>t.order_id===r.id&&!['withdrawn','rejected'].includes(t.status)).some(t=>t.status==='pending_review'||matDuplicados(t,matHistory).length)))throw Error('El estado económico o los justificantes requieren revisión.');
+     await matEscribir(nombre,args);registrada=true;
+     await matReleer();CTX=undefined;for(const k in MAT)delete MAT[k];
+     matMsg='AMJ-'+r.reference+': '+accion+' registrada y bandeja actualizada. Ningún pago ejecutado.';matBusy=false;matCerrar();renderSec();await load();
+    }catch(e){matMsg=(registrada?'Decisión registrada; actualización sin verificar. ':'Decisión no confirmada. ')+e.message+' Abre de nuevo antes de reintentar.';status.textContent=matMsg;matBusy=false;matFresh=false;cerrar.disabled=false;renderSec()}
+   }catch(e){status.textContent=e.message}
+  };
+  if(tipo==='ticket'){
+   if(r.status==='pending_review'){const apr=matBoton('Aprobar ticket',()=>ejecutar('aprobar')),corr=matBoton('Corregir lectura',()=>ejecutar('corregir')),rech=matBoton('Rechazar ticket',()=>ejecutar('rechazar'));apr.disabled=corr.disabled=rech.disabled=true;acciones.append(apr,corr,rech);fotoOk=await matFoto(r,foto);apr.disabled=!fotoOk||dup.length>0;corr.disabled=!fotoOk;rech.disabled=false}
+   else{await matFoto(r,foto);status.textContent='Histórico: este ticket ya no admite aprobación desde esta bandeja.'}
+  }else{
+   const tickets=matHistory.filter(x=>x.order_id===r.id&&!['withdrawn','rejected'].includes(x.status));
+   box.append(el('p','muted','Justificantes asociados: '+tickets.length+'. Revisa el original en el histórico antes de autorizar.'));
+   const b=matBoton('Autorizar importe / excepción',()=>ejecutar('excepcion'));acciones.append(b);
+   if(tickets.some(t=>t.status==='pending_review'||matDuplicados(t,matHistory).length)){b.disabled=true;status.textContent='Resuelve primero los tickets pendientes o duplicados.'}
+  }
+  matBusy=false;cerrar.disabled=false;
+ }catch(e){status.textContent=e.message;matBusy=false;matFresh=false;cerrar.disabled=false}
+}
+/* FIN AMJ-MATERIALES-ACCIONES */
 function renderSec(){
   const n=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
@@ -1955,7 +2063,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ matLimpiar(); borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
