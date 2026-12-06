@@ -1,0 +1,17 @@
+name: Materiales acciones (ensayo aislado)
+on:
+  push:
+    branches: [codex/materiales-acciones-20261206]
+  pull_request:
+    paths: ['panel.js','beta/panel.js','tests/materiales-acciones.test.mjs']
+permissions:
+  contents: read
+jobs:
+  control-materiales:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --check panel.js && node --check beta/panel.js
+      - run: node --test tests/materiales-acciones.test.mjs
