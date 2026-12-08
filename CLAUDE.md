@@ -18,3 +18,7 @@ prescindible»), en `gestion/gestion.js` (Panel principal y beta): «Nueva orden
 
 Autorizado por Antonio el 08/12/2026 («si»): el beta lleva también la revisión de tickets (`amj_admin_review_receipt`) y la
 excepción de material (`amj_admin_material_exception`), las mismas llamadas que ya usaba el Panel principal desde el 06/12.
+
+Desde el 08/12/2026 («vale el beta», «si, pasa»): el Panel principal es el beta validado. Las escrituras autorizadas arriba
+«solo en beta/» (Anotar, Ingresos/FINANCE, gastos extra) están también en el principal. `panel.js` y `beta/panel.js` deben ser
+idénticos (lo comprueba la CI); los cambios nuevos se prueban primero en `beta/` y se copian al principal con su OK.

@@ -1,7 +1,7 @@
 name: AMJ Panel weekly quota routing
 on:
   push:
-    branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**', 'claude/beta-materiales-cliente']
+    branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**', 'claude/beta-materiales-cliente', 'claude/pasar-beta-al-principal']
     paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml']
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
           for(const prefix of ['', 'beta/']){
             const js=fs.readFileSync(prefix+'panel.js','utf8'),html=fs.readFileSync(prefix+'index.html','utf8');
             assert(!js.includes("mv2+' / 100'")&&!js.includes("100-mv2"));
-            assert(html.includes('panel.js?v=materiales-cliente-20261208'));
+            assert(html.includes('panel.js?v=principal-20261208'));
             assert(js.includes("formato:'cliente-v2'"));
             assert(js.includes("accion:'pdf'"));
             assert(js.includes("if(previsualizar)"));
@@ -41,5 +41,8 @@ jobs:
             assert(js.includes("'amj_admin_material_exception'"));
             assert(js.includes("['Cliente',clName(o.cl)||o.cust||'—']"));
           }
+          // 08/12/2026: el Panel principal es el beta validado por Antonio (mismo panel.js; index sin banda BETA ni rutas ../).
+          assert.equal(fs.readFileSync('panel.js','utf8'),fs.readFileSync('beta/panel.js','utf8'));
+          { const h=fs.readFileSync('index.html','utf8'); assert(!h.includes('../')); assert(!h.includes('ensayo-banda">BETA')); assert(!h.includes('./beta/')); }
           console.log('PASS syntax and single authoritative PDF path in both Panel versions');
           JS
