@@ -87,6 +87,12 @@ let CTX, ctxP=null;
    un periodo cerrado es un periodo cerrado; lo que llega tarde lo asume AMJ y no se cobra después al cliente. */
 let HILO, hiloP=null;
 function repHilo(){ if(HILO!==undefined||hiloP) return; hiloP=rpc('amj_admin_hilo',{p_desde:'2026-01-01',p_hasta:todayStr()}).then(a=>{ HILO={}; ((a&&a.ordenes)||[]).forEach(x=>HILO[x.ref]=x) }).catch(()=>{ HILO=null }).finally(()=>{ hiloP=null; if(sec==='informes'||sec==='ingresos') renderSec() }) }
+/* C1 (08/12/2026): estado de la comprobación automática de los informes en curso (lectura; se refresca cada 5 min) */
+let ENS, ensP=null, ensT=0;
+function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes') renderSec() }) }
+function repEnsBox(){ if(!ENS||!ENS.length) return null; const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), malos=ENS.filter(e=>!e.ok);
+  const b=el('div','repmsg'+(malos.length?' reppend':'')); b.append(document.createTextNode('Comprobación automática de informes (sin enviar nada): '+ENS.map(e=>(e.ok?'✅ ':'⛔ ')+(e.cliente==='HELPHOUSING'?'HELPHOUSING':e.cliente)+' '+e.tipo+' ('+hm(e.ensayado_at)+')').join(' · ')+'.'));
+  malos.forEach(e=>{ const d=el('div',null,'⛔ '+e.cliente+' · informe '+e.tipo+': '+(e.motivo||'sin detalle')); b.append(d) }); return b }
 function repCtx(){ if(CTX!==undefined||ctxP) return; ctxP=rpc('amj_admin_informe_ordenes',{}).then(a=>{ CTX={}; (a||[]).forEach(x=>CTX[x.id]=x) }).catch(()=>{ CTX=null }).finally(()=>{ ctxP=null; if(sec==='informes'||sec==='ingresos') renderSec() }) }
 /* Misma definición que el servidor (vista v_kpi_ordenes): la orden se cerró sin poder ejecutar el trabajo. */
 const sinEjecTxt=o=>/^\s*VISITA REALIZADA SIN POSIBILIDAD/i.test(o.report||'')||/no eh podido|no he podido|no fue posible|no se pudo|no ha sido posible/i.test(o.report||'');
@@ -372,13 +378,13 @@ function repSendOpen(previsualizar=false){
   const ov=el('div','rpm'); ov.id='rpm'; const box=el('div','rpmb'); ov.append(box); const hd=el('div','rpmh'); const x=el('button','out','✕ Cerrar'); x.onclick=repSendClose; hd.append(el('h3',null,previsualizar?'Informe de cliente':'Enviar por email'),x); box.append(hd);
   const logo=repLogo(), fdl=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
   docs.forEach(d=>{ const R=d._rep, model=R.mat?{blocks:R.ids.map(id=>({t:'photos',paths:(MED[id]||[]).map(m=>m.object_path)}))}:repModel(d), card=el('div','rpmc'), nombre=(R.tipo==='mensual'?'Informe final de servicio':'Informe '+R.tipo+' de servicio')+' · '+R.cname;
-    const perTxt=R.tipo==='diario'?'del '+R.per:R.tipo==='mensual'?'de '+R.per:R.per, archivo='Informe_'+R.tipo+'_'+R.cl.replace(/\+/g,'-')+'_'+R.d0+(R.d1!==R.d0?'_'+R.d1:'');
+    const perTxt=R.tipo==='diario'?'del '+R.per:R.tipo==='mensual'?'de '+R.per:R.per, archivo=(R.tipo==='diario'&&R.refs.length===1?'Informe_orden_AMJ-'+R.refs[0]:'Informe_'+R.tipo)+'_'+R.cl.replace(/\+/g,'-')+'_'+R.d0+(R.d1!==R.d0?'_'+R.d1:'');
     card.append(el('h4',null,nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per)));
     if(!R.one){ card.append(el('div','rpmw','Este informe mezcla órdenes de varios clientes. Vuelve atrás y marca solo las de un cliente para poder enviarlo.')); box.append(card); return }
     const KEY2='amj.panel.repto.'+R.cl; let saved=''; try{ saved=localStorage.getItem(KEY2)||'' }catch(e){}
     const fld=(lab,inp)=>{ const l=el('label','rpml'); l.append(el('span',null,lab),inp); card.append(l); return inp };
     const to=fld('Para (correo del cliente; varios separados por coma)',el('input')); to.type='text'; to.value=saved; to.placeholder='nombre@cliente.com'; to.autocomplete='off';
-    const su=fld('Asunto',el('input')); su.type='text'; su.value=nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per);
+    const su=fld('Asunto',el('input')); su.type='text'; su.value=(R.tipo==='diario'&&R.refs.length===1?'Informe de la orden AMJ-'+R.refs[0]+' · ':'')+nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per);
     const tx=fld('Texto del correo',el('textarea')); tx.rows=9; tx.value='Buenas tardes,\n\nAdjuntamos el informe '+R.tipo+' de servicio de '+R.cname+' '+perTxt+'.\n\nEn el PDF encontrará el detalle de las intervenciones por inmueble, con el informe del técnico y las fotografías de cada trabajo'+(R.mat?', y la relación de materiales':'')+'.\n\nQuedamos a su disposición para cualquier aclaración.\n\nUn saludo,\nAntonio Martins Junior\nAMJ Maintenance · Asset maintenance, just in time';
     const cc=el('input'); cc.type='checkbox'; cc.checked=false; /* la copia a AMJ se marca sola al comprobar el PDF, salvo en la versión de pruebas (solo destinatarios ficticios) */ const ccl=el('label','rpmk'), cct=el('span',null,' Enviarme una copia a '+REP_COPIA); ccl.append(cc,cct); card.append(ccl); card.append(el('div','rpmh2','Al final del correo se añade siempre: «Este correo se envía automáticamente y no admite respuesta. Para cualquier consulta, contacte con AMJ por los canales habituales.»'));
     const st=el('div','rpms'), bar=el('div','rpma'), bv=el('button','out','📄 Ver el PDF que se enviará'), bs=el('button','go','✉ Enviar ahora'); bar.append(bv,bs); card.append(bar,st);
@@ -427,7 +433,7 @@ function repSendOpen(previsualizar=false){
         const sha=await repSha(u); if(sha!==j.sha256||u.length!==j.bytes) throw new Error('el archivo recibido no coincide con el generado por el servidor; vuelve a intentarlo');
         const url=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); repLibera.push(url);
         prev={bytes:u,b64:j.pdf_b64,sha,sello:j.sello,caduca:j.caduca,cliente:j.cliente,prefijo:j.ordenes_por_prefijo,dest:j.destinatarios,fotos:j.fotos,paginas:j.paginas,archivo:j.archivo||(archivo+'.pdf'),url}; pintaFotos();
-        say('PDF listo. Es el archivo que se adjuntará: revísalo antes de enviar. ','ok');
+        if(j.enviable===false||!j.sello){ prev.bloqueo=j.motivo_no_enviable||'Este PDF no se puede enviar: vuelve a pulsar «Ver el PDF que se enviará».'; say(prev.bloqueo,'err') } else say('PDF listo. Es el archivo que se adjuntará: revísalo antes de enviar. '+(Array.isArray(j.avisos)&&j.avisos.length?'Avisos de la revisión automática: '+j.avisos.join(' · '):''),'ok');
         const old=card.querySelector('.rpmv'); if(old) old.remove(); const host=el('div','rpmv'); card.append(host); box.classList.add('wide'); host.scrollIntoView({behavior:'smooth',block:'nearest'});
         try{ await repPdfView(u,host); if(host.dataset.sha256!==sha) throw new Error('el visor ha recibido un archivo distinto del sellado') }catch(e2){ host.textContent='No se pudo mostrar aquí el PDF ('+e2.message+'). Usa «Descargar este PDF».' } }
       catch(e){ const J=e.j||{}, L2=(t,a)=>a&&a.length?' '+t+': '+a.map(r=>'AMJ-'+r).join(', ')+'.':'';
@@ -436,6 +442,7 @@ function repSendOpen(previsualizar=false){
       if(para.length>5){ say('Demasiados destinatarios ('+para.length+'). El máximo es 5.','err'); return }
       if(!su.value.trim()||!tx.value.trim()){ say('Faltan el asunto o el texto.','err'); return }
       if(!prev){ say('Primero pulsa «Ver el PDF que se enviará» y revísalo: se envía exactamente ese archivo.','err'); return }
+      if(prev.bloqueo||!prev.sello){ say(prev.bloqueo||'Este PDF no se puede enviar: vuelve a pulsar «Ver el PDF que se enviará».','err'); return }
       if(prev.dest){ const A=prev.dest.autorizados.map(v=>v.toLowerCase()), fuera=prev.dest.solo_ficticios?para.filter(v=>!/\.(example|test|invalid)$/i.test(v)):para.filter(v=>!A.includes(v.toLowerCase()));
         if(fuera.length){ say(prev.dest.solo_ficticios?'Versión de pruebas: solo destinatarios ficticios (nombre@prueba.example). No vale: '+fuera.join(', ')+'.':A.length?'No están autorizados para este cliente: '+fuera.join(', ')+'. Autorizados: '+prev.dest.autorizados.join(', ')+'.':'Este cliente no tiene destinatarios autorizados.','err'); return } }
       if(Date.now()>prev.caduca&&!incierto){ prev=null; pintaFotos(); const v=card.querySelector('.rpmv'); if(v) v.remove(); say('La vista previa ha caducado (30 minutos). Pulsa otra vez «Ver el PDF que se enviará», revísalo y vuelve a enviar.','err'); return }
@@ -1700,7 +1707,7 @@ const SECS={
    bVer.onclick=()=>{ if(WK) repAuto='vista'; repView=true; repMsg=''; renderSec() }; bBack.onclick=()=>{ repView=false; repMsg=''; renderSec() };
    bEnv.onclick=()=>{ repMsg=''; if(!repView){ repView=true; repAuto=true; renderSec(); return } repSendOpen() };
    if(repAuto && !WK){ repAuto=false; setTimeout(repSendOpen,0) }
-   const row=el('div','repbar'); if(repView) { row.append(bBack); if(WK){const ver=el('button','out','Ver PDF');ver.onclick=()=>repSendOpen(true);row.append(ver)} row.append(bEnv) } else row.append(scl,prev,dIn,next,bVer,bEnv); ctl.append(seg,row);
+   const row=el('div','repbar'); if(repView) { row.append(bBack); if(WK){const ver=el('button','out','Ver PDF');ver.onclick=()=>repSendOpen(true);row.append(ver)} row.append(bEnv) } else{ /* C1 (08/12/2026): informe de UNA orden = informe diario de su día con solo esa orden marcada (misma revisión del servidor) */ const oIn=el('input'); oIn.type='text'; oIn.inputMode='numeric'; oIn.placeholder='AMJ-…'; oIn.size=7; oIn.title='Número de la orden'; oIn.setAttribute('aria-label','Número de la orden'); const oB=el('button','out','📄 Informe de una orden'); oB.style.marginLeft='0'; oB.onclick=()=>{ const n=Number(String(oIn.value).replace(/\D/g,'')), o=n?real().find(x=>x.ref===n):null, hoy=todayStr(); if(!o){ repMsg='No encuentro la orden AMJ-'+(n||'?')+' (o es una orden de prueba).'; renderSec(); return } const c=repCierreAl(o,hoy); if(!c||repEstadoAl(o,hoy)==='cancelada'){ repMsg='AMJ-'+n+' todavía no está terminada: su informe se puede sacar en cuanto se cierre.'; renderSec(); return } repPer='dia'; repDay=dayOf(c.t); repCl=repCli(o); repSel=new Set([o.id]); repView=true; repMsg='Informe de la orden AMJ-'+n+': es el informe del día '+repDay.split('-').reverse().join('/')+' con solo esta orden. Revísalo y pulsa «Enviar por email».'; renderSec() }; oIn.onkeydown=ev=>{ if(ev.key==='Enter') oB.click() }; row.append(scl,prev,dIn,next,bVer,bEnv,oIn,oB) }; ctl.append(seg,row);
    if(WK) for(const [key,titulo] of [['actividad','Actividad'],['costes','Coste']]){
      const label=el('label',null,titulo+' '),control=el('select');
      control.append(new Option('Líneas','lineas'),new Option('Columnas','columnas'));
@@ -1708,7 +1715,7 @@ const SECS={
      label.append(control);row.append(label);
    }
    if(repMsg) ctl.append(el('div','repmsg',repMsg));
-   repPend(); if(PEND&&PEND.length){ const pb=el('div','repmsg reppend'), b=el('button','out','Ver y retomar'); b.onclick=repPendOpen; pb.append(document.createTextNode((PEND.length===1?'Hay 1 envío de informe sin confirmar. ':'Hay '+PEND.length+' envíos de informes sin confirmar. ')),b); ctl.append(pb) }
+   repEns(); { const eb=repEnsBox(); if(eb) ctl.append(eb) } repPend(); if(PEND&&PEND.length){ const pb=el('div','repmsg reppend'), b=el('button','out','Ver y retomar'); b.onclick=repPendOpen; pb.append(document.createTextNode((PEND.length===1?'Hay 1 envío de informe sin confirmar. ':'Hay '+PEND.length+' envíos de informes sin confirmar. ')),b); ctl.append(pb) }
    { const lr=el('a','rpmlk','Registro de envíos'); lr.href='#'; lr.id='represg'; lr.onclick=ev=>{ ev.preventDefault(); repPendOpen() }; row.append(lr,documentosAMJ.plantilla()) }
    /* periodo */
    let d0=repDay, d1=repDay; if(WK){ const wd=(new Date(repDay+'T12:00:00').getDay()+6)%7; d0=addD(repDay,-wd); d1=addD(d0,6) }
