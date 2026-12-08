@@ -15,3 +15,6 @@ Tercera escritura autorizada por Antonio el 06/12/2026 («el Panel tiene que ten
 prescindible»), en `gestion/gestion.js` (Panel principal y beta): «Nueva orden» crea la orden con `amj_admin_crear_orden`
 (misma creación que las órdenes de Airtable) y «Gestionar órdenes» usa las mismas llamadas que la app de gestión:
 `amj_admin_orders`, `amj_admin_technicians`, `amj_order_set_work_class`, `amj_service_admin_assign` y `amj_service_admin_action`.
+
+Autorizado por Antonio el 08/12/2026 («si»): el beta lleva también la revisión de tickets (`amj_admin_review_receipt`) y la
+excepción de material (`amj_admin_material_exception`), las mismas llamadas que ya usaba el Panel principal desde el 06/12.

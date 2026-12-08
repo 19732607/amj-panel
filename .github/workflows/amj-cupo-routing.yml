@@ -1,7 +1,7 @@
 name: AMJ Panel weekly quota routing
 on:
   push:
-    branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**']
+    branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**', 'claude/beta-materiales-cliente']
     paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml']
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
           for(const prefix of ['', 'beta/']){
             const js=fs.readFileSync(prefix+'panel.js','utf8'),html=fs.readFileSync(prefix+'index.html','utf8');
             assert(!js.includes("mv2+' / 100'")&&!js.includes("100-mv2"));
-            assert(html.includes('panel.js?v=c1-informes-20261208'));
+            assert(html.includes('panel.js?v=materiales-cliente-20261208'));
             assert(js.includes("formato:'cliente-v2'"));
             assert(js.includes("accion:'pdf'"));
             assert(js.includes("if(previsualizar)"));
@@ -34,6 +34,12 @@ jobs:
             assert(js.includes("j.enviable===false||!j.sello"));
             assert(js.includes("📄 Informe de una orden"));
             assert(js.includes("rpc('amj_admin_informes_ensayo',{})"));
+            // 08/12/2026: revisión de tickets y excepciones de material en los dos Paneles; la ficha muestra el cliente, no la cuenta que creó la orden.
+            assert(js.includes("receiptApprovalButton(r)]"));
+            assert(js.includes("orderMaterialsAction(x)]"));
+            assert(js.includes("'amj_admin_review_receipt'"));
+            assert(js.includes("'amj_admin_material_exception'"));
+            assert(js.includes("['Cliente',clName(o.cl)||o.cust||'—']"));
           }
           console.log('PASS syntax and single authoritative PDF path in both Panel versions');
           JS
