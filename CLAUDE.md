@@ -22,3 +22,7 @@ excepción de material (`amj_admin_material_exception`), las mismas llamadas que
 Desde el 08/12/2026 («vale el beta», «si, pasa»): el Panel principal es el beta validado. Las escrituras autorizadas arriba
 «solo en beta/» (Anotar, Ingresos/FINANCE, gastos extra) están también en el principal. `panel.js` y `beta/panel.js` deben ser
 idénticos (lo comprueba la CI); los cambios nuevos se prueban primero en `beta/` y se copian al principal con su OK.
+
+Autorizado por Antonio el 08/12/2026 («hazlo», alertas con acciones; de momento activas solo en `beta/`, mismo `panel.js`
+con `ALBETA`): «Marcar como visto» y «Revisado» llaman a `amj_admin_alerta_decidir` (queda anotado quién y cuándo) y se
+leen con `amj_admin_alertas_decididas`. «Llamar/WhatsApp» usa el teléfono que da `amj_admin_technicians` (solo administración).

@@ -561,6 +561,7 @@ async function load(){
       const awaitingAlerts=new Set(fresh.filter(o=>o.st==='quote_sent').map(o=>'aviso_op_atascada:AMJ-'+o.ref));
       if(Array.isArray(VIG)) VIG=VIG.filter(alert=>!awaitingAlerts.has(alert.clave));
     }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
+    if(ALBETA){ try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
@@ -1652,6 +1653,94 @@ function orderMaterialsAction(order){
 }
 
 
+/* ---------- 08/12/2026 · Alertas con acciones («integración total», Antonio). Solo activo en /beta/ hasta su visto bueno. ----------
+   Cada alerta se abre en una ficha con sus datos y botones. Las que dependen de un dato (orden sin aceptar, material sin
+   decidir) desaparecen solas al cambiar el dato; las informativas, al marcarlas como vistas; las que calcula el Panel
+   (horas largas, varias órdenes en un piso), al marcarlas como revisadas. Escrituras: amj_admin_alerta_decidir. */
+const ALBETA=location.pathname.includes('/beta/');
+let DEC=null, alSel='', alFil='Todas', alMsg='';
+const alGo=s=>{ const n=document.querySelector('.nav[data-sec="'+s+'"]'); if(n) n.click() };
+function alTel(o){ const t=(T||[]).find(x=>x.id===o.tid); return t&&t.phone?String(t.phone).replace(/[^\d+]/g,''):'' }
+function alItems(){
+  const out=[], byRef=Object.fromEntries(real().map(o=>[String(o.ref),o])), dec=DEC||new Set();
+  const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
+  (Array.isArray(VIG)?VIG:[]).forEach(a=>{
+    const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
+    if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
+    else if(k.startsWith('hilo_material_sin_decidir')) out.push({...base,g:'Dinero',n:'d',tipo:'Material sin decidir',titulo:k.replace('hilo_material_sin_decidir:',''),acc:['materiales','abrir']});
+    else if(k.startsWith('hilo_asumido:')) out.push({...base,g:'Dinero',n:'i',tipo:'Informativo',titulo:(a.detalle||'').split(':')[0],acc:['visto']});
+    else if(k.startsWith('contrato_vence')) out.push({...base,g:'Dinero',n:'d',tipo:'Contrato que vence',titulo:k.replace('contrato_vence:',''),acc:['finance','claude']});
+    else if(k.startsWith('factura_')) out.push({...base,g:'Dinero',n:'d',tipo:'Factura de técnico',titulo:(a.detalle||'').slice(0,60),acc:['pagos','claude']});
+    else if(/^hilo_|^informe_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Cierres e informes',titulo:(a.detalle||'').split(':')[0],acc:[k.startsWith('informe_')?'informes':'finance','abrir','claude']});
+    else if(o) out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso de orden',titulo:'AMJ-'+o.ref,acc:['abrir','reasignar','claude']});
+    else out.push({...base,g:'Sistema',n:'t',tipo:'Aviso técnico',titulo:k.split(':')[0].replace(/_/g,' '),acc:['claude']});
+  });
+  real().filter(o=>o.st!=='cancelled').forEach(o=>o.tags.forEach(([t,l])=>{
+    if(t==='wait') out.push({key:'panel:wait:'+o.id,g:'Órdenes',n:'u',tipo:'Sin técnico',titulo:'AMJ-'+o.ref+' · '+clName(o.cl),texto:l+' · '+o.work,o,acc:['reasignar','abrir']});
+    if((t==='long'||t==='piso')&&!dec.has('panel:'+t+':'+o.id)) out.push({key:'panel:'+t+':'+o.id,g:'Operación',n:'d',tipo:t==='long'?'Horas largas':'Varias órdenes en un piso',titulo:'AMJ-'+o.ref+' · '+clName(o.cl),texto:l+' · '+o.work+(o.piso?' ('+o.piso+')':''),o,acc:['abrir','revisado']});
+  }));
+  return out;
+}
+const AL_ACC={
+  llamar:['📞 Llamar al técnico','En el iPhone llama directo; en el Mac, a través del iPhone',true],
+  whatsapp:['💬 WhatsApp al técnico','Abre el chat con el técnico',false],
+  reasignar:['🔁 Asignar o cambiar técnico','Elige técnico; le llega el aviso en la app',true],
+  abrir:['Abrir la orden','Ficha con fotos, materiales y pago',false],
+  materiales:['Decidir en Materiales y tickets','Autorizar o rechazar el importe',true],
+  visto:['👁 Marcar como visto','Queda anotado quién y cuándo',true],
+  revisado:['✓ Revisado, es correcto','Queda anotado; no vuelve a salir',true],
+  finance:['Abrir FINANCE por cliente','Cuotas, extras y cierres',false],
+  pagos:['Abrir Pagos a técnicos','',false],
+  informes:['Abrir Informes','',false],
+  claude:['📋 Copiar mensaje para Claude','Para pedírmelo en el chat',false]
+};
+async function alDo(it,a){
+  const o=it.o;
+  if(a==='llamar'){ const t=alTel(o); if(t) location.href='tel:'+t; else alMsg='Este técnico no tiene teléfono en su ficha.'; }
+  if(a==='whatsapp'){ const t=alTel(o).replace(/^\+/,''); if(t) window.open('https://wa.me/'+(t.length===9?'34'+t:t),'_blank','noopener'); else alMsg='Este técnico no tiene teléfono en su ficha.'; }
+  if(a==='reasignar'&&o){ if(window.AMJGestion) window.AMJGestion.asignar({id:o.id,reference:o.ref,revision:null},()=>{ const m=document.getElementById('gx'); if(m) m.hidden=true; load() }); else alMsg='La gestión de órdenes aún no ha cargado. Recarga la página.'; }
+  if(a==='abrir'&&o) openDr(o);
+  if(a==='materiales') alGo('materiales');
+  if(a==='finance') alGo('ingresos');
+  if(a==='pagos') alGo('pagos');
+  if(a==='informes') alGo('informes');
+  if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
+  if(a==='visto'||a==='revisado'){
+    try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a,p_nota:null});
+      if(a==='visto'&&Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key);
+      if(a==='revisado'){ DEC=DEC||new Set(); DEC.add(it.key) }
+      alMsg='✔ Hecho. La alerta desaparece de la lista.'; alSel='';
+    }catch(e){ alMsg='No se ha podido guardar: '+e.message }
+  }
+  renderSec();
+}
+function alertasAcc(){
+  const L=alItems(), grupos=['Órdenes','Dinero','Operación','Sistema'];
+  const wrap=el('div','alw'), lista=el('div','card all'), ficha=el('div','card alf');
+  const fil=el('div','alfil'); ['Todas',...grupos].forEach(g=>{ const n=g==='Todas'?L.length:L.filter(x=>x.g===g).length; if(g!=='Todas'&&!n) return;
+    const b=el('button',g===alFil?'on':null,g+' ('+n+')'); b.onclick=()=>{ alFil=g; renderSec() }; fil.append(b) });
+  lista.append(fil);
+  const V=L.filter(x=>alFil==='Todas'||x.g===alFil);
+  if(!V.length) lista.append(el('div','empty','✓ Nada pendiente'));
+  grupos.forEach(g=>{ const G=V.filter(x=>x.g===g); if(!G.length) return; lista.append(el('div','alg',g));
+    G.forEach(x=>{ const b=el('button','ali'+(x.key===alSel?' sel':'')); const p=el('i','alp '+x.n); const t=el('div'); t.append(el('b',null,x.titulo),el('span',null,x.texto)); b.append(p,t);
+      b.onclick=()=>{ alSel=x.key; alMsg=''; renderSec(); if(innerWidth<900) document.querySelector('.alf')?.scrollIntoView({behavior:'smooth'}) }; lista.append(b) }) });
+  const it=V.find(x=>x.key===alSel)||V[0];
+  if(it){ alSel=it.key;
+    ficha.append(el('span','alt '+it.n,it.tipo),el('h3',null,it.titulo),el('div','alx',it.texto));
+    if(it.desde) ficha.append(el('div','src','Desde '+fmtD(it.desde)));
+    if(it.o){ const d=el('div','src',[it.o.work,it.o.ad,'Técnico: '+(it.o.tc||'sin asignar')].filter(Boolean).join(' · ')); ficha.append(d);
+      const tel=alTel(it.o); if(tel&&it.acc.includes('llamar')){ const r=el('div','altel'); r.append(document.createTextNode('Teléfono del técnico: '),el('b',null,tel)); const c=el('button','chip','Copiar');
+        c.onclick=async()=>{ try{ await navigator.clipboard.writeText(tel); c.textContent='Copiado' }catch(e){} }; r.append(' ',c); ficha.append(r) } }
+    const ac=el('div','alac'); it.acc.forEach(a=>{ const [t,s,p]=AL_ACC[a]; const b=el('button',p?'p':null); b.append(el('b',null,t)); if(s) b.append(el('span',null,s)); b.onclick=()=>alDo(it,a); ac.append(b) });
+    ficha.append(ac);
+    if(alMsg) ficha.append(el('div','alok',alMsg));
+  } else ficha.append(el('div','empty','✓ Todo resuelto'));
+  wrap.append(lista,ficha);
+  return [kpis([[L.length,'alertas abiertas'],[L.filter(x=>x.n==='u').length,'urgentes'],[L.filter(x=>x.g==='Dinero').length,'de dinero']]),
+    src('Pulsa una alerta para ver qué pasa y resolverla desde aquí. Cuando se resuelve, desaparece de la lista.'),wrap];
+}
+
 const SECS={
  hoy:['Hoy por zona',()=>{ const today=todayStr();
    const L=real().filter(o=>o.st!=='cancelled'&&(o.day===today||dayOf(o.ca)===today||dayOf(o.appt)===today||dayOf(o.sa)===today||dayOf(o.fa)===today||['on_way','in_progress'].includes(o.st)));
@@ -1910,7 +1999,7 @@ const SECS={
    out.push(card('Valoraciones del periodo',['Orden','Cliente','Técnico','Valoración','Fecha','Comentario'],RVp.map(r=>['AMJ-'+r.reference,r.customer||'—',r.technician||'—','★'.repeat(Number(r.stars))+'☆'.repeat(5-Number(r.stars)),fmtD(r.created_at),r.comment||'—']),RV?'No hay valoraciones en el periodo.':'Cargando…'));
    out.push(src('Datos reales del servidor, sin órdenes de prueba. «Hasta empezar» = de creada a iniciada; «hasta terminar» = de creada a finalizada. Severidad, prioridad, subcategoría, reabiertas y pool no existen en AMJ y no se muestran.'));
    return out }],
- alertas:['Alertas',()=>{ const A=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test'));
+ alertas:['Alertas',()=>{ if(ALBETA) return alertasAcc(); const A=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test'));
    const by={}; A.forEach(o=>o.tags.filter(t=>t[0]!=='test').forEach(t=>{ const k=t[0]; (by[k]=by[k]||[]).push([o,t[1]]) }));
    const names={wait:'Sin técnico o rechazadas',long:'Horas largas',piso:'Varias órdenes en un piso el mismo día',dup:'Duplicadas'};
    const out=[kpis(Object.keys(names).map(k=>[(by[k]||[]).length,names[k].toLowerCase()])),src('Avisos calculados con las órdenes reales cargadas. No hay avisos por la hora de la cita (la hora es orientativa).')];
@@ -1921,7 +2010,7 @@ const SECS={
    return out }]
 };
 function renderSec(){
-  const n=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
+  const n=ALBETA?alItems().length:real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
   const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
   if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
