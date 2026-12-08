@@ -1659,12 +1659,14 @@ function orderMaterialsAction(order){
    (horas largas, varias órdenes en un piso), al marcarlas como revisadas. Escrituras: amj_admin_alerta_decidir. */
 const ALBETA=location.pathname.includes('/beta/');
 let DEC=null, alSel='', alFil='Todas', alMsg='';
+/* claves marcadas como vistas en esta sesión: el vigilante tarda unos minutos en cerrarlas; mientras, no se vuelven a mostrar */
+const ALHIDE=new Set();
 const alGo=s=>{ const n=document.querySelector('.nav[data-sec="'+s+'"]'); if(n) n.click() };
 function alTel(o){ const t=(T||[]).find(x=>x.id===o.tid); return t&&t.phone?String(t.phone).replace(/[^\d+]/g,''):'' }
 function alItems(){
   const out=[], byRef=Object.fromEntries(real().map(o=>[String(o.ref),o])), dec=DEC||new Set();
   const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
-  (Array.isArray(VIG)?VIG:[]).forEach(a=>{
+  (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
     else if(k.startsWith('hilo_material_sin_decidir')) out.push({...base,g:'Dinero',n:'d',tipo:'Material sin decidir',titulo:k.replace('hilo_material_sin_decidir:',''),acc:['materiales','abrir']});
@@ -1707,7 +1709,7 @@ async function alDo(it,a){
   if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
   if(a==='visto'||a==='revisado'){
     try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a,p_nota:null});
-      if(a==='visto'&&Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key);
+      if(a==='visto'){ ALHIDE.add(it.key); if(Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key) }
       if(a==='revisado'){ DEC=DEC||new Set(); DEC.add(it.key) }
       alMsg='✔ Hecho. La alerta desaparece de la lista.'; alSel='';
     }catch(e){ alMsg='No se ha podido guardar: '+e.message }
