@@ -174,6 +174,21 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .gasto-campo input,.gasto-campo select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:var(--card);color:var(--txt);font:inherit}
 .gasto-error{color:var(--redT)}.gasto-primario{background:var(--navy);border:0;border-radius:9px;padding:10px 16px;color:#fff;font:inherit;font-weight:600;cursor:pointer}
 .gasto-primario:disabled{opacity:.65}.gasto-lista{max-width:100%;overflow-x:auto}.gasto-lista td{overflow-wrap:anywhere}
+/* 08/12/2026 · alertas con acciones (activas en /beta/) */
+.alw{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:14px;align-items:start}@media(max-width:900px){.alw{grid-template-columns:minmax(0,1fr)}}
+.all{padding:0;overflow:hidden}.alfil{display:flex;gap:6px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--line)}
+.alfil button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;min-height:36px}.alfil button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.alg{padding:10px 14px 4px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.ali{display:flex;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 14px;font:inherit;color:var(--txt);cursor:pointer;min-height:52px}
+.ali:hover,.ali.sel{background:#eef4fb}.ali b{display:block;font-size:14px}.ali span{font-size:12.5px;color:var(--muted)}
+.alp{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:none}.alp.u{background:#c0392b}.alp.d{background:#d68910}.alp.i{background:var(--cyan)}.alp.t{background:#9aa5b4}
+.alf{position:sticky;top:12px}@media(max-width:900px){.alf{position:static}}
+.alt{font-size:12.5px;font-weight:600;border-radius:12px;padding:3px 10px;display:inline-block;margin-bottom:8px;background:#eceff3;color:#4b5563}.alt.u{background:#fde8e5;color:#c0392b}.alt.d{background:#fdf1dc;color:#9a6408}.alt.i{background:#e3f4fa;color:#0e7490}
+.alx{background:#f6f8fb;border-radius:10px;padding:10px 12px;font-size:14px;margin:8px 0}
+.altel{font-size:14px;margin:8px 0}.alac{display:grid;gap:8px;margin-top:12px}
+.alac button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 14px;min-height:48px;font:inherit;cursor:pointer}
+.alac button b{font-size:14.5px}.alac button span{font-size:12.5px;color:var(--muted)}.alac button.p{background:var(--navy);color:#fff;border-color:var(--navy)}.alac button.p span{color:#cdd6e4}
+.alok{margin-top:12px;padding:10px 12px;border-radius:10px;background:#e3f7ee;color:#11734b;font-size:14px;overflow-wrap:anywhere}
 </style>
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
@@ -247,7 +262,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=principal-20261208';
+  programa.src = 'panel.js?v=alertas-20261208';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
