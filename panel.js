@@ -140,6 +140,11 @@ function repPhotos(o){ const L=MED[o.id]; const w=el('div','rph'); if(L===undefi
 let PERS, persP=null;
 function repPers(){ if(PERS!==undefined||persP) return; persP=rpc('amj_admin_informe_periodos',{}).then(a=>{ PERS=Array.isArray(a)?a:null }).catch(()=>{ PERS=null }).finally(()=>{ persP=null; if(sec==='informes') renderSec() }) }
 const repCodigoCli=cl=>({HELP:'HELPHOUSING'})[cl]||cl;
+/* Cupo del servidor por cliente y fecha de corte (undefined = cargando, null = falló). */
+const CUP={}, cupP={};
+function repCup(cl,fecha){ const k=repCodigoCli(cl)+'|'+fecha, c=CUP[k];   /* se relee cada minuto: el mes en curso cambia al entrar órdenes */
+  if((!c||Date.now()-c.t>60000)&&!cupP[k]) cupP[k]=rpc('amj_admin_cupo',{p_cliente:repCodigoCli(cl),p_fecha:fecha}).then(r=>{ CUP[k]={v:r&&typeof r==='object'?r:null,t:Date.now()} }).catch(()=>{ CUP[k]={v:c?c.v:null,t:Date.now()} }).finally(()=>{ delete cupP[k]; if(sec==='informes') renderSec() });
+  return c?c.v:undefined }
 const repPeriodos=cl=>(PERS||[]).filter(p=>p.cliente===repCodigoCli(cl)).map(p=>[p.desde,p.hasta,Number(p.cupo)]);
 const repInm=o=>{ const x=CTX&&CTX[o.id]; return x&&x.inmueble!=null&&String(x.inmueble).trim()?String(x.inmueble).trim():'' };   /* '' = inmueble sin identificar en la ficha */
 const repCuentaInmuebles=ordenes=>new Set(ordenes.map(repInm).filter(Boolean)).size;
@@ -175,10 +180,12 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   const loaded=L.every(o=>o.id in MED), mload=L.every(o=>o.id in MAT)&&repMatListo(L), nf=L.reduce((a,o)=>a+(MED[o.id]||[]).length,0);
   const sumM=(arr,f)=>arr.reduce((a,m)=>a+Number(m[f]||0),0), allM=L.flatMap(o=>repMat(o)||[]);
   const perErr=one&&PERS===null, perCarga=one&&PERS===undefined; /* null = la consulta de periodos contractuales FALLÓ; undefined = aún cargando */
-  const PERI=one?repPeriodos(cls[0]):[], help=PERI.length>0, vkey=o=>repInm(o)+'|'+dayOf(o.sa);
-  const hAll=help?real().filter(o=>repCli(o)===cls[0]&&o.sa&&CTX?.[o.id]?.computa_cupo!==false&&!['rejected','draft'].includes(o.st)):[]; /* la cancelación se mira en la fecha de cada periodo (abajo) */
-  /* periodos contractuales que toca el informe (hasta la fecha de corte); cada uno con sus visitas y su saldo */
-  const pers=PERI.filter(p=>p[0]<=dc&&p[1]>=d0).map(([a,b,tot])=>{ const upto=dc<b?dc:b, from=d0>a?d0:a, T=hAll.filter(o=>dayOf(o.sa)>=a&&dayOf(o.sa)<=upto&&repNoCancAl(o,upto)), V=T.filter(repInm) /* sin inmueble en la ficha: pendiente de clasificar, no consume aviso */; return {a,b,tot,upto,from,V,sinInm:T.filter(o=>!repInm(o)),n:new Set(V.map(vkey)).size,inR:V.filter(o=>dayOf(o.sa)>=from)} });
+  /* 10/12/2026 (Antonio): el cupo lo calcula SOLO el servidor (amj_admin_cupo → amj_cupo_visitas): 1 orden = 1 aviso, mes natural, cuenta el día
+     en que se crea. El Panel no cuenta nada por su cuenta: pinta lo que dice el servidor, igual que el parte diario, el cierre y la verificación del envío. */
+  const PERI=one?repPeriodos(cls[0]):[], help=PERI.length>0, vkey=o=>repInm(o)+'|'+dayOf(o.sa); /* vkey: solo para la estadística de visitas, no para el cupo */
+  const pers=PERI.filter(p=>p[0]<=dc&&p[1]>=d0).map(([a,b,tot])=>{ const upto=dc<b?dc:b, from=d0>a?d0:a, q=repCup(cls[0],upto);
+    const vis=q&&Array.isArray(q.visitas)?q.visitas:[]; return {a,b,tot:q&&q.cupo!=null?Number(q.cupo):tot,upto,from,carga:q===undefined,err:q===null,n:q?Number(q.consumidos||0):0,vis,inR:vis.filter(v=>v.dia>=from)} });
+  const cupCarga=pers.some(P=>P.carga), cupErr=pers.some(P=>P.err);
   const PM=pers.slice().reverse().find(p=>p.inR.length)||pers[pers.length-1]||null;
   const intro=el('p','rf-intro'); intro.append(el('b',null,L.length+(L.length===1?' orden de trabajo finalizada ':' órdenes de trabajo finalizadas ')+(MS?'en '+per:WK?per.replace(/^.* · /,''):'el '+dlong)+'.'),document.createTextNode(' Se detallan las intervenciones por inmueble, el informe del técnico'+(WK?', las fotografías y los materiales.':' y las fotografías de cada trabajo.'))); doc.append(intro);
   if(live) doc.append(el('p','rf-live','Periodo en curso: datos hasta el '+dm(dc)+'. El periodo termina el '+dm(d1)+'.'));
@@ -238,15 +245,14 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   if(WK&&help){ /* cupo: un bloque por periodo contractual que toque el informe */
     if(!pers.length) doc.append(el('p','rf-note','Periodo sin cupo contractual: no se computan avisos.'));
     pers.forEach(P=>{ const disp=Math.max(P.tot-P.n,0), fin=!live||P.upto<dc;
-      doc.append(H('Visitas y saldo del cupo · periodo '+dm(P.a)+' – '+dm(P.b)));
-      doc.append(el('p','rf-intro',(fin?'Al cierre del ':'A fecha de ')+dm(P.upto)+': '+P.n+' avisos consumidos de '+P.tot+' y '+disp+' disponibles. Cupo: 1 inmueble + día de inicio = 1 aviso.'+(P.sinInm.length?' Pendientes de clasificar (sin inmueble identificado, no consumen aviso): '+P.sinInm.map(o=>'AMJ-'+o.ref).join(', ')+'.':'')));
-      const g={}; P.inR.forEach(o=>{ (g[vkey(o)]=g[vkey(o)]||[]).push(o) }); const kv=a=>dayOf(a[0].sa)+'|'+repInm(a[0]), multi=Object.values(g).filter(a=>a.length>1).sort((a,b)=>kv(a)<kv(b)?-1:kv(a)>kv(b)?1:0);
-      if(multi.length){ const lista=a=>{ const r=a.map(o=>'AMJ-'+o.ref).sort(); return r.length>1?r.slice(0,-1).join(', ')+' y '+r[r.length-1]:r[0] };
-        const q=el('p','rf-intro'); q.append(el('b',null,P.inR.length+' órdenes atendidas en '+Object.keys(g).length+' visitas. '),document.createTextNode('Varias órdenes en un mismo inmueble y día cuentan como 1 aviso: '+multi.map(a=>repInm(a[0])+' el '+dm(dayOf(a[0].sa))+' ('+lista(a)+')').join('; ')+'.')); doc.append(q) }
-      const [t2,b2]=table(['Fecha','Órdenes / visitas','Avisos consumidos']); const byD={}; P.inR.forEach(o=>{ const d=dayOf(o.sa); (byD[d]=byD[d]||[]).push(o) });
-      Object.keys(byD).sort().forEach(d=>row(b2,[dm(d),byD[d].sort((x,y)=>x.ref-y.ref).map(o=>'AMJ-'+o.ref).join(', '),String(new Set(byD[d].map(vkey)).size)]));
-      if(P.from>P.a) row(b2,['Hasta '+dm(new Date(new Date(P.from+'T12:00:00')-864e5).toLocaleDateString('sv-SE')),'Saldo anterior del periodo',String(new Set(P.V.filter(o=>dayOf(o.sa)<P.from).map(vkey)).size)]);
-      row(b2,['Total','Cupo del periodo: '+P.tot+'. Saldo disponible al '+dm(P.upto)+': '+disp,String(P.n)],'tot'); doc.append(t2) }) }
+      doc.append(H('Avisos y saldo del cupo · '+dm(P.a)+' – '+dm(P.b)));
+      if(P.carga||P.err){ doc.append(el('p','rf-note',P.err?'No se ha podido leer el cupo en el servidor.':'Comprobando el cupo en el servidor…')); return }
+      doc.append(el('p','rf-intro',(fin?'Al cierre del ':'A fecha de ')+dm(P.upto)+': '+P.n+' avisos consumidos de '+P.tot+' y '+disp+' disponibles. Cupo: cada orden de trabajo es 1 aviso, del 1 al último día de cada mes.'));
+      const [t2,b2]=table(['Fecha','Órdenes','Avisos consumidos']); const byD={}; P.inR.forEach(v=>{ (byD[v.dia]=byD[v.dia]||[]).push(...v.refs) });
+      Object.keys(byD).sort().forEach(d=>row(b2,[dm(d),byD[d].sort((x,y)=>x-y).map(r=>'AMJ-'+r).join(', '),String(byD[d].length)]));
+      const antes=P.vis.filter(v=>v.dia<P.from).reduce((t,v)=>t+v.refs.length,0);
+      if(P.from>P.a) row(b2,['Hasta '+dm(new Date(new Date(P.from+'T12:00:00')-864e5).toLocaleDateString('sv-SE')),'Saldo anterior del mes',String(antes)]);
+      row(b2,['Total','Cupo del mes: '+P.tot+'. Saldo disponible al '+dm(P.upto)+': '+disp,String(P.n)],'tot'); doc.append(t2) }) }
   doc.append(H(WK?'Detalle de las incidencias':'Detalle de las intervenciones'));
   const [tb,bd]=table((WK?['Fecha']:[]).concat(['Orden / inmueble','Incidencia y actuación','Estado']),'det');
   L.forEach(o=>{ const c=el('td'); const nov=sinEjec(o);
@@ -296,8 +302,9 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
       const x=CTX&&CTX[o.id], ev=x&&Array.isArray(x.eventos)&&x.eventos.length?x.eventos:null, des=ev?(ev.filter(e=>e.a==='finish'&&dayOf(e.t)>dc)[0]||{}).t:(o.st==='completed'?o.fa:null);
       row(b4,[td('AMJ-'+o.ref+' · '+code(o),'nwr'),o.work,des?'Terminada después, el '+dm(dayOf(des)):live?(o.st==='rejected'?'Pendiente de asignar':(STATUS[o.st]||[o.st])[0]):'Abierta en esa fecha']) }); doc.append(t4) } }
   const ft=el('div','rf-ft'); ft.append(el('span',null,'amjmaintenance.es · Informe para '+cname),el('span',null,'ASSET MAINTENANCE · JUST IN TIME')); doc.append(ft);
+  if(!perErr&&!perCarga&&(cupErr||cupCarga)){ const w=el('div','rf-aviso',cupErr?'No se ha podido leer el cupo en el servidor. El informe NO se puede enviar así: recarga el panel y, si se repite, avisa.':'Comprobando el cupo en el servidor…'); doc.insertBefore(w,doc.firstChild) }
   if(perErr||perCarga){ const w=el('div','rf-aviso',perErr?'No se han podido leer los periodos contractuales en el servidor, así que no se sabe si este cliente tiene cupo. El informe NO se puede enviar así: recarga el panel y, si se repite, avisa.':'Comprobando los periodos contractuales en el servidor…'); doc.insertBefore(w,doc.firstChild) }
-  doc._rep={bloqueo:perErr?'No se han podido leer los periodos contractuales en el servidor: no se sabe si el cliente tiene cupo. No se puede enviar el informe. Recarga el panel.':perCarga?'Todavía se están comprobando los periodos contractuales. Espera unos segundos y vuelve a pulsar «Enviar por email».':'',cl:cls.join('+'),cname,one,tipo:MS?'mensual':QN?'quincenal':WK?'semanal':'diario',d0,d1,per:MS?per:WK?per.replace(/^.* · /,''):dlong,ids:L.map(o=>o.id),refs:L.map(o=>o.ref),mat:WK,dc};
+  doc._rep={bloqueo:perErr?'No se han podido leer los periodos contractuales en el servidor: no se sabe si el cliente tiene cupo. No se puede enviar el informe. Recarga el panel.':perCarga?'Todavía se están comprobando los periodos contractuales. Espera unos segundos y vuelve a pulsar «Enviar por email».':cupErr?'No se ha podido leer el cupo en el servidor. No se puede enviar el informe. Recarga el panel.':cupCarga?'Todavía se está comprobando el cupo en el servidor. Espera unos segundos y vuelve a pulsar «Enviar por email».':'',cl:cls.join('+'),cname,one,tipo:MS?'mensual':QN?'quincenal':WK?'semanal':'diario',d0,d1,per:MS?per:WK?per.replace(/^.* · /,''):dlong,ids:L.map(o=>o.id),refs:L.map(o=>o.ref),mat:WK,dc};
   return doc }
 /* ---------- envío de informes por email (función amj-informes-enviar: PDF adjunto) ---------- */
 const REP_COPIA='amjfacility@gmail.com';
@@ -2160,7 +2167,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
