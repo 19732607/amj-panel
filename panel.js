@@ -126,7 +126,9 @@ function repThumb(m){ const a=el('a','rth'); a.href='#'; a.title=m.caption||''; 
   const set=u=>{ im.src=u; a.onclick=e=>{ e.preventDefault(); window.open(u,'_blank') } };
   if(typeof THU[m.id]==='string') set(THU[m.id]);
   else { (THU[m.id]=THU[m.id]||(async()=>{ const h=await authHdr(); const path=m.object_path.split('/').map(encodeURIComponent).join('/');
-      let r=await fetch(SB+'/storage/v1/render/image/authenticated/amj-service-media/'+path+'?width=600&resize=contain&quality=70',{headers:h});
+      // 11/12/2026: copia pequeña hecha por el servidor (amj-service-media ?mini=1; si no existe, devuelve la original). De momento solo en beta/.
+      let r=ALBETA?await fetch(SB+'/functions/v1/amj-service-media?file='+encodeURIComponent(m.id)+'&mini=1',{headers:h})
+                  :await fetch(SB+'/storage/v1/render/image/authenticated/amj-service-media/'+path+'?width=600&resize=contain&quality=70',{headers:h});
       if(!r.ok) r=await fetch(SB+'/functions/v1/amj-service-media?file='+encodeURIComponent(m.id),{headers:h});
       if(!r.ok) throw new Error('foto '+r.status); const u=URL.createObjectURL(await r.blob()); THU[m.id]=u; return u })())
       .then(u=>{ if(typeof u==='string') set(u) }).catch(()=>{ delete THU[m.id]; a.classList.add('err') }) }
