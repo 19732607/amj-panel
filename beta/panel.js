@@ -683,6 +683,7 @@ const hoyISO=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISO
    cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». De momento solo en beta/. */
 const CICLOS=ALBETA;
 function payEstado(r){ if(r.ext) return badge('Factura externa','ok'); if(r.gen<=0.004) return badge('Sin importe','no'); if(r.pend<=0.004) return badge('Pagado','ok');
+  if(CICLOS&&r.tech_left_at) return badge('Técnico de baja desde '+fmtD(r.tech_left_at),'no');
   if(CICLOS&&r.cycle_due) return r.cycle_due<todayStr()?badge('Vencido '+fmtD(r.cycle_due),'no'):badge('En ciclo · vence '+fmtD(r.cycle_due),'s-pending');
   return badge(r.paid>0?'Pago parcial':'Pendiente','s-pending') }
 function payAbrir(r){ const ordenId=(O.find(o=>Number(o.ref)===Number(r.reference))||{}).id;
@@ -1837,7 +1838,7 @@ const SECS={
         y respeta las reglas de materiales del bloque 1. Solo si el servidor no lo diera se calcula aquí. */
      const pend=x.pending_gross!=null?Number(x.pending_gross):Math.max((lt||0)-lp,0)+Math.max((mt||0)-mp,0);
      return {...x, lt, mt, lp, mp, ext:x.external_invoice===true, gen:(lt||0)+(mt||0), paid:lp+mp, pend} });
-   const byT={}; rows.forEach(r=>{ const k=r.technician||'(sin técnico)'; const g=byT[k]=byT[k]||{n:0,gen:0,paid:0,pend:0,mpend:0,ext:0,last:null,vence:null}; if(CICLOS&&r.pend>0.004&&r.cycle_due&&(!g.vence||r.cycle_due<g.vence)) g.vence=r.cycle_due; g.n++; g.gen+=r.gen; g.paid+=r.paid; g.pend+=r.pend; if(r.ext) g.ext++; if(r.mt===null&&r.materials_needs_amj) g.mpend++; if(r.last_paid_at&&(!g.last||r.last_paid_at>g.last)) g.last=r.last_paid_at });
+   const byT={}; rows.forEach(r=>{ const k=r.technician||'(sin técnico)'; const g=byT[k]=byT[k]||{n:0,gen:0,paid:0,pend:0,mpend:0,ext:0,last:null,vence:null}; if(CICLOS&&r.tech_left_at) g.baja=r.tech_left_at; if(CICLOS&&r.pend>0.004&&r.cycle_due&&(!g.vence||r.cycle_due<g.vence)) g.vence=r.cycle_due; g.n++; g.gen+=r.gen; g.paid+=r.paid; g.pend+=r.pend; if(r.ext) g.ext++; if(r.mt===null&&r.materials_needs_amj) g.mpend++; if(r.last_paid_at&&(!g.last||r.last_paid_at>g.last)) g.last=r.last_paid_at });
    const tot=rows.reduce((a,r)=>({gen:a.gen+r.gen,paid:a.paid+r.paid,pend:a.pend+r.pend}),{gen:0,paid:0,pend:0});
    const sel=el('select'); sel.style.cssText='border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;margin-bottom:12px';
    sel.add(new Option('Todos los técnicos','')); Object.keys(byT).sort().forEach(k=>sel.add(new Option(k,k))); sel.value=payT; sel.onchange=()=>{payT=sel.value;renderSec()};
@@ -1855,7 +1856,7 @@ const SECS={
      ...avisos,
      src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden, ya con los ajustes de AMJ, por la tarifa del técnico con IVA. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagado = pagos registrados en el servidor (coinciden con las órdenes marcadas como PAGADO en Airtable). Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
      card('Por técnico',['Técnico','Órdenes','Generado','Pagado','Pendiente'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
-       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
+       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'Sin ciclo (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
            b.onclick=ev=>{ ev.stopPropagation(); payRep=k; renderSec() }; return b })()]),onclick:()=>{payT=k;renderSec()}}))),
      sel,
