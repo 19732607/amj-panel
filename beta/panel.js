@@ -1668,7 +1668,7 @@ function orderMaterialsAction(order){
    decidir) desaparecen solas al cambiar el dato; las informativas, al marcarlas como vistas; las que calcula el Panel
    (horas largas, varias órdenes en un piso), al marcarlas como revisadas. Escrituras: amj_admin_alerta_decidir. */
 const ALBETA=location.pathname.includes('/beta/');
-const INF_SRV=ALBETA;   /* 13/12/2026: informes con el PDF y el texto del servidor (de momento solo en beta/). Para activarlo en el Panel principal: true */
+const INF_SRV=true;   /* 13/12/2026: informes con el PDF y el texto del servidor, en el Panel principal y en beta/ */
 let DEC=null, alSel='', alFil='Todas', alMsg='';
 /* claves marcadas como vistas en esta sesión: el vigilante tarda unos minutos en cerrarlas; mientras, no se vuelven a mostrar */
 const ALHIDE=new Set();
@@ -1959,7 +1959,7 @@ const SECS={
    const tb=el('table','reptb'+(SEL?' sel':'')), thr=el('tr'); const cks=[]; if(SEL){ const h=el('th','ck'), all=el('input'); all.type='checkbox'; all.title='Marcar todas'; all.checked=L.length>0&&L.every(o=>repSel.has(o.id)); all.onchange=()=>{ L.forEach(o=>all.checked?repSel.add(o.id):repSel.delete(o.id)); cks.forEach(c=>c.checked=all.checked); updSel() }; h.append(all); thr.append(h) } (WK?['Fecha','Orden','Cliente','Código piso','Informe técnico y fotos']:['Orden','Cliente','Código piso','Informe técnico y fotos']).forEach(h=>thr.append(el('th',null,h))); const th=el('thead'); th.append(thr); tb.append(th); const bd=el('tbody');
    if(!L.length){ const tr=el('tr'), td=el('td','empty',WK?'No hay órdenes terminadas esta semana.':'No hay órdenes terminadas este día.'); td.colSpan=(WK?5:4)+(SEL?1:0); tr.append(td); bd.append(tr) }
    L.forEach(o=>{ const tr=el('tr'); const r=el('td'); const xc=CTX&&CTX[o.id], tc=INF_SRV?(xc&&xc.texto_cliente):o.report;   /* 13/12 (beta): el texto que verá el cliente */
-     const tx=el('div',tc?null:'muted',tc?(tc+(ALBETA&&xc.pendiente_cliente?'\nPendiente: '+xc.pendiente_cliente:'')):(ALBETA?'Texto para el cliente en redacción por el servidor…':'(El técnico no escribió informe)')); tx.style.whiteSpace='pre-wrap'; r.append(tx,repPhotos(o));
+     const tx=el('div',tc?null:'muted',tc?(tc+(INF_SRV&&xc.pendiente_cliente?'\nPendiente: '+xc.pendiente_cliente:'')):(INF_SRV?'Texto para el cliente en redacción por el servidor…':'(El técnico no escribió informe)')); tx.style.whiteSpace='pre-wrap'; r.append(tx,repPhotos(o));
      if(SEL){ const c=el('td','ck'), ck=el('input'); ck.type='checkbox'; ck.checked=repSel.has(o.id); ck.onchange=()=>{ ck.checked?repSel.add(o.id):repSel.delete(o.id); updSel() }; cks.push(ck); c.append(ck); tr.append(c) }
      if(WK) tr.append(el('td','nwr',fd(dayOf(o.fa),{day:'2-digit',month:'2-digit'})));
      tr.append(el('td','b','AMJ-'+o.ref),el('td',null,clName(repCli(o))),el('td','b',o.piso||o.ad||'—'),r); bd.append(tr) });
