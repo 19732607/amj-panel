@@ -1938,8 +1938,8 @@ const SECS={
      tb.append(th,bd); card.append(tb);
      return [ctl,src('Informe '+ADJ+' completo de cada cliente, con todos los trabajos '+DELA+(MS?' y sus KPI':'')+'. Marca la casilla del cliente y pulsa «Ver» para verlo como lo recibirá, o «Enviar por email».'),card] }
    if(repView){ repEnsure(L.map(o=>o.id)); repCtx(); repHilo(); repPers(); const cs=new Set(L.map(o=>repCli(o))); const out=[ctl]; if(cs.size>1) out.push(el('div','repmsg','Has marcado órdenes de '+cs.size+' clientes distintos: para enviar, marca solo las de un cliente.')); if(INF_SRV){   /* 13/12 (beta): como en el semanal, la vista es el PDF que genera el servidor (el mismo que recibe el cliente) */
-       const cont=wrap([repFmt(L,repDay,repDay,false)]); cont.hidden=true; const listo=CTX && L.every(o=>o.id in MED && o.id in MAT);
-       if(repAuto && (listo || CTX===null || repMsg)){ const ver=repAuto==='vista'; repAuto=false; setTimeout(()=>repSendOpen(ver),0) }
+       const cont=wrap([repFmt(L,repDay,repDay,false)]); cont.hidden=true; const listo=CTX && PERS!==undefined && L.every(o=>o.id in MED && o.id in MAT);   /* espera también a los periodos del contrato (cupo) */
+       if(repAuto && (listo || CTX===null || PERS===null || repMsg)){ const ver=repAuto==='vista'; repAuto=false; setTimeout(()=>repSendOpen(ver),0) }
        out.push(src(listo?'Así lo verá el cliente: es el PDF que genera el servidor con las órdenes que has marcado.':'Cargando las fotos y los datos de las órdenes marcadas…'),cont); return out }
      out.push(src('Así lo verá el cliente: solo las órdenes que has marcado.'),wrap([repFmt(L,repDay,repDay,false)])); return out }
    repEnsure(L.map(o=>o.id)); if(INF_SRV) repCtx();   /* 13/12 (beta): el texto para el cliente viene del contexto del servidor */
