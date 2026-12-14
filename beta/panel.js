@@ -681,6 +681,7 @@ const payErrTxt=t=>{ for(const k in PAY_ERR) if(t.indexOf(k)>=0) return PAY_ERR[
 const hoyISO=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 /* 13/12/2026 (Antonio): ciclo de pago de cada técnico: 15 días desde la primera orden recibida sin pagar. El servidor da
    cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». De momento solo en beta/. */
+const ALBETA=location.pathname.includes('/beta/');
 const CICLOS=ALBETA;
 function payEstado(r){ if(r.ext) return badge('Factura externa','ok'); if(r.gen<=0.004) return badge('Sin importe','no'); if(r.pend<=0.004) return badge('Pagado','ok');
   if(CICLOS&&r.tech_left_at) return badge('Técnico de baja desde '+fmtD(r.tech_left_at),'no');
@@ -1674,7 +1675,6 @@ function orderMaterialsAction(order){
    Cada alerta se abre en una ficha con sus datos y botones. Las que dependen de un dato (orden sin aceptar, material sin
    decidir) desaparecen solas al cambiar el dato; las informativas, al marcarlas como vistas; las que calcula el Panel
    (horas largas, varias órdenes en un piso), al marcarlas como revisadas. Escrituras: amj_admin_alerta_decidir. */
-const ALBETA=location.pathname.includes('/beta/');
 const INF_SRV=true;   /* 13/12/2026: informes con el PDF y el texto del servidor, en el Panel principal y en beta/ */
 let DEC=null, alSel='', alFil='Todas', alMsg='';
 /* claves marcadas como vistas en esta sesión: el vigilante tarda unos minutos en cerrarlas; mientras, no se vuelven a mostrar */
