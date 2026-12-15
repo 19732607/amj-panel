@@ -47,7 +47,7 @@ let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=
 function storage(){ try{ return localStorage.getItem(STORE)?localStorage:sessionStorage }catch(e){ return null } }
 function saveSession(s,remember){ session=s; try{ (remember?localStorage:sessionStorage).setItem(STORE,JSON.stringify(s)); (remember?sessionStorage:localStorage).removeItem(STORE) }catch(e){} }
 function loadSession(){ try{ const st=storage(); const v=st&&st.getItem(STORE); return v?JSON.parse(v):null }catch(e){ return null } }
-function clearSession(){ session=null; try{ localStorage.removeItem(STORE); sessionStorage.removeItem(STORE) }catch(e){} }
+function clearSession(){ controlTecnicos=null; session=null; try{ localStorage.removeItem(STORE); sessionStorage.removeItem(STORE) }catch(e){} }
 async function auth(path,body){ exigeEntorno();
   const r=await fetch(SB+'/auth/v1/'+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(j.error_description||j.msg||'AUTH'),{status:r.status});
@@ -647,7 +647,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
    .forEach(([k,v])=>{ const r=el('div','row'); r.append(el('span',null,k),el('span',null,v)); c.append(r) });
   if(o.tags.length){ const tg=el('div','tags'); tg.style.marginTop='12px'; o.tags.forEach(([k,l])=>tg.append(el('span','tag tg-'+k,l))); c.append(tg) }
   if(o.report){ const r=el('div','note'); r.style.whiteSpace='pre-wrap'; r.textContent='Informe del técnico:\n'+o.report; c.append(r) }
-  const extra=el('div','dx'); c.append(extra);
+  const extra=el('div','dx'); c.append(extra,controlPagos(o));
   c.append(el('div','note','Las acciones (asignar, cancelar, ajustar horas) se hacen de momento desde la app.'));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
 function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null }
@@ -1089,6 +1089,57 @@ async function cargarSaldoBanco(){
   catch(error){ solicitud.estado=error.message==='ACCESS_DENIED'?'denegado':'error' }
   actualizar();
 }
+// FINANCE: control de pagos, solo lectura
+function contrastePago(f,datos){
+  const alertas=f.ordenes.filter(o=>o.prueba).map(o=>'AMJ-'+o.ref+' marcada como prueba');
+  if(!f.cuadra&&!alertas.length) alertas.push('Revisar órdenes, importes o liquidaciones');
+  f.ordenes.filter(o=>o.fuera).forEach(o=>alertas.push('AMJ-'+o.ref+' fuera del informe del cliente · conserva su pago'));
+  let banco='Fuente bancaria no disponible';
+  if(Array.isArray(datos.cargos)){
+    const candidatos=datos.cargos.filter(s=>s.numero===f.numero);
+    const s=candidatos[0];
+    if(!f.numero||datos.facturas.filter(i=>i.numero===f.numero).length!==1||candidatos.length>1) banco='Referencia ambigua · revisar';
+    else if(!s) banco=f.cubierto?'Sin cargo vinculado · revisar':'Pendiente de extracto';
+    else if(s.importe!==f.total||s.extra!==0||!s.dia||!f.dia||s.dia<f.dia||Date.parse(s.dia)-Date.parse(f.dia)>7*86400000) banco='Revisar importe, comisión o fecha';
+    else banco='Cargo vinculado por factura e importe · '+s.dia;
+  }
+  return ['Pago registrado',banco,...alertas].join(' · ');
+}
+let controlTecnicos=null;
+function controlPagos(orden){
+  const c=el('section','card');
+  c.append(el('h3',null,'FINANCE · Pagos a técnicos'));
+  const boton=el('button','out','Actualizar');
+  boton.type='button';
+  boton.onclick=()=>{ controlTecnicos=null; c.replaceWith(controlPagos(orden)) };
+  const cuerpo=el('div');
+  c.append(boton,cuerpo);
+  if(!controlTecnicos||controlTecnicos.hasta<Date.now()){
+    controlTecnicos={hasta:Date.now()+30000,promesa:rpc('amj_admin_control_pagos_tecnicos',{})};
+  }
+  const actual=controlTecnicos;
+  cuerpo.textContent='Consultando pagos registrados…';
+  actual.promesa.then(datos=>{
+    if(actual!==controlTecnicos||!session) return;
+    const filas=datos.facturas.filter(f=>!orden||f.ordenes.some(o=>o.id===orden.id));
+    cuerpo.textContent=filas.length?'':'Sin facturas de mantenimiento pagadas vinculadas.';
+    filas.forEach(f=>{
+      const detalle=el('details');
+      detalle.append(el('summary',null,[f.numero,f.dia,eur(f.total/100),contrastePago(f,datos)].join(' · ')));
+      detalle.append(el('p',null,f.lineas+' líneas · '+f.ordenes.length+' órdenes · Liquidaciones vinculadas '+(f.registrado==null?'sin verificar':eur(f.registrado/100))));
+      if(!orden) f.ordenes.slice().sort((a,b)=>a.ref-b.ref).forEach(o=>{
+        const item=O.find(x=>x.id===o.id);
+        const b=el('button','out','AMJ-'+o.ref+(o.prueba?' · prueba':'')+(o.fuera?' · excluida del informe':'')+(item?'':' · fuera de la vista'));
+        b.type='button'; b.disabled=!item;
+        if(item) b.onclick=()=>openDr(item);
+        detalle.append(b);
+      });
+      cuerpo.append(detalle);
+    });
+  }).catch(()=>{ if(actual===controlTecnicos) cuerpo.textContent='No se pudo verificar el pago. Actualiza para reintentar.' });
+  return c;
+}
+// Fin del control de pagos
 function vistaSaldoBanco(){
   const c=el('section','card banco'); c.id='saldo-cuenta-amj';
   c.setAttribute('aria-labelledby','titulo-saldo-cuenta');
@@ -1802,7 +1853,7 @@ const SECS={
      return out
    }) }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
- banco:['Saldo bancario',()=>[vistaSaldoBanco()]],
+ banco:['Saldo bancario',()=>[vistaSaldoBanco(),controlPagos()]],
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
