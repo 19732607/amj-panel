@@ -876,11 +876,44 @@ function finMat(cod,d0,d1,porSociedad){
   }
   return [...grupos.values()].map(g=>({...g,base:g.base/100,iva:g.iva/100}));
 }
+function finContrasteExtra(i){
+ const panel=el('span'), info=el('span');
+ info.style.display='block';
+ const boton=ingMini('Ver órdenes y cierres',async()=>{
+   if(!info.hidden){info.hidden=true;return}
+   info.hidden=false; boton.disabled=true; info.textContent='Consultando…';
+   try{
+     const datos=await rpc('amj_admin_contraste_extra',{p_extra:i.ref});
+     if(!datos||!session) throw Error();
+     info.textContent='';
+     const mostrar=t=>info.append(el('p',null,t));
+     function abrir(id,ref){
+       const o=O.find(x=>x.id===id);
+       if(o) info.append(ingMini('AMJ-'+o.ref,()=>openDr(o)));
+       else mostrar((ref?'AMJ-'+ref:'Orden vinculada')+' fuera de la vista actual');
+     }
+     if(datos.directa) abrir(datos.directa,i.x.orden_ref);
+     if(!datos.directa&&!datos.cierres.length) mostrar('Sin vínculo directo ni cierre asociado. Revisa el documento antes de asignar el ingreso.');
+     for(const c of datos.cierres){
+       mostrar('Cierre '+c.desde+' a '+c.hasta+' · Base '+eur(c.total_base)+' · Extra '+eur(datos.base));
+       if(Math.round(c.suma*100)!==Math.round(c.total_base*100)) mostrar('Revisar la suma de las líneas.');
+       if(Math.round(c.total_base*100)!==Math.round(datos.base*100)) mostrar('Bases distintas. Comprueba el periodo y las partidas antes de atribuir el ingreso.');
+       for(const o of c.ordenes){
+         abrir(o.id,o.ref);
+         info.append(el('span',null,' '+eur(o.base)+' '));
+         if(o.otra) mostrar('Otra factura para AMJ-'+o.ref+' · '+o.otra);
+       }
+     }
+   }catch(_){ info.textContent='No se pudo consultar el vínculo. Cierra y vuelve a abrir el detalle.' }
+   finally{ boton.disabled=false }
+ });
+ info.hidden=true;panel.append(boton,info);return panel;
+}
 function finFila(i){ const acc=el('span');
   if((i.e==='pf'||i.e==='pr')&&!i.faltaPagador) acc.append(ingMini('Anotar factura',()=>ingAbrir('factura',i)));
   if(i.e==='fp'||i.e==='fx') acc.append(ingMini('Anotar cobro',()=>ingAbrir('cobro',i)));
   if(i.clase==='mat'&&i.refs&&i.refs.length) acc.append(el('span','muted',' '+i.refs.length+' órdenes'));
-  if(i.clase==='extra') acc.append(ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
+  if(i.clase==='extra') acc.append(finContrasteExtra(i),ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
   const t=FIN_TXT[i.e];
   return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),i.fac?i.fac+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?(i.diaFactura?'Periodo en curso · emisión el día '+i.diaFactura:t[0]+' del '+fechaTxt(i.cierre)):t[0],t[1]),acc] }
 function finBloque(C){
