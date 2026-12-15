@@ -261,7 +261,23 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 <script>
 const acceso = document.getElementById('lerr');
 const ensayoBanco = ['127.0.0.1','localhost'].includes(location.hostname) && new URLSearchParams(location.search).get('entorno')==='ensayo';
-if (ensayoBanco) document.documentElement.dataset.amjModo='ensayo';
+if (ensayoBanco) {
+  document.documentElement.dataset.amjModo='ensayo';
+  document.querySelector('.ensayo-banda').textContent='FINANCE · Datos de prueba';
+  const form=document.getElementById('lf');
+  form.querySelector('h2').textContent='FINANCE · AMJ-Pruebas';
+  form.querySelector('p').textContent='Puedes consultar el resumen sin iniciar sesión. No introduzcas aquí tu contraseña habitual de AMJ.';
+  const summary=document.createElement('a');
+  summary.href='/'; summary.textContent='Ver resumen sin contraseña';
+  summary.style.cssText='display:block;background:#103253;color:white;border-radius:10px;padding:12px;text-align:center;text-decoration:none;font-weight:600;margin:12px 0';
+  const tech=document.createElement('details');
+  const label=document.createElement('summary');label.textContent='Acceso técnico de pruebas';label.style.cursor='pointer';
+  const note=document.createElement('p');note.textContent='Solo para una cuenta habilitada en AMJ-Pruebas.';
+  tech.append(label,note);
+  for(const field of Array.from(form.children).slice(3))tech.append(field);
+  form.append(summary,tech);
+  document.getElementById('le').placeholder='Correo técnico de pruebas';
+}
 if (panelPublicado || ensayoBanco) {
   const programa = document.createElement('script');
   programa.src = 'panel.js?v=acceso-20261214';
