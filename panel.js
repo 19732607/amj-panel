@@ -1093,6 +1093,7 @@ async function cargarSaldoBanco(){
 function contrastePago(f,datos){
   const alertas=f.ordenes.filter(o=>o.prueba).map(o=>'AMJ-'+o.ref+' marcada como prueba');
   if(!f.cuadra&&!alertas.length) alertas.push('Revisar órdenes, importes o liquidaciones');
+  f.ordenes.filter(o=>o.fuera).forEach(o=>alertas.push('AMJ-'+o.ref+' fuera del informe del cliente · conserva su pago'));
   let banco='Fuente bancaria no disponible';
   if(Array.isArray(datos.cargos)){
     const candidatos=datos.cargos.filter(s=>s.numero===f.numero);
@@ -1128,7 +1129,7 @@ function controlPagos(orden){
       detalle.append(el('p',null,f.lineas+' líneas · '+f.ordenes.length+' órdenes · Liquidaciones vinculadas '+(f.registrado==null?'sin verificar':eur(f.registrado/100))));
       if(!orden) f.ordenes.slice().sort((a,b)=>a.ref-b.ref).forEach(o=>{
         const item=O.find(x=>x.id===o.id);
-        const b=el('button','out','AMJ-'+o.ref+(o.prueba?' · prueba':'')+(item?'':' · fuera de la vista'));
+        const b=el('button','out','AMJ-'+o.ref+(o.prueba?' · prueba':'')+(o.fuera?' · excluida del informe':'')+(item?'':' · fuera de la vista'));
         b.type='button'; b.disabled=!item;
         if(item) b.onclick=()=>openDr(item);
         detalle.append(b);
