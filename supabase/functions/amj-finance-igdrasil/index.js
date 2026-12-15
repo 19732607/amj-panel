@@ -55,15 +55,39 @@ Deno.serve(async req=>{
    if(c.id!==cfg.connection)throw Error();
    if(c.status!=="connected")return send({estado:"sin_confirmar"});
    const accts=await get("/bank-accounts");
-   if(accts.data.length!==1||accts.has_more)return send({estado:"revisar_cuentas"});
-   const a=accts.data[0];
-   if(!uuid(a.id)||a.currency!=="EUR"||a.bank_name!=="Banco Santander"||a.kind!=="bank")return send({estado:"revisar_cuentas"});
-   const page=await get("/bank-transactions?bank_account_id="+a.id+"&limit=100");
-   const seen=new Set(),movimientos=[];
-   for(const t of page.data){
-     if(!t.id||seen.has(t.id)||t.bank_account_id!==a.id||t.currency!=="EUR"||!/^[-]?\d+(\.\d+)?$/.test(t.amount))throw Error();
-     seen.add(t.id);movimientos.push({fecha:t.date,concepto:t.description,importe:t.amount});
+   if(accts.has_more)return send({estado:"revisar_cuentas"});
+   const validas=accts.data.filter(a=>uuid(a.id)&&a.currency==="EUR"&&a.bank_name==="Banco Santander"&&a.kind==="bank");
+   const cuentas=validas.map(a=>{
+     const numero=[a.iban,a.account_number,a.masked_iban,a.iban_last4,a.last4,a.account_number_last4,a.identifiers?.iban,a.name].find(v=>typeof v==="string"&&/\d{4}$/.test(v.trim()));
+     return {id:a.id,fin:numero?.trim().slice(-4)||null,fecha:a.balance?.date,saldo:a.balance?.amount,disponible:a.available_balance?.amount??a.balance?.available??null,fechaDisponible:a.available_balance?.date,estado:a.feed?.status};
+   });
+   const objetivo=cuentas.filter(x=>x.fin&&x.fin===cfg.terminacion);
+   const guardar=async movimientos=>{
+     phase="lectura";
+     const key=env("SUPABASE_SERVICE_ROLE_KEY");
+     await call(root+"/rest/v1/rpc/amj_finance_santander_lectura",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conexion_id:cfg.connection,cuentas_json:cuentas,movimientos_json:movimientos})});
+   };
+   if(objetivo.length!==1){return send({estado:"revisar_cuentas",cuentas})}
+   const principal=objetivo[0],movimientos=[];
+   for(const a of cuentas){
+   const seen=new Set();
+   let cursor="",mas=false;
+   for(let n=0;n<10;n++){
+     const page=await get("/bank-transactions?bank_account_id="+a.id+"&from_date=2026-12-07&limit=100"+(cursor?"&starting_after="+encodeURIComponent(cursor):""));
+     for(const t of page.data){
+       if(!t.id||seen.has(t.id)||t.bank_account_id!==a.id||t.currency!=="EUR"||!/^[-]?\d+(\.\d+)?$/.test(t.amount)||!/^\d{4}-\d{2}-\d{2}$/.test(t.date))throw Error();
+       seen.add(t.id);
+       if(t.date>="2026-12-07")movimientos.push({id:t.id,cuenta:a.id,fecha:t.date,concepto:String(t.description??'').replace(/\d{7,}/g,'…'),importe:t.amount,estado:t.status});
+     }
+     mas=!!page.has_more;
+     if(!mas)break;
+     if(!page.next_cursor||page.next_cursor===cursor||!page.data.length)throw Error();
+     cursor=page.next_cursor;
    }
-   return send({estado:"conectado",saldo:a.balance?.amount,fecha:a.balance?.date,movimientos,mas:!!page.has_more});
+   if(mas)throw Error();
+   }
+   await guardar(movimientos);
+   const a=principal;
+   return send({estado:"conectado",cuentas,fin:a.fin,saldo:a.saldo,fecha:a.fecha,disponible:a.disponible,movimientos:movimientos.filter(m=>m.cuenta===a.id).sort((a,b)=>b.fecha.localeCompare(a.fecha)),mas:false});
  }catch(e){return send({error:phase,codigo:/^\d{3}$/.test(e.message)?e.message:null},phase==="admin"?403:502)}
 });
