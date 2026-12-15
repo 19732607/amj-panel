@@ -2039,6 +2039,12 @@ const SECS={
 function renderSec(){
   const n=ALBETA?alItems().length:real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
+  if(ENSAYO && LOCAL && sec==='banco' && session){
+    const body=$('obody');
+    $('otitle').textContent='Saldo bancario · AMJ-Pruebas';
+    if(!body.querySelector('#igqa')) body.replaceChildren(...SECS.banco[1]());
+    return;
+  }
   const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
   if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
   if(WARN) b.append(el('div','banner',WARN));
@@ -2185,7 +2191,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ if(ENSAYO) $('obody').replaceChildren(); borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
