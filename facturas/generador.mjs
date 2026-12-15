@@ -64,7 +64,7 @@ export async function abrir({codigo,mes,items,fi,rpc,pdf,actualizar}){
     if(busy)return;
     setBusy(true);estado.textContent='Preparando el PDF…';
     try{const cache=pdfActual?.clave===(d.id||d.revision)?pdfActual.promesa:null;const blob=await (cache||pedirPDF(d));const url=URL.createObjectURL(blob);
-      const link=nodo('a');link.download=(d.numero?'Factura-'+d.numero.replaceAll('/','-'):'Borrador-'+codigo+'-'+mes)+'.pdf';link.href=url;dialog.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);estado.textContent='PDF preparado.';
+      const link=nodo('a');link.download=(d.numero?'Factura-'+d.numero.replaceAll('/','-'):(d.ensayo?'ENSAYO-':'Borrador-')+codigo+'-'+mes)+'.pdf';link.href=url;dialog.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);estado.textContent='PDF preparado.';
     }catch(e){error(e);}finally{setBusy(false);}
   }
   const pedirPDF=d=>pdf({cliente:codigo,mes:a.p_mes,fuente:d.fuente,id:d.id,revision:d.revision});
@@ -91,10 +91,11 @@ export async function abrir({codigo,mes,items,fi,rpc,pdf,actualizar}){
     for(const txt of ['Concepto','Base','IVA','Total'])h.append(nodo('th',txt));thead.append(h);t.append(thead,body);
     for(const l of d.lineas){const r=nodo('tr');for(const txt of [l.concepto+(l.orden?' · AMJ-'+l.orden:''),euros(l.base),euros(l.iva)+' ('+l.tipo+' %)',euros(Number(l.base)+Number(l.iva))])r.append(nodo('td',txt));body.append(r);}
     const tableBox=nodo('div');tableBox.className='af-tabla';tableBox.append(t);
-    const lectura=nodo('details');lectura.append(nodo('summary','Desglose en texto'),tableBox);target.append(lectura,nodo('strong','Total con IVA · '+euros(d.total)),nodo('p',d.pago+' · Vencimiento '+fecha(d.vencimiento)));
+    const lectura=nodo('details');lectura.append(nodo('summary','Desglose en texto'),tableBox);target.append(lectura,nodo('strong','Total con IVA · '+euros(d.total)),nodo('p',d.pago+(d.vencimiento?' · Vencimiento '+fecha(d.vencimiento):' · Sin vencimiento confirmado')));
     const acciones=nodo('div');acciones.className='af-bar';target.append(acciones);
     acciones.append(boton(d.numero?'Descargar factura':'Descargar borrador',()=>descargar(d)));
     vistaDocumento(d,target);
+    if(d.ensayo){target.append(nodo('p','Ensayo sin validez fiscal · '+fecha(d.fecha)+'. No se ha asignado número. La emisión está bloqueada.'));return;}
     if(d.numero)return;
     if(d.hoy<d.disponible_desde){target.append(nodo('p','Fecha contractual de emisión: '+fecha(d.disponible_desde)+'.'+(d.requiere_sif?' '+mensajes.EMISION_SIF_PENDIENTE:'')));return;}
     if(d.requiere_sif){target.append(nodo('p',mensajes.EMISION_SIF_PENDIENTE));return;}
