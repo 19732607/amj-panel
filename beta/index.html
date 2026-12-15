@@ -190,10 +190,10 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .alac button b{font-size:14.5px}.alac button span{font-size:12.5px;color:var(--muted)}.alac button.p{background:var(--navy);color:#fff;border-color:var(--navy)}.alac button.p span{color:#cdd6e4}
 .alok{margin-top:12px;padding:10px 12px;border-radius:10px;background:#e3f7ee;color:#11734b;font-size:14px;overflow-wrap:anywhere}
 </style>
-<script defer src="../solicitudes/navegacion.js"></script>
+<script>if(panelPublicado){const s=document.createElement('script');s.src='../solicitudes/navegacion.js';s.async=false;document.head.append(s)}</script>
 <link rel="stylesheet" href="../documentos/marca.css">
 <script src="../documentos/marca.js" defer></script>
-<script src="../gestion/gestion.js?v=20261206c" defer></script>
+<script>if(panelPublicado){const s=document.createElement('script');s.src='../gestion/gestion.js?v=20261206c';s.async=false;document.head.append(s)}</script>
 </head>
 <body>
 <div class="ensayo-banda">BETA · ficha de la orden con fotos, materiales y pago al técnico · datos reales, solo lectura</div>
@@ -260,14 +260,25 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 </div></div>
 <script>
 const acceso = document.getElementById('lerr');
-if (panelPublicado) {
+const ensayoBanco = ['127.0.0.1','localhost'].includes(location.hostname) && new URLSearchParams(location.search).get('entorno')==='ensayo';
+if (ensayoBanco) document.documentElement.dataset.amjModo='ensayo';
+if (panelPublicado || ensayoBanco) {
   const programa = document.createElement('script');
   programa.src = 'panel.js?v=acceso-20261214';
   programa.onload = () => {
+    if (ensayoBanco) return;
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
   programa.onerror = () => { acceso.textContent = 'No se ha podido cargar el panel. Recarga la página.'; };
-  document.body.append(programa);
+  if (ensayoBanco) {
+    const css=document.createElement('link');css.rel='stylesheet';css.href='igdrasil-qa.css';document.head.append(css);
+    const config=document.createElement('script');config.src='../ensayo/config.js';
+    const qa=document.createElement('script');qa.src='igdrasil-qa.js';
+    config.onload=()=>document.body.append(qa);
+    qa.onload=()=>document.body.append(programa);
+    config.onerror=qa.onerror=()=>{acceso.textContent='Falta la configuración de AMJ-Pruebas.'};
+    document.body.append(config);
+  } else document.body.append(programa);
 } else {
   acceso.textContent = 'Abre el panel desde la dirección oficial de AMJ.';
 }
