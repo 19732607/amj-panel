@@ -27,3 +27,12 @@ La función amj-finance-tarjeta-qa solo admite peticiones con autorización de u
 Ejecutar pruebas-cierre.sql exclusivamente en el entorno de ensayo con las muestras originales. Las pruebas revierten los datos de negocio, incluido el contador anual. Se comprobó el cambio de ejercicio, los importes de HELPBCN, las remesas con comisión, la misma importación repetida, una discrepancia de un céntimo, la rectificación, anulación, restauración y el enlace reversible de extras. No ejecutar el conjunto sobre datos fiscales reales.
 
 Quedan sin certificar la sesión interactiva de un administrador de AMJ-Pruebas, la lectura automática de Stripe con permisos válidos, el alta fiscal completa y la emisión mediante un sistema de facturación validado. La prueba de HELPBCN empleó datos identificativos ficticios y se revirtió. La producción y las cuentas bancarias reales permanecieron fuera del ensayo.
+
+
+## Validación autenticada de FINANCE · 15 de diciembre, 23:04 (Madrid)
+
+El ensayo de servidor utilizó una cuenta técnica ficticia ya habilitada en AMJ-Pruebas. Se comprobó el inicio de sesión, la denegación del acceso anónimo al detalle, la lectura de órdenes, materiales, ingresos, liquidaciones, gastos, contrato y documentos, la consulta del expediente de la misma orden y el cierre de la sesión. No se cambiaron contraseñas ni se crearon administradores. Se desactivó el ejecutor temporal y se retiró la autorización de un solo uso. Esta comprobación cubre las llamadas del panel con sesión, no una navegación interactiva completa con un usuario real.
+
+La primera prueba detectó FALTA_EMISOR. La migración 11 permite generar una vista previa identificada como ensayo cuando faltan datos fiscales en AMJ-Pruebas. Conserva los importes de los registros y no asigna número ni permite emitir desde esa revisión. El PDF de la cuota de diciembre de HELPBCN para el 5 de enero de 2027 dio 2.390,00 € de base, 501,90 € de IVA y 2.891,90 € en total. Se rechazó una revisión antigua. La prueba no acredita cumplimiento SIF ni emisión fiscal.
+
+La lectura de Igdrasil solicitada con la sesión de ensayo terminó con cuatro movimientos, cero altas y cero cambios. Saldo ficticio de 84,00 €. El resumen local de solo lectura contiene el resultado agregado de esa comprobación. Siguen pendientes los permisos de lectura de remesas Stripe de prueba (403), datos fiscales y documentación de origen para los apuntes que carecen de vínculo. Conservar la separación de entornos.
