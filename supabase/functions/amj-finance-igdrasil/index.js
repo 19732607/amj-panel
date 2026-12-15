@@ -3,6 +3,9 @@ const env=k=>Deno.env.get(k)||"";
 const uuid=s=>typeof s==="string"&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const headers={"Access-Control-Allow-Origin":"https://19732607.github.io","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store"};
 const send=(data,status=200)=>Response.json(data,{headers,status});
+function urlBancoValida(value){
+ return typeof value==='string'&&/^https:\/\/(accounting|connect)\.igdrasil\.se\/(bank-connect|bank-connections|connect-bank|connect|bank)\/[A-Za-z0-9._~-]+(?:[?#][^\s\\]*)?$/.test(value);
+}
 Deno.serve(async req=>{
  if(req.headers.get("origin")!==headers["Access-Control-Allow-Origin"]||env("SUPABASE_URL")!==root)return send({},403);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -38,7 +41,9 @@ Deno.serve(async req=>{
      phase="consentimiento";
      const back="https://19732607.github.io/amj-panel/?seccion=banco";
      const c=await post("/"+company+"/bank-connections",{return_url:back,bank:{name:"Banco Santander",country:"ES"},psu_type:"business",accounts:"ask"},crypto.randomUUID());
-     if(!uuid(c.id)||c.return_url!==back||!/^https:\/\/accounting\.igdrasil\.se\/bank-connect\/[A-Za-z0-9_-]+$/.test(c.url))throw Error();
+     if(!uuid(c.id))return send({error:'identificador del enlace'},502);
+     if(c.return_url!=null&&c.return_url!==back)return send({error:'dirección de retorno'},502);
+     if(!urlBancoValida(c.url))return send({error:'destino del enlace'},502);
      phase="registro";
      const key=env("SUPABASE_SERVICE_ROLE_KEY");
      await call(root+"/rest/v1/rpc/amj_finance_igdrasil_enlace",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify({empresa:company,conexion:c.id})});
