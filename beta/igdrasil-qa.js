@@ -57,7 +57,7 @@ window.amjBancoQA = function (call,go,ref,initial) {
       btn(actions,'Actualizar vista',()=>run('leer'));
       btn(actions,l?.estado==='pendiente'?'Sincronizando…':'Sincronizar',()=>run('sincronizar'),'igprimary').disabled=l?.estado==='pendiente';
     }else{
-      let a=add(actions,'a','igprimary','Acceder al panel de pruebas');a.href='/beta/?entorno=ensayo&seccion=banco';
+      add(actions,'span','iglabel','Solo lectura');
     }
     const grid=add(box,'div','igmetrics');
     const eur=rows.filter(m=>m.moneda==='EUR'), sum=sign=>eur.reduce((a,m)=>a+(sign*m.centimos>0?m.centimos:0),0);
@@ -67,7 +67,7 @@ window.amjBancoQA = function (call,go,ref,initial) {
     add(box,'p','igmuted',(ok?'Saldo a '+dia(ok.fecha_saldo)+' · Última lectura correcta '+hora(ok.fin)+' · '+ok.nuevos+' nuevos · '+ok.cambios+' cambios':'Sin lecturas correctas')+' · '+(d.programada?'Cada 6 horas':'Programación inactiva'));
     if(l&&l.estado!=='correcta')add(box,'p','igwarn','Última solicitud · '+l.estado+'. Se conserva la última lectura correcta.');
     const notice=add(box,'p','igmsg',msg);notice.setAttribute('role','status');
-    if(d.captura)add(box,'p','igwarn','Vista de solo lectura de la última prueba. Inicia sesión para sincronizar, conciliar o reabrir.');
+    if(d.captura)add(box,'p','igwarn','Resumen de la última prueba. Puedes consultarlo sin contraseña.');
     if(d.resumen){
       const cover=add(box,'div','igmetrics');
       for(const [label,k] of [['Coste registrado','coste'],['Con justificantes','tickets'],['Factura de técnico','tecnico'],['Margen calculable','margen']]){
@@ -76,7 +76,7 @@ window.amjBancoQA = function (call,go,ref,initial) {
       add(box,'h3','','Diciembre · Datos agregados de AMJ-Pruebas');
       add(box,'p','',d.resumen.ordenes+' órdenes terminadas · '+d.resumen.docs+' conceptos de ingreso · '+d.resumen.apuntes+' apuntes de tesorería.');
       if(d.resumen.tarjeta!=null)add(box,'p','',d.resumen.tarjeta+' órdenes con reserva de tarjeta de prueba · '+d.resumen.particulares_sin_reserva+' particulares sin reserva enlazada · '+d.resumen.margen+' con margen directo por orden calculable.');
-      add(box,'p','igwarn',d.resumen.sin_banco+' movimientos sin asignar · '+d.resumen.sin_orden+' extras sin orden · '+d.resumen.revisar+' órdenes con avisos. El detalle y las acciones requieren acceso de administrador.');
+      add(box,'p','igwarn',d.resumen.sin_banco+' movimientos sin asignar · '+d.resumen.sin_orden+' extras sin orden · '+d.resumen.revisar+' órdenes con avisos. Las acciones de ensayo se validan por separado.');
       if(d.resumen.tarjeta_estado==='payouts_403')add(box,'p','','Stripe de prueba · Lectura de remesas denegada (403). Importación CSV disponible para administración.');
     }else{
     const docs=d.documentos||[],ops=d.apuntes||[],orders=d.ordenes||[];
