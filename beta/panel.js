@@ -645,6 +645,19 @@ async function accionFinanceQA(destino,dato){
     if(destino==='ordenes'){
       const o=O.find(x=>x.id===dato.id);if(!o)throw Error();openDr(o);return;
     }
+    if(destino==='contrato'){
+      ING=await rpc('amj_admin_ingresos',{});finMes[dato.cliente]=dato.mes;ir('ingresos');
+      const card=[...$('obody').querySelectorAll('.card')].find(x=>x.textContent.includes(dato.cliente));
+      card?.scrollIntoView({block:'start'});return;
+    }
+    if(destino==='pagos'&&dato){
+      P=await rpc('amj_admin_payouts',{});
+      const matches=P.filter(x=>Number(x.reference)===Number(dato.ref));
+      if(matches.length!==1)throw Error();
+      const x=matches[0];
+      if(x.external_invoice||x.pending_gross==null||Number(x.pending_gross)<=0||Math.round(Number(x.pending_gross)*100)!==dato.pendiente_ct)throw Error();
+      ir('pagos');payAbrir({...x,lt:Number(x.labor_total||0),mt:Number(x.materials_total||0),lp:Number(x.labor_paid||0),mp:Number(x.materials_paid||0)});return;
+    }
     if(destino==='ingresos'&&dato){
       ING=await rpc('amj_admin_ingresos',{});
       const item=finDatos().flatMap(c=>c.items).find(x=>x.clase===dato.tipo&&x.ref===dato.id&&(x.clase==='extra'||x.mes===dato.dia.slice(0,7)));
