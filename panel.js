@@ -1883,9 +1883,9 @@ function orderMaterialsAction(order){
   const state=order.materials_state||{};
   if(!['NO_QUOTE','EXCEEDS_QUOTE'].includes(state.reason)) return 'Requiere revisión';
   if(state.frozen_by_invoice) return 'Orden facturada';
-  const base=Number(state.ticket_base);
-  const amount=state.rule==='validado'&&state.ticket_base!=null
-    ?Math.round((base*1.21+Number.EPSILON)*100)/100:Number(state.ticket_total??state.receipts_total);
+  // El total aceptado del ticket conserva el redondeo del comercio.
+  const amount=Number(state.rule==='validado'?state.ticket_total:(state.ticket_total??state.receipts_total));
+  if(!Number.isSafeInteger(Math.round(amount*100))||Math.abs(amount*100-Math.round(amount*100))>1e-6)return 'Importe pendiente de revisión';
   if(!order.id||!Number.isFinite(amount)||amount<=0) return 'Importe pendiente de revisión';
   const key='order:'+order.id, label='AMJ-'+order.reference;
   const button=el('button','out','Autorizar '+eur(amount));
