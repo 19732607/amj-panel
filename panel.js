@@ -913,7 +913,8 @@ function finFila(i){ const acc=el('span');
   if((i.e==='pf'||i.e==='pr')&&!i.faltaPagador) acc.append(ingMini('Anotar factura',()=>ingAbrir('factura',i)));
   if(i.e==='fp'||i.e==='fx') acc.append(ingMini('Anotar cobro',()=>ingAbrir('cobro',i)));
   if(i.clase==='mat'&&i.refs&&i.refs.length) acc.append(el('span','muted',' '+i.refs.length+' órdenes'));
-  if(i.clase==='extra') acc.append(finContrasteExtra(i),ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
+  if(i.clase==='extra'&&i.x?.partida_externa) acc.append(finContrasteExtra(i));
+  else if(i.clase==='extra') acc.append(finContrasteExtra(i),ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
   const t=FIN_TXT[i.e];
   return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),i.fac?i.fac+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?(i.diaFactura?'Periodo en curso · emisión el día '+i.diaFactura:t[0]+' del '+fechaTxt(i.cierre)):t[0],t[1]),acc] }
 function finCobertura(costes,ordenes,items){
@@ -1257,7 +1258,24 @@ async function facturasExternas(cod,d0,d1,panel){
  try{
    const lista=await rpc('amj_admin_facturas_externas',{p_cliente:cod,p_desde:d0,p_hasta:d1});
    if(!session||!lista.length)return;
-   panel.append(card('Facturas emitidas fuera del panel',['Factura','Fecha','Base','IVA','Total','Comprobación'],lista.map(x=>[x.numero,fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.conciliada?'Vinculada':'Sin sumar de nuevo al margen. '+x.detalle])));
+   for(const x of lista){
+     const estado=x.estado||'Revisar vínculo';
+     panel.append(card('Factura '+x.numero+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
+     panel.append(src([x.razon_cliente,x.nif_cliente,x.forma_pago?'Forma de pago · '+x.forma_pago:null,x.vinculada?'Vinculada al ingreso existente':'Base vinculada a FINANCE · '+eur((x.base_enlazada_ct||0)/100)].filter(Boolean).join(' · ')));
+     if(x.revision)panel.append(src(x.revision));
+     if(x.por_integrar){
+       const msg=el('p'), b=ingMini('Integrar partidas verificadas del '+fechaTxt(x.fecha),async()=>{
+         b.disabled=true;
+         try{
+           await rpcW('amj_admin_integrar_externa',{p_cliente:cod,p_numero:x.numero,p_fecha:x.fecha,p_total:x.total_ct});
+           ING=await rpc('amj_admin_ingresos',{});renderSec();
+         }catch(e){msg.textContent='Revisar integración de partidas. '+e.message;b.disabled=false}
+       });panel.append(b,msg)
+     }
+     if(Array.isArray(x.partidas)&&x.partidas.length){
+       const det=el('details');det.append(el('summary',null,'Ver partidas de '+x.numero+' del '+fechaTxt(x.fecha)),card('Detalle de la factura',['Concepto','Cantidad','Base'],x.partidas.map(p=>[p.concepto+(p.orden?' · AMJ-'+p.orden:'')+(p.revision?' · '+p.revision:''),String(p.cantidad),eur(p.base_ct/100)])));panel.append(det)
+     }else if(x.detalle)panel.append(src(x.detalle))
+   }
  }catch{panel.textContent='No se pudo comprobar el registro de facturas externas.'}
 }
 function resumenCierre(c){
