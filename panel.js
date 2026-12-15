@@ -1258,9 +1258,13 @@ async function facturasExternas(cod,d0,d1,panel){
  try{
    const lista=await rpc('amj_admin_facturas_externas',{p_cliente:cod,p_desde:d0,p_hasta:d1});
    if(!session||!lista.length)return;
+   if(lista.length>1&&lista.every(x=>Number.isSafeInteger(x.pendiente_ct))){
+     const total=lista.reduce((n,x)=>n+x.pendiente_ct,0);
+     panel.append(src('Pendiente según los documentos externos · '+eur(total/100)+' · Las partidas en revisión se excluyen del margen y del pendiente de gestión.'));
+   }
    for(const x of lista){
      const estado=x.estado||'Revisar vínculo';
-     panel.append(card('Factura '+x.numero+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
+     panel.append(card('Factura '+x.numero+' · '+fechaTxt(x.fecha)+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
      panel.append(src([x.razon_cliente,x.nif_cliente,x.forma_pago?'Forma de pago · '+x.forma_pago:null,x.vinculada?'Vinculada al ingreso existente':'Base vinculada a FINANCE · '+eur((x.base_enlazada_ct||0)/100)].filter(Boolean).join(' · ')));
      if(x.revision)panel.append(src(x.revision));
      if(x.por_integrar){
