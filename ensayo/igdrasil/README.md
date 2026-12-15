@@ -15,3 +15,15 @@ El ensayo del 15 de diciembre de 2026 usa el panel beta en un servidor de bucle 
 Las migraciones 01 a 06 ya se aplicaron en el proyecto de ensayo. Requieren las tablas y funciones previas de AMJ y el conector de Igdrasil Sandbox. La migración 03 retira el acceso del panel al simulador inicial de dos documentos. Las pruebas SQL usan los datos de ensayo del 15 de diciembre y revierten los cambios. No deben ejecutarse en producción.
 
 Los casos pendientes de validación son la sesión de administrador en el navegador, la emisión y rectificación fiscal completas, el contraste de los documentos ausentes y la liquidación neta del proveedor de tarjeta. El resultado por orden no equivale al beneficio neto de AMJ. La activación en producción queda fuera del ensayo.
+
+## Cierre de pruebas del 15 de diciembre
+
+Las migraciones 07 a 10 se aplicaron en AMJ-Pruebas. El panel mantiene una única entrada de administración para órdenes, cobros, gastos, pagos, remesas y diferencias. La consulta de liquidaciones toma el pendiente de amj_admin_payouts. Cada orden enlaza la relación de justificantes, las fechas de factura del técnico y sus rectificaciones. Un vínculo manual con un extra exige el mismo cliente, una orden terminada y un motivo. La desvinculación mantiene el historial.
+
+La sección de cierre muestra la base de las cuotas, el IVA y los requisitos de emisión pendientes. Las simulaciones de rectificación, anulación y restauración mantienen las facturas originales. No generan documentos fiscales ni devuelven dinero. El saldo corregido queda separado del pendiente registrado.
+
+La función amj-finance-tarjeta-qa solo admite peticiones con autorización de un uso, comprueba el proyecto y usa una clave de prueba. Consulta las remesas de los últimos 90 días a petición del usuario. La consulta directa devolvió 403 en payouts. No se programan reintentos automáticos. En Tarjetas puede importarse el informe CSV detallado en euros con automatic_payout_id, automatic_payout_effective_at o su variante UTC, payment_intent_id, balance_transaction_id, currency, gross, fee, net y reporting_category. Las remesas manuales o con importes sin verificar quedan fuera del cruce automático. La fecha del informe puede diferir del abono bancario.
+
+Ejecutar pruebas-cierre.sql exclusivamente en el entorno de ensayo con las muestras originales. Las pruebas revierten los datos de negocio, incluido el contador anual. Se comprobó el cambio de ejercicio, los importes de HELPBCN, las remesas con comisión, la misma importación repetida, una discrepancia de un céntimo, la rectificación, anulación, restauración y el enlace reversible de extras. No ejecutar el conjunto sobre datos fiscales reales.
+
+Quedan sin certificar la sesión interactiva de un administrador de AMJ-Pruebas, la lectura automática de Stripe con permisos válidos, el alta fiscal completa y la emisión mediante un sistema de facturación validado. La prueba de HELPBCN empleó datos identificativos ficticios y se revirtió. La producción y las cuentas bancarias reales permanecieron fuera del ensayo.
