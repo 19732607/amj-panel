@@ -1893,15 +1893,23 @@ function orderMaterialsAction(order){
   button.disabled=pendingReceiptApprovals.has(key);
   button.onclick=async()=>{
     if(!session||pendingReceiptApprovals.has(key)) return;
-    const note=window.prompt('Autorizar '+eur(amount)+' en materiales para '+label+'. Indica el motivo (mínimo 10 caracteres).');
-    if(note===null) return;
+    const box=el('div'), reason=el('textarea'), error=el('p');
+    reason.placeholder='Motivo de la autorización';reason.maxLength=500;
+    reason.setAttribute('aria-label','Motivo de la autorización');
+    const save=el('button','out','Confirmar '+eur(amount)), cancel=el('button','out','Cancelar');
+    save.type=cancel.type='button';
+    box.append(el('strong',null,label+' · Materiales · '+eur(amount)),reason,save,cancel,error);
+    button.replaceWith(box);reason.focus();
+    cancel.onclick=()=>box.replaceWith(button);
+    save.onclick=async()=>{
+    if(!session||pendingReceiptApprovals.has(key))return;
+    const note=reason.value;
     if(note.trim().length<10){
-      receiptApprovalStatus='Escribe un motivo de al menos 10 caracteres para '+label+'.';
-      renderSec();
+      error.textContent='Escribe un motivo de al menos 10 caracteres.';reason.focus();
       return;
     }
     pendingReceiptApprovals.add(key);
-    button.disabled=true;
+    save.disabled=cancel.disabled=true;
     try{
       const result=await rpcW('amj_admin_material_exception',{p_order:order.id,p_amount:amount,p_reason:note.trim()});
       receiptApprovalStatus=result?.state?.needs_amj===false
@@ -1919,6 +1927,7 @@ function orderMaterialsAction(order){
       if(sec==='materiales') renderSec();
       await load();
     }
+    };
   };
   return button;
 }
