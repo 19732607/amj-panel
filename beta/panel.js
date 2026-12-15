@@ -1225,6 +1225,9 @@ function controlPagos(orden){
   return c;
 }
 // Fin del control de pagos
+function urlBancoValida(value){
+ return typeof value==='string'&&/^https:\/\/(accounting|connect)\.igdrasil\.se\/(bank-connect|bank-connections|connect-bank|connect|bank)\/[A-Za-z0-9._~-]+(?:[?#][^\s\\]*)?$/.test(value);
+}
 let bancoIg=null;
 function finBancoDirecto(){
  if(bancoIg)return bancoIg;
@@ -1248,7 +1251,7 @@ function finBancoDirecto(){
      if(!r.ok){salida.textContent='No se pudo completar la operación. Revisa '+(d.error||'el acceso')+(d.codigo?' ('+d.codigo+')':'')+'.';return}
      if(action==='estado'){salida.textContent=d.enlace?'Enlace creado. Consulta los movimientos para comprobar el consentimiento.':'Sin conexión bancaria registrada.';leer.hidden=!d.enlace;return}
      if(action==='enlazar'){
-       if(!/^https:\/\/accounting\.igdrasil\.se\/bank-connect\/[A-Za-z0-9_-]+$/.test(d.url))throw Error();
+       if(!urlBancoValida(d.url))throw Error();
        leer.hidden=false;
        const link=el('a',null,'Continuar a Santander mediante Igdrasil');link.href=d.url;link.referrerPolicy='no-referrer';link.rel='noreferrer';
        salida.replaceChildren(link,src('Enlace de un solo uso. Ábrelo en los próximos 30 minutos.'));return;
