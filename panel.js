@@ -1270,6 +1270,15 @@ function vistaCierresBanco(panel,d){
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
  const dinero=v=>v==null?'Sin dato':eur(v);
  panel.append(card('Santander · última lectura guardada',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)])));
+ const t=d.contraste;
+ if(t){
+   const alarma=t.cambios||t.duplicados||t.desfase||t.diferencia!==0;
+   panel.append(src('Lectura del '+new Date(d.instante).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' · '+(alarma?'Revisar extracto':'Extracto contrastado con el cierre del '+fechaTxt(t.hasta))+' · '+t.nuevos+' movimientos nuevos sin cerrar · '+t.cambios+' diferencias en apuntes anteriores · diferencia de saldo '+dinero(t.diferencia==null?null:t.diferencia/100)+(t.desfase?' · Revisar fechas':'')+(t.duplicados?' · Identificadores duplicados':'')));
+ }
+ if(d.stripe){
+   const a=d.stripe;
+   panel.append(card('Stripe · corte desde '+fechaTxt(a.desde)+' hasta '+new Date(a.instante).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}),['Cobros','Devoluciones','Costes','Neto','Remesas a banco'],[[eur(a.cobros/100),eur(a.devoluciones/100),eur(a.costes/100),eur(a.neto/100),String(a.remesas)]]),src('Corte independiente de Santander. La consulta del banco no actualiza Stripe.'));
+ }
  for(const c of d.cierres){
    const r=resumenCierre(c),f=ct=>eur(ct/100);
    panel.append(el('h3',null,'Conciliación · •• '+d.fin+' · '+fechaTxt(c.desde)+' – '+fechaTxt(c.hasta)),kpis([[f(c.apertura),'Saldo inicial'],[f(c.abonos),'Abonos'],[f(c.cargos),'Cargos'],[f(c.cierre),'Saldo final'],[f(r.diferencia),'Diferencia']]));
@@ -1277,13 +1286,13 @@ function vistaCierresBanco(panel,d){
    for(const pendiente of ['Pendientes de justificar','Con documento','Gastos clasificados']){
      const filas=c.filas.filter(m=>(m.doc?'Con documento':m.gasto?'Gastos clasificados':'Pendientes de justificar')===pendiente);
      if(!filas.length)continue;
-     const det=el('details');det.append(el('summary',null,pendiente+' · '+filas.length));
-     det.append(card('Apuntes de Santander',['Fecha','Concepto','Importe','Documento'],filas.map(m=>{
+     const det=el('details');det.append(el('summary',null,pendiente+' · '+filas.length+' · '+f(filas.reduce((s,m)=>s+m.ct,0))));
+     det.append(card('Apuntes de Santander',['N.º','Fecha','Concepto','Importe','Documento'],filas.map(m=>{
        const celda=el('div');
        if(m.doc&&/^[a-f0-9]{12,24}$/.test(m.fuente)){
          const a=el('a',null,m.doc);a.href='https://mail.google.com/mail/u/0/#all/'+m.fuente;a.target='_blank';a.rel='noopener noreferrer';celda.append(a,src(m.nota));
        }else if(m.gasto)celda.textContent=m.nota;else if(m.ct<0&&m.clave)clasificarApunte(m,celda);else celda.textContent=m.doc||'Pendiente';
-       return [fechaTxt(m.fecha),m.concepto,f(m.ct),celda];
+       return [m.num?'#'+m.num:'—',fechaTxt(m.fecha),m.concepto,f(m.ct),celda];
      })));panel.append(det);
    }
  }
@@ -1295,7 +1304,7 @@ function finBancoDirecto(){
  caja.append(el('h3',null,'Santander · Igdrasil'),src('Consulta de saldos y movimientos en euros. El extracto y las conciliaciones se mantienen por separado.'),salida,acciones);
  const cierres=el('div');caja.insertBefore(cierres,salida);
  async function actualizarCierre(){
-   try{const x=await rpc('amj_admin_cierre_banco',{});if(bancoIg===caja&&session)vistaCierresBanco(cierres,x)}
+   try{const x=await rpc('amj_admin_cierre_banco',{});if(bancoIg===caja&&session){vistaCierresBanco(cierres,x);return x}}
    catch{cierres.textContent='No se pudo consultar la conciliación.'}
  }
  const aviso=el('p',null,'Igdrasil obtiene y almacena los datos de las cuentas elegidas mediante Enable Banking y los comunica a AMJ para el control financiero. Selecciona solo la cuenta de empresa. ');
@@ -1314,7 +1323,7 @@ function finBancoDirecto(){
      const d=await r.json();
      if(bancoIg!==caja||!session)return;
      if(!r.ok){salida.textContent='No se pudo completar la operación. Revisa '+(d.error||'el acceso')+(d.codigo?' ('+d.codigo+')':'')+'.';return}
-     if(action==='estado'){salida.textContent=d.enlace?'Pulsa Consultar movimientos para actualizar los datos del banco.':'Sin conexión bancaria registrada.';leer.hidden=!d.enlace;alta.hidden=!!d.enlace;return}
+     if(action==='estado'){salida.textContent=d.enlace?'Pulsa Consultar movimientos para actualizar los datos del banco.':'Sin conexión bancaria registrada.';leer.hidden=!d.enlace;alta.hidden=!!d.enlace;return !!d.enlace}
      if(action==='enlazar'){
        if(!urlBancoValida(d.url))throw Error();
        leer.hidden=false;
@@ -1328,7 +1337,10 @@ function finBancoDirecto(){
    }catch(_){salida.textContent='Consulta no disponible. El extracto registrado no ha cambiado.'}
    finally{leer.disabled=alta.disabled=false}
  }
- bancoIg=caja;refrescarDetalleBanco=actualizarCierre;actualizarCierre();consultar('estado');return caja;
+ bancoIg=caja;refrescarDetalleBanco=actualizarCierre;
+ Promise.all([actualizarCierre(),consultar('estado')]).then(([x,conectado])=>{
+   if(conectado&&bancoIg===caja&&session&&!leer.disabled&&Date.now()-Date.parse(x?.instante)>21600000&&Date.now()<Date.parse('2026-12-22T00:00:00+01:00'))consultar('leer');
+ });return caja;
 }
 function vistaSaldoBanco(){
   const c=el('section','card banco'); c.id='saldo-cuenta-amj';
