@@ -1802,7 +1802,9 @@ const SECS={
      return out
    }) }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
- banco:['Saldo bancario',()=>[vistaSaldoBanco()]],
+ banco:['Saldo bancario',()=>ENSAYO && LOCAL && SB==='https://'+REF_PRUEBAS+'.supabase.co' && window.amjBancoQA
+   ? [window.amjBancoQA(args=>rpcW('amj_finance_igdrasil_panel_qa',args))]
+   : [vistaSaldoBanco()]],
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
