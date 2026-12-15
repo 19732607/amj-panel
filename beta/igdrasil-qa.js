@@ -69,6 +69,13 @@ window.amjBancoQA = function (call,go,ref,initial) {
     const notice=add(box,'p','igmsg',msg);notice.setAttribute('role','status');
     if(d.captura)add(box,'p','igwarn','Resumen de la última prueba. Puedes consultarlo sin contraseña.');
     if(d.resumen){
+      if(d.comprobaciones){
+        const valid=add(box,'details','igdetail');valid.open=true;
+        add(valid,'summary','','Pruebas realizadas con la cuenta técnica');
+        for(const [k,v] of [['acceso','Inicio y cierre de sesión · Acceso anónimo rechazado'],['expediente','Orden y expediente económico vinculados'],['pdf','Borrador PDF sin validez fiscal · Revisión obsoleta rechazada'],['sync','Lectura de Igdrasil sin duplicados']]){
+          add(valid,'p',d.comprobaciones[k]?'':'igwarn',(d.comprobaciones[k]?'✓ ':'Pendiente · ')+v);
+        }
+      }
       const cover=add(box,'div','igmetrics');
       for(const [label,k] of [['Coste registrado','coste'],['Con justificantes','tickets'],['Factura de técnico','tecnico'],['Margen calculable','margen']]){
         const col=add(cover,'div');add(col,'span','',label);add(col,'strong','',(d.resumen[k]??'—')+' / '+d.resumen.ordenes);
