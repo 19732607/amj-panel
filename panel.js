@@ -1277,7 +1277,7 @@ function vistaCierresBanco(panel,d){
  }
  if(d.stripe){
    const a=d.stripe;
-   panel.append(card('Stripe · corte desde '+fechaTxt(a.desde)+' hasta '+new Date(a.instante).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}),['Cobros','Devoluciones','Costes','Neto','Remesas a banco'],[[eur(a.cobros/100),eur(a.devoluciones/100),eur(a.costes/100),eur(a.neto/100),String(a.remesas)]]),src('Corte independiente de Santander. La consulta del banco no actualiza Stripe.'));
+   panel.append(card('Stripe · corte desde '+fechaTxt(a.desde)+' hasta '+new Date(a.instante).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}),['Cobros','Devoluciones','Costes','Neto','Remesas a banco'],[[eur(a.cobros/100),eur(a.devoluciones/100),eur(a.costes/100),eur(a.neto/100),String(a.remesas)]]),src(a.automatico?((Date.now()-Date.parse(a.instante)>75*60000?'Lectura retrasada. Revisa la sincronización. ':'Lectura automática cada hora. ')+a.movimientos+' movimientos de saldo · '+eur(a.abonado_ct/100)+' en remesas pagadas según Stripe · '+a.pendientes+' pendientes · '+a.incidencias+' incidencias'+(a.incidencias?' · Revisar antes de usar el neto, hay operaciones fuera del cálculo.':'')+' El neto excluye las remesas. El abono en Santander se verifica por separado.'):'Corte manual de Stripe.'));
  }
  for(const c of d.cierres){
    const r=resumenCierre(c),f=ct=>eur(ct/100);
