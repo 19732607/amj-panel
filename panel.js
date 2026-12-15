@@ -1001,6 +1001,7 @@ function finBloque(C){
   ficha.push(C.dia?'cierre el día '+C.dia:'cierre a fin de mes'); if(fi.contrato_fin) ficha.push('contrato hasta el '+fechaTxt(fi.contrato_fin));
   const cuotaF=delP.filter(i=>i.clase==='fijo').reduce((t,i)=>t+i.base,0);
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
+  if(!ENSAYO&&!LOCAL){const externas=el('div');nodos.push(externas);facturasExternas(C.cod,d0,d1,externas)}
   const ajusteVigente=(ING.meses||[]).some(a=>String(a.mes).slice(0,7)===ym&&delP.some(i=>i.clase==='fijo'&&i.ref===a.fijo_id));
   if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
@@ -1228,10 +1229,41 @@ function controlPagos(orden){
 function urlBancoValida(value){
  return typeof value==='string'&&/^https:\/\/(accounting|connect)\.igdrasil\.se\/(bank-connect|bank-connections|connect-bank|connect|bank)\/[A-Za-z0-9._~-]+(?:[?#][^\s\\]*)?$/.test(value);
 }
+function clasificarApunte(m,celda){
+ const b=ingMini('Clasificar gasto',()=>{
+   const detalle=el('div'), aviso=el('p'), proveedor=el('input'), concepto=el('input');
+   proveedor.placeholder='Proveedor o beneficiario';concepto.placeholder='Concepto';
+   const nombre=m.concepto.match(/A FAVOR DE (.+?) CONCEPTO/i)?.[1];
+   proveedor.value=nombre||'';proveedor.maxLength=120;concepto.maxLength=300;
+   const cat=seleccionGasto([['','Categoría'],...categoriasGasto.map(c=>[c,c])],'',()=>{});
+   const personal=ingMini('Personal de Antonio',()=>{cat.value='Otros';concepto.value='Gasto personal de Antonio';if(!proveedor.value)proveedor.value='Antonio'});
+   const guardar=ingMini('Guardar gasto',async()=>{
+     if(!proveedor.value.trim()||!concepto.value.trim()||!cat.value){aviso.textContent='Completa categoría, beneficiario y concepto.';return}
+     guardar.disabled=true;
+     try{
+       const r=await rpcW('amj_admin_banco_gasto',{p_clave:m.clave,p_proveedor:proveedor.value.trim(),p_concepto:concepto.value.trim(),p_categoria:cat.value});
+       if(!r?.id)throw Error();
+       gastos=nuevoEstadoGastos();
+       await refrescarDetalleBanco();
+     }catch(e){aviso.textContent=/DUPLICADO/.test(e.message)?'Revisa el posible gasto duplicado.':'No se pudo confirmar. Actualiza antes de repetir.';guardar.disabled=false}
+   });
+   detalle.append(el('strong',null,fechaTxt(m.fecha)+' · '+eur(-m.ct/100)),cat,proveedor,concepto,personal,guardar,ingMini('Cancelar',()=>celda.replaceChildren(b)),aviso);
+   celda.replaceChildren(detalle);
+ });
+ celda.append(b)
+}
+let refrescarDetalleBanco=async()=>{};
+async function facturasExternas(cod,d0,d1,panel){
+ try{
+   const lista=await rpc('amj_admin_facturas_externas',{p_cliente:cod,p_desde:d0,p_hasta:d1});
+   if(!session||!lista.length)return;
+   panel.append(card('Facturas emitidas fuera del panel',['Factura','Fecha','Base','IVA','Total','Comprobación'],lista.map(x=>[x.numero,fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.conciliada?'Vinculada':'Sin sumar de nuevo al margen. '+x.detalle])));
+ }catch{panel.textContent='No se pudo comprobar el registro de facturas externas.'}
+}
 function resumenCierre(c){
  const n=c.filas.length,abonos=c.filas.reduce((t,m)=>t+Math.max(0,m.ct),0),cargos=c.filas.reduce((t,m)=>t+Math.max(0,-m.ct),0);
  const diferencia=c.cierre-c.apertura-abonos+cargos;
- return {diferencia,ok:n===c.numero&&abonos===c.abonos&&cargos===c.cargos&&diferencia===0,pendientes:c.filas.filter(f=>!f.doc).length};
+ return {diferencia,ok:n===c.numero&&abonos===c.abonos&&cargos===c.cargos&&diferencia===0,pendientes:c.filas.filter(f=>!f.doc&&!f.gasto).length};
 }
 function vistaCierresBanco(panel,d){
  panel.replaceChildren();
@@ -1241,16 +1273,16 @@ function vistaCierresBanco(panel,d){
  for(const c of d.cierres){
    const r=resumenCierre(c),f=ct=>eur(ct/100);
    panel.append(el('h3',null,'Conciliación · •• '+d.fin+' · '+fechaTxt(c.desde)+' – '+fechaTxt(c.hasta)),kpis([[f(c.apertura),'Saldo inicial'],[f(c.abonos),'Abonos'],[f(c.cargos),'Cargos'],[f(c.cierre),'Saldo final'],[f(r.diferencia),'Diferencia']]));
-   panel.append(src((r.ok?'Saldo cuadrado':'Revisar cierre')+' · '+c.numero+' movimientos · '+(c.numero-r.pendientes)+' con documento · '+r.pendientes+' pendientes de justificar.'));
-   for(const pendiente of [true,false]){
-     const filas=c.filas.filter(m=>!m.doc===pendiente);
+   panel.append(src((r.ok?'Saldo cuadrado':'Revisar cierre')+' · '+c.numero+' movimientos · '+c.filas.filter(m=>m.doc).length+' con documento · '+c.filas.filter(m=>m.gasto).length+' gastos clasificados · '+r.pendientes+' pendientes de justificar.'));
+   for(const pendiente of ['Pendientes de justificar','Con documento','Gastos clasificados']){
+     const filas=c.filas.filter(m=>(m.doc?'Con documento':m.gasto?'Gastos clasificados':'Pendientes de justificar')===pendiente);
      if(!filas.length)continue;
-     const det=el('details');det.append(el('summary',null,(pendiente?'Pendientes de justificar':'Con documento')+' · '+filas.length));
+     const det=el('details');det.append(el('summary',null,pendiente+' · '+filas.length));
      det.append(card('Apuntes de Santander',['Fecha','Concepto','Importe','Documento'],filas.map(m=>{
        const celda=el('div');
        if(m.doc&&/^[a-f0-9]{12,24}$/.test(m.fuente)){
          const a=el('a',null,m.doc);a.href='https://mail.google.com/mail/u/0/#all/'+m.fuente;a.target='_blank';a.rel='noopener noreferrer';celda.append(a,src(m.nota));
-       }else celda.textContent=m.doc||'Pendiente';
+       }else if(m.gasto)celda.textContent=m.nota;else if(m.ct<0&&m.clave)clasificarApunte(m,celda);else celda.textContent=m.doc||'Pendiente';
        return [fechaTxt(m.fecha),m.concepto,f(m.ct),celda];
      })));panel.append(det);
    }
@@ -1296,7 +1328,7 @@ function finBancoDirecto(){
    }catch(_){salida.textContent='Consulta no disponible. El extracto registrado no ha cambiado.'}
    finally{leer.disabled=alta.disabled=false}
  }
- bancoIg=caja;actualizarCierre();consultar('estado');return caja;
+ bancoIg=caja;refrescarDetalleBanco=actualizarCierre;actualizarCierre();consultar('estado');return caja;
 }
 function vistaSaldoBanco(){
   const c=el('section','card banco'); c.id='saldo-cuenta-amj';
