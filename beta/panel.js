@@ -638,10 +638,33 @@ function render(changed){
     c().textContent=o.tc||'Sin asignar'; c().textContent=fmtT(o.appt); c().textContent=o.st==='in_progress'&&o.sa?'En curso · '+ago(o.sa):dur(o.min);
     tb.append(tr) });
 }
+let ordenFinanceQA=null;
+async function accionFinanceQA(destino,dato){
+  const ir=k=>document.querySelector('.nav[data-sec="'+k+'"]').click();
+  try{
+    if(destino==='ordenes'){
+      const o=O.find(x=>x.id===dato.id);if(!o)throw Error();openDr(o);return;
+    }
+    if(destino==='ingresos'&&dato){
+      ING=await rpc('amj_admin_ingresos',{});
+      const item=finDatos().flatMap(c=>c.items).find(x=>x.clase===dato.tipo&&x.ref===dato.id&&(x.clase==='extra'||x.mes===dato.dia.slice(0,7)));
+      if(!item||Math.round(item.pend*100)!==Number(dato.pendiente)||(item.fac||null)!==(dato.numero||null))throw Error();
+      ir('ingresos');ingAbrir(item.fac?'cobro':'factura',item);return;
+    }
+    if(destino==='extra'){
+      ING=await rpc('amj_admin_ingresos',{});
+      if(!dato.cliente||ING.extras.some(x=>!x.anulado_en&&(x.order_id===dato.id||Number(x.orden_ref)===Number(dato.ref))))throw Error();
+      ir('ingresos');ingAbrir('extra',null);
+      Object.assign(ingForm,{cliente:dato.cliente,orden:String(dato.ref),fecha:dato.dia,concepto:'Trabajo extraordinario · AMJ-'+dato.ref});renderSec();return;
+    }
+    ir(destino);
+  }catch{alert('Revisa la orden o actualiza FINANCE antes de continuar. No se ha guardado ningún cambio.')}
+}
 function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   const x=el('button','x','×'); x.setAttribute('aria-label','Cerrar'); x.onclick=closeDr;
   const t=el('div',null,'AMJ-'+o.ref+(o.piso?' · '+o.piso:'')); t.style.cssText='font-size:12px;opacity:.8';
   const w=el('div',null,o.work||'(sin descripción)'); w.style.cssText='font-size:18px;font-weight:700;margin-top:4px'; h.append(x,t,w);
+  if(ENSAYO&&LOCAL&&window.amjBancoQA){const link=el('button',null,'Ver en FINANCE');link.type='button';link.onclick=()=>{closeDr();ordenFinanceQA=o.id;$('obody').replaceChildren();accionFinanceQA('banco');ordenFinanceQA=null};h.append(link)}
   const c=el('div','dc');
   [['Estado',(STATUS[o.st]||[o.st])[0]],['Cliente',clName(o.cl)||o.cust||'—'],['Servicio',o.sv],['Dirección',o.ad],['Técnico',o.tc||'Sin asignar'],['Creada',fmtT(o.ca)],['Cita',fmtT(o.appt)],['Inicio',fmtT(o.sa)],['Fin',fmtT(o.fa)],['Tiempo de trabajo',dur(o.min)]]
    .forEach(([k,v])=>{ const r=el('div','row'); r.append(el('span',null,k),el('span',null,v)); c.append(r) });
@@ -1803,7 +1826,7 @@ const SECS={
    }) }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
  banco:['Saldo bancario',()=>ENSAYO && LOCAL && SB==='https://'+REF_PRUEBAS+'.supabase.co' && window.amjBancoQA
-   ? [window.amjBancoQA(args=>rpcW('amj_finance_igdrasil_panel_qa',args))]
+   ? [window.amjBancoQA(args=>rpcW('amj_finance_circuito_qa',args),accionFinanceQA,id=>O.find(o=>o.id===id)?.ref,ordenFinanceQA)]
    : [vistaSaldoBanco()]],
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
@@ -2041,7 +2064,7 @@ function renderSec(){
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
   if(ENSAYO && LOCAL && sec==='banco' && session){
     const body=$('obody');
-    $('otitle').textContent='Saldo bancario · AMJ-Pruebas';
+    $('otitle').textContent='FINANCE · AMJ-Pruebas';
     if(!body.querySelector('#igqa')) body.replaceChildren(...SECS.banco[1]());
     return;
   }
@@ -2221,7 +2244,7 @@ const bloqueaEntrada=b=>['le','lp','lb'].forEach(i=>{ const x=$(i); if(x) x.disa
 if(ENSAYO||LOCAL) bloqueaEntrada(true);
 entornoListo.then(()=>{
   if(ENSAYO||LOCAL){ const b=el('div','ensayo-banda'+(ENT?' ok':' alto'),ENT?'ENSAYO · AMJ-Pruebas ('+(ENT.dobles?'servicios simulados en este ordenador':REF_PRUEBAS)+')'+(ENT.fase?' · fase '+ENT.fase+(ENT.fase==='A'?': envío apagado':''):'')+' · no es producción':'PANEL DETENIDO · '+ENT_ERR); b.id='ensayo-banda'; document.body.prepend(b);
-    if(ENT) bloqueaEntrada(false); else $('lerr').textContent=ENT_ERR }
+    if(ENT){ bloqueaEntrada(false);if(ENSAYO&&LOCAL)document.querySelector('.nav[data-sec="banco"]').textContent='FINANCE · Control'; } else $('lerr').textContent=ENT_ERR }
   session=ENT?loadSession():null; if(session) start() });
 })();
 
