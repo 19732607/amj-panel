@@ -221,8 +221,9 @@
               v.estado==='terminada'?'Revisar tarifa antes de calcular el importe.':'Pendiente de cierre desde la app del técnico.';
             piloto.append(E('strong',{text:v.ref+' · Prueba '+v.estado}),
               E('p',{text:v.tecnico+' · '+v.fecha+' · '+(v.franja==='am'?'08:00–13:00':'14:00–18:00')}),
-              E('p',{text:v.autorizada_test?'Stripe TEST · '+(Date.parse(v.caduca_test)>Date.now()?'Garantía autorizada':'Garantía caducada')+' · '+euros(v.garantia_referencia_ct)+' · Vencimiento '+new Date(v.caduca_test).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Sin garantía de prueba registrada.'}),
+              E('p',{text:v.capturado_test_ct!=null?'Garantía de prueba liquidada.':v.autorizada_test?'Stripe TEST · '+(Date.parse(v.caduca_test)>Date.now()?'Garantía autorizada':'Garantía caducada')+' · '+euros(v.garantia_referencia_ct)+' · Vencimiento '+new Date(v.caduca_test).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Sin garantía de prueba registrada.'}),
               E('p',{text:texto}),cierre&&v.proforma?E('strong',{text:'Proforma interna '+v.proforma}):null,
+              E('div',{class:'nota',text:v.stripe_estado_test==='conciliada'?'Stripe TEST conciliado · Captura '+euros(v.capturado_test_ct)+' · Comisión '+euros(v.comision_test_ct)+' · Neto '+euros(v.neto_test_ct):v.stripe_estado_test==='revisar'?'Revisar el cierre de Stripe TEST.':v.stripe_estado_test==='succeeded'?'Captura TEST realizada. Pendiente de conciliación.':cierre?'Pendiente de verificar el cierre en Stripe TEST.':'Sin captura de prueba.'}),
               E('div',{class:'nota',text:'Sin cobro real ni factura fiscal. No contabilizado.'}));
           }
         }catch{piloto.append(E('p',{class:'err',text:'No se pudo verificar el piloto de la app.'}))}
