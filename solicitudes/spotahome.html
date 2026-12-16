@@ -54,11 +54,12 @@ async function request(op,p){
  $('original').oninput=()=>{clear();$('entrada').reset();$('warnings').textContent=''};
  function parse(){
   clear();$('entrada').reset();
-  const raw=$('original').value.trim();
+  const raw=$('original').value.replace(/\r/g,'').trim();
   $('warnings').textContent='';
   if(/Spotahome Marketplace/i.test(raw)){
     const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^-+$/.test(x));
     const field=n=>{const i=lines.indexOf(n);return i<0?'':lines[i+1]||''};
+    const block=n=>raw.split('\n'+n+'\n')[1]?.split(/\n-{5,}\s*\n/)[0]?.trim().replace(/\s+/g,' ')||field(n);
     const m=field('Código postal y ciudad').match(/^(\d{5})\s+(Madrid|Barcelona|Valencia)$/i);
     const date=field('Fecha preferida').toLowerCase().match(/^(\d{1,2}) de ([a-z]+) de (\d{4})$/);
     const mes=date&&'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ').indexOf(date[2])+1;
@@ -69,7 +70,7 @@ async function request(op,p){
     $('cp').value=m?m[1]:'';
     $('fecha').value=mes?date[3]+'-'+String(mes).padStart(2,'0')+'-'+date[1].padStart(2,'0'):'';
     $('franja').value=/^mañana/i.test(field('Franja'))?'am':/^tarde/i.test(field('Franja'))?'pm':'';
-    $('trabajo').value=[field('Qué ocurre'),field('Otros arreglos')].filter(Boolean).join('\n');
+    $('trabajo').value=[block('Qué ocurre'),block('Otros arreglos')].filter(Boolean).join('\n');
     $('oficio').value='varios';
     const avisos=[];
     if(!/\d/.test($('direccion').value))avisos.push('Falta el número de la calle. Confirmar piso, puerta y acceso antes de una visita real.');
@@ -102,7 +103,8 @@ async function request(op,p){
    const f=$('mailfile').files[0];if(!f||f.size>3000000)throw Error();
    const raw=(await f.text()).replace(/\r/g,'');
    const id=raw.match(/^message-id:\s*<([^>]+)>/im)?.[1]||'';
-   const parts=raw.split(/^--[^\n]+$/m);
+   const boundary=raw.split('\n\n')[0].match(/\bboundary\s*=\s*(?:"([^"\n]+)"|([^;\s]+))/i);
+   const parts=boundary?raw.split('\n--'+(boundary[1]||boundary[2])).map(x=>x.trimStart()):[raw];
    const part=parts.find(p=>/^content-type: text\/plain/im.test(p)&&!/^content-disposition: attachment/im.test(p))||parts.find(p=>/^content-type: text\/html/im.test(p))||parts[0];
    const header=part.split('\n\n')[0];let body=part.slice(header.length+2);
    if(/encoding: base64/i.test(header))body=new TextDecoder().decode(Uint8Array.from(atob(body.replace(/\s/g,'')),c=>c.charCodeAt(0)));
@@ -116,7 +118,7 @@ async function request(op,p){
   const val=id=>$(id).value.trim();
   try{
    const mensaje=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(val('mensaje')))),n=>n.toString(16).padStart(2,'0')).join('');
-   const r=await request('entrada',{mensaje,ficticio:true,detalle:{nombre:val('nombre'),direccion:val('direccion'),trabajo:val('trabajo')},datos:{ciudad:val('zona'),cp:val('cp'),oficio:val('oficio'),franja:val('franja'),fecha:val('fecha'),origen:'marketplace'}});
+   const r=await request('entrada',{mensaje,ficticio:true,detalle:{nombre:val('nombre'),direccion:val('direccion'),trabajo:val('trabajo')},datos:{ciudad:val('zona'),cp:val('cp'),oficio:val('oficio'),franja:val('franja'),fecha:val('fecha')}});
    $('visitar').href='https://amjmaintenance.es/spotahome.html#solicitud='+r.clave;
    $('referencia').textContent=r.referencia;$('limite').textContent='Válido hasta '+new Date(r.expira).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' (Madrid)';
    if(r.orden)$('limite').textContent+=' · '+r.orden+' · Retención de prueba. Sin ingreso real.';
