@@ -589,7 +589,7 @@ async function load(){
     lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; render(changed); fillFilters();
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s
        no debe borrar ni desenfocar lo que Antonio está escribiendo. */
-    if(!payForm&&!ingForm&&!(sec==='gastos'&&gastos.formulario)) renderSec();
+    if(!payForm&&!ingForm&&!(sec==='gastos'&&gastos.formulario)&&!(sec==='materiales'&&$('obody').querySelector('textarea'))) renderSec();
   }catch(e){
     if(e.message==='ACCESS_DENIED'){ showErr('Esta cuenta no es de administración. Entra con la cuenta de administrador de AMJ.'); logout(); }
     else if(e.status===400||e.message==='NO_SESSION'){ logout(); }
@@ -989,6 +989,17 @@ function finTerritorio(control,items,localizar,materiales){
      for(const [gg,b] of partes)for(const g of gg)g.mat+=b;
      continue
    }
+   const rep=i.x?.reparto_verificado;
+   if(Array.isArray(rep)&&rep.length&&rep.every(v=>v.ciudad&&v.inmueble&&Number.isSafeInteger(v.base_ct))&&rep.reduce((n,v)=>n+v.base_ct,0)===Math.round(base*100)){
+     for(const v of rep){
+       const z=zona(v.ciudad),nombre=z+' · '+v.inmueble,valor=v.base_ct/100;
+       toma(zonas,z,z).extras+=valor;
+       const coincidencias=[...pisos.values()].filter(g=>g.nombre===nombre||g.nombre===z+' · '+i.x.cliente+'-'+v.inmueble);
+       const g=coincidencias.length===1?coincidencias[0]:toma(pisos,z+'|'+v.inmueble,nombre);
+       g.extras+=valor
+     }
+     continue
+   }
    const gg=indice.get(Number(i.clase==='ord'?i.oref:i.x?.orden_ref));
    if(gg){for(const g of gg)g.extras+=base}
    else{const z=deTexto(i.concepto);toma(zonas,z,z).extras+=base}
@@ -1003,10 +1014,10 @@ function finDireccion(control,items,parcial){
  const filas=a.zonas.map(g=>[g.nombre,String(g.n),eur(g.cuota),eur(g.extras),eur(g.mat),eur(g.coste),parcial||g.alertas||g.nombre==='Sin asignar'?'Revisar':eur(g.cuota+g.extras+g.mat-g.coste)]);
  det.append(src('Importes sin IVA según el periodo elegido. El margen de ciudad descuenta mano de obra y materiales de técnicos. No incluye gastos generales ni costes de proveedores sin vincular. Los importes sin ciudad se muestran aparte.'));
  det.append(card('Resultado directo por ciudad',['Ciudad','Órdenes','Cuota','Extras','Materiales','Coste técnico','Margen estimado'],filas));
- det.append(src('La cuota común no se reparte entre pisos. El coste medio incluye solo intervenciones con coste conocido y se oculta si hay incidencias. Pulsa una orden para revisar su expediente.'));
+ det.append(src('La cuota común no se reparte entre pisos. Un ingreso por dirección no atribuye el trabajo a una orden. El coste medio incluye solo intervenciones con coste conocido y se oculta si hay incidencias. Pulsa una orden para revisar su expediente.'));
  det.append(card('Inmuebles por coste técnico',['Inmueble','Órdenes','Coste','Coste medio','Extras directos','Materiales al cliente','Expedientes'],a.pisos.map(g=>{
    const enlaces=el('div');for(const r of g.refs){const o=buscar(r);enlaces.append(o?ingMini('AMJ-'+r,()=>openDr(o)):el('span',null,'AMJ-'+r+' '))}
-   return [g.nombre,String(g.n),eur(g.coste),g.alertas?'Revisar':eur(g.coste/g.n),eur(g.extras),eur(g.mat),enlaces]
+   return [g.nombre,String(g.n),eur(g.coste),!g.n?'—':g.alertas?'Revisar':eur(g.coste/g.n),eur(g.extras),eur(g.mat),enlaces]
  })));
  return det;
 }
@@ -1486,11 +1497,11 @@ function finBancoDirecto(){
 function vistaSaldoBanco(){
   const c=el('section','card banco'); c.id='saldo-cuenta-amj';
   c.setAttribute('aria-labelledby','titulo-saldo-cuenta');
-  const cabecera=el('div','banco-cab'), titulo=el('h3',null,'Saldo de la cuenta de empresa'); titulo.id='titulo-saldo-cuenta';
+  const cabecera=el('div','banco-cab'), titulo=el('h3',null,'Histórico · último extracto importado'); titulo.id='titulo-saldo-cuenta';
   cabecera.append(titulo); c.append(cabecera);
   if(banco.estado==='inicial') cargarSaldoBanco();
   if(banco.estado!=='cargando'){
-    const boton=el('button','banco-actualizar','Consultar último extracto'); boton.type='button'; boton.onclick=cargarSaldoBanco; cabecera.append(boton);
+    const boton=el('button','banco-actualizar','Consultar extracto histórico'); boton.type='button'; boton.onclick=cargarSaldoBanco; cabecera.append(boton);
   }
   const e=banco.extracto;
   if(!e){
@@ -2440,10 +2451,12 @@ const SECS={
 function renderSec(){
   const n=ALBETA?alItems().length:real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
+  const abiertos=sec==='ingresos'?[...$('obody').querySelectorAll('details[open] > summary')].map(e=>e.textContent):[];
   const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
   if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
   if(WARN) b.append(el('div','banner',WARN));
   fn().forEach(x=>b.append(x));
+  if(abiertos.length)for(const e of b.querySelectorAll('details > summary'))if(abiertos.includes(e.textContent))e.parentElement.open=true;
   if(focoPestana) b.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});
 }
 

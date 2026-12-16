@@ -8,6 +8,6 @@ function testDireccion(js){
  check(a.zonas.find(z=>z.nombre==='Sin asignar').extras===75);
  const b=finTerritorio({filas},base,()=>null,()=>25);check(b.zonas.find(z=>z.nombre==='Sin asignar').mat===20);
  const sc=finEscenario([{cod:'A',items:[{e:'fx',pend:25},{e:'fp',pend:100},{e:'co',pend:90},{e:'pf',pend:10},{e:'pr',pend:15}],costes:[{pending_gross:9}]}]);
- check(JSON.stringify(sc.sum)==='[12500,1000,1500,900]');check(!sc.faltan);check(finEscenario([{cod:'A',items:[],costes:[{}]}]).faltan);return 9
+ check(JSON.stringify(sc.sum)==='[12500,1000,1500,900]');check(!sc.faltan);check(finEscenario([{cod:'A',items:[],costes:[{}]}]).faltan);const multi=finTerritorio({filas:[]},[{clase:'extra',base:95,x:{cliente:'X',reparto_verificado:[{ciudad:'Madrid',inmueble:'A',base_ct:7500},{ciudad:'Valencia',inmueble:'B',base_ct:2000}]}}],()=>null,()=>0);check(multi.zonas.length===2);check(multi.zonas.reduce((n,z)=>n+z.extras,0)===95);check(multi.pisos.every(p=>!p.n));return 12
 }
 for(const path of ['panel.js','beta/panel.js'])testDireccion(require('node:fs').readFileSync(path,'utf8'));
