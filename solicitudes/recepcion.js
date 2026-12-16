@@ -16,6 +16,58 @@ function link(text,url,newTab=false){
  if(newTab){a.target='_blank';a.rel='noopener noreferrer'}
  return a
 }
+function plan(a){
+ const box=make('details'),head=make('summary','Gestionar solicitud'),body=make('div',null,'sp-plan');
+ box.append(head,body);
+ async function request(op,fields={}){
+  const auth=token();if(!auth)return reset();
+  body.textContent='Consultando disponibilidad…';
+  try{
+   const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_plan',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p:{ref:a.ref,op,...fields}}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+   const data=await res.json();
+   if(auth!==token())return reset();
+   if(!res.ok)throw Error(data.message);
+   render(data);
+   if(op==='guardar'&&fields.ficticio){previous='';await refresh()}
+  }catch(err){
+   const issues={STALE_REVISION:'Otro usuario ha modificado la planificación.',FECHA:'Revisa la fecha y la franja del aviso.',TECNICO:'El técnico ya no está disponible.',GARANTIA:'La garantía no cubre toda la visita.',DATOS:'Revisa los datos ficticios del piloto.',ENLACE_CADUCADO:'La contratación ha caducado.',ORDEN_EXISTENTE:'La solicitud ya tiene orden.'};
+   const retry=make('button','Volver a consultar');retry.type='button';retry.onclick=()=>request('leer');
+   body.replaceChildren(make('span',issues[err.message]||'No se pudo verificar la planificación.'),retry);
+  }
+ }
+ function render(d){
+  const labels={programada:'Cita programada en pruebas. Vistas previas sin enviar.',pendiente:'Elige el tipo de trabajo y el técnico propuesto.',canal:'Propuesta guardada. Falta conectar la contratación del propietario.',condiciones:'Pendiente de aceptación de condiciones.',garantia:'Pendiente de garantía en Stripe.',caducada:'Contratación caducada.',orden:'Orden creada. Asignación pendiente de verificar.',asignada:'Asignada en pruebas. Consulta el estado en Órdenes.'};
+  body.replaceChildren(make('strong',labels[d.estado]));
+  if(d.estado==='programada'){
+   body.append(make('strong','Propietario'),make('div',d.borradores.propietario),make('strong','Spotahome'),make('div',d.borradores.spotahome));return;
+  }
+  if(d.estado==='orden'&&d.ensayo_disponible){
+   const go=make('button','Verificar garantía y asignar en pruebas');go.type='button';
+   go.onclick=()=>request('asignar_ensayo',{revision:d.revision});body.append(go);
+  }
+  if(['orden','caducada','asignada'].includes(d.estado))return;
+  if(!d.opciones.length){body.append(make('span',d.piloto?'No hay técnicos ficticios disponibles en este entorno.':'No hay técnicos disponibles en esta franja.'));return}
+  function select(label,entries,value){
+   const l=make('label',label),s=make('select');s.append(new Option('Selecciona…',''));
+   for(const [key,name] of entries)s.append(new Option(name,key));
+   s.value=value||'';l.append(s);body.append(l);return s;
+  }
+  const work=select('Tipo de trabajo',[['maintenance','Mantenimiento'],['specialized','Especializado']],d.clase);
+  const tech=select(d.piloto?'Técnico ficticio':'Técnico propuesto',d.opciones.map(x=>[x.id,x.nombre]),d.tecnico);
+  const check=make('input');check.type='checkbox';
+  if(a.entrada&&d.piloto){
+   const label=make('label',' Los datos son ficticios y autorizo preparar la contratación de prueba sin enviar correos.');
+   label.prepend(check);body.append(label);
+  }
+  const save=make('button','Guardar propuesta');save.type='button';
+  const validate=()=>{save.disabled=!work.value||!tech.value};
+  work.onchange=tech.onchange=validate;validate();
+  save.onclick=()=>request('guardar',{revision:d.revision,clase:work.value,tecnico:tech.value,ficticio:check.checked});
+  body.append(save,make('span','La propuesta conserva la fecha y la franja solicitadas. No confirma la visita ni envía avisos.','sp-detail'));
+ }
+ box.ontoggle=()=>{if(box.open&&!body.childNodes.length)request('leer')};
+ return box;
+}
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
@@ -34,9 +86,11 @@ function card(a){
   const url='https://amjmaintenance.es/spotahome.html#solicitud='+a.clave;
   const copy=make('button','Copiar enlace personal');copy.type='button';
   copy.onclick=async()=>{if(Date.parse(a.expira)<=Date.now())return refresh();try{await navigator.clipboard.writeText(url);copy.textContent='Enlace copiado'}catch{copy.textContent='Usa el menú de «Abrir como propietario» para copiar'}};
-  buttons.append(link('Abrir como propietario',url,true),copy);
+  const test=make('details');test.append(make('summary','Herramientas de prueba'),link('Abrir como propietario',url,true),copy);buttons.append(test);
  }
- c.append(buttons);return c;
+ c.append(buttons);
+ if(!front&&a.gmail&&!a.devuelto&&!a.fase)c.append(plan(a));
+ return c;
 }
 let seq=0,previous='',jump=true;
 function reset(){
@@ -63,7 +117,7 @@ async function refresh(){
  const title=make('div',null,'sp-line');
  title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));
  if(front&&inbox){inbox.textContent='Solicitudes web'+(sorted.length?' ('+sorted.length+')':'');title.append(link('Ver todas',inbox.href))}
- else title.append(link('Preparar nuevo aviso','./spotahome.html#alta'));
+
  const block=document.createDocumentFragment();block.append(title,...shown.map(card));
  if(!front&&rest.length){const d=make('details');d.append(make('summary','Pruebas internas y solicitudes cerradas ('+rest.length+')'),...rest.map(card));block.append(d)}
  if(!front&&!rows.length)block.append(make('div','No hay avisos de Spotahome registrados.'));
