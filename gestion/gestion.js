@@ -221,7 +221,9 @@
               v.estado==='terminada'?'Revisar tarifa antes de calcular el importe.':'Pendiente de cierre desde la app del técnico.';
             piloto.append(E('strong',{text:v.ref+' · Prueba '+v.estado}),
               E('p',{text:v.tecnico+' · '+v.fecha+' · '+(v.franja==='am'?'08:00–13:00':'14:00–18:00')}),
-              E('p',{text:texto}),E('div',{class:'nota',text:'Sin autorización de Stripe, cobro ni factura fiscal.'}));
+              E('p',{text:v.autorizada_test?'Stripe TEST · '+(Date.parse(v.caduca_test)>Date.now()?'Garantía autorizada':'Garantía caducada')+' · '+euros(v.garantia_referencia_ct)+' · Vencimiento '+new Date(v.caduca_test).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Sin garantía de prueba registrada.'}),
+              E('p',{text:texto}),cierre&&v.proforma?E('strong',{text:'Proforma interna '+v.proforma}):null,
+              E('div',{class:'nota',text:'Sin cobro real ni factura fiscal. No contabilizado.'}));
           }
         }catch{piloto.append(E('p',{class:'err',text:'No se pudo verificar el piloto de la app.'}))}
         if(piloto.isConnected)piloto.append(E('button',{class:'bt s',text:'Actualizar piloto',onclick:()=>financeSP()}));

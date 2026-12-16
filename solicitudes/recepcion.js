@@ -18,6 +18,21 @@ function link(text,url,newTab=false){
 }
 // Aislamiento del piloto. Sin URL de contratación, asignación, envío ni escritura.
 function simulate(a){
+ if(a.asignacion){
+  const x=a.asignacion,box=make('section',null,'sp-safe');
+  box.append(make('strong','Piloto interno · '+a.ref),
+    make('div',x.revisada_test?'Condiciones revisadas en la web de prueba.':'Pendiente de revisión web.'),
+    make('div',x.garantia_test?'Stripe TEST · Garantía autorizada de 145,20 € · Sin cargo real.':'Sin garantía TEST vigente.'),
+    make('div','Estado del técnico · '+x.estado),
+    make('div','FINANCE por cliente → Spotahome · Expedientes de prueba','sp-detail'));
+  if(!x.garantia_test&&Date.parse(a.expira)>Date.now()&&/^[a-f0-9]{64}$/.test(a.clave||''))box.append(link('Revisar contratación de prueba','https://amjmaintenance.es/spotahome.html#solicitud='+a.clave,true));
+  if(x.garantia_test&&['aceptada','iniciada','terminada'].includes(x.estado)){
+   const d=make('details'),slot=a.datos.fecha+' · '+(a.datos.franja==='am'?'08:00–13:00':'14:00–18:00');
+   d.append(make('summary','Confirmaciones de prueba · Sin enviar'),make('p','Propietario · Visita de mantenimiento programada para '+slot),make('p','Spotahome · Solicitud '+a.ref+' programada para '+slot));
+   box.append(d);
+  }
+  return box;
+ }
  const box=make('section',null,'sp-safe'),controls=make('div',null,'sp-controls');
  const output=make('div');output.setAttribute('role','status');
  const run=make('button','Simular visita y coste');run.type='button';
