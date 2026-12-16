@@ -1,4 +1,14 @@
-# Spotahome y el Plan Director de AMJ
+# Spotahome en FINANCE · 16 de diciembre de 2026
+
+El piloto asocia el enlace personal, la reserva, la orden original y el presupuesto mediante identificadores únicos. Gestión excluye estas pruebas de las colas de trabajo. El servidor rechaza la asignación de técnicos.
+
+Desde FINANCE por cliente, abrir Spotahome · Expedientes de prueba. Registrar minutos y coste supuesto de la reparación sin materiales. El propietario revisa el presupuesto desde el mismo enlace personal durante 24 horas. Actualizar el expediente tras la aceptación. Simular la ejecución, generar la proforma y conciliar el cargo en Stripe TEST. Ante una interrupción volver al mismo expediente. El cierre recupera el pago por su identificador y verifica su movimiento antes de mostrar el saldo. No emite factura fiscal ni activa envíos.
+
+AMJ-616 utilizó aceptación administrativa simulada. AMJ-617 verificó la aceptación desde la web pública. Esta última es la única vía habilitada para nuevas pruebas. El margen descuenta el coste supuesto y la comisión de prueba de la base sin IVA.
+
+Seguimiento comercial consulta reservas reales del canal, pagador, inmueble, orden, presupuestos, estado de Gmail, facturas, ingresos, liquidaciones y materiales existentes. Solo lectura. La web actual únicamente genera pruebas. No se ha habilitado la contratación real, importación automática de correo, emisión fiscal ni cobro real para este piloto. Validar pagador, alcance, impuestos y referencias antes de activar la operativa comercial.
+
+## Antecedentes del plan
 
 Coordinación de la propuesta #47 con [Presupuestos](plan-director-presupuestos.md) y los cambios #45, #46 y #48. Base del panel f9d2870. Actualización del 16/12/2026.
 

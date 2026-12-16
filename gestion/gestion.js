@@ -172,6 +172,35 @@
 
   /* ---------- Gestión de órdenes ---------- */
   const eurosSP = n => Number.isInteger(n) ? (n/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'}) : 'Pendiente';
+  async function comercialSP(){
+    const c=modal('FINANCE · Spotahome · Seguimiento comercial');
+    try{
+      c.append(E('p',{text:'Consultando reservas, órdenes e ingresos…'}));
+      const rows=await llamar('amj_admin_sp_comercial',{});
+      c.replaceChildren(E('p',{text:'Lectura de expedientes reales. El pagador es el propietario verificado. Las garantías no se contabilizan como cobros.'}));
+      if(!rows.length)c.append(E('p',{class:'nota',text:'Sin reservas comerciales de Spotahome. El piloto utiliza Stripe TEST.'}));
+      for(const r of rows){
+        const b=E('section',{class:'ord',style:'display:block;overflow-wrap:anywhere'});c.append(b);
+        const line=(k,v)=>b.append(E('div',{},E('strong',{text:k+' · '}),String(v)));
+        line(r.referencia?'AMJ-'+r.referencia:'Sin orden vinculada',r.solicitud||r.reserva);
+        line('Titular e inmueble',[r.titular,r.inmueble,r.cliente].filter(Boolean).join(' · '));
+        line('Estado',r.orden||r.estado);
+        if(!r.validado)line('Revisión necesaria','Verificar pagador, inmueble y orden antes de facturar.');
+        line('Garantía activa',eurosSP(r.garantia));line('Capturado menos devoluciones',eurosSP(r.capturado));
+        if(r.factura_web)line('Factura web existente',r.factura_web+' · comprobar antes de emitir');
+        for(const q of r.presupuestos)line(q.numero,q.estado+' · Gmail '+(q.gmail||'sin registro'));
+        if(!r.presupuestos.length)line('Presupuesto','Sin vincular');
+        for(const i of r.ingresos){
+          line(i.factura||'Sin número de factura',eurosSP(i.total)+' · cobrado en FINANCE '+eurosSP(i.cobrado)+' · saldo '+eurosSP(i.total-i.cobrado));
+        }
+        if(!r.ingresos.length)line('Ingreso','Sin vincular');
+        const registrado=r.ingresos.reduce((sum,i)=>sum+i.cobrado,0);
+        if(registrado!==r.capturado)line('Pendiente de conciliación','Diferencia entre Stripe y FINANCE de '+eurosSP(r.capturado-registrado));
+        line('Liquidaciones a técnicos',eurosSP(r.pagos_tecnicos));
+        line('Materiales reconocidos',eurosSP(r.materiales));
+      }
+    }catch(e){c.replaceChildren(E('p',{class:'err',text:msg(e)}))}
+  }
   async function financeSP(id, datos) {
     const c=modal('FINANCE · Spotahome · Pruebas');
     c.append(E('div',{class:'nota',text:'Consultando el expediente…'}));
@@ -337,7 +366,7 @@
       const g = E('button', { class: (nuevo.className || '') + ' gestion-btn', id: 'gestion-btn', text: 'Gestionar órdenes', onclick: () => gestionar('sin_tecnico') });
       nuevo.after(g);
     }
-    window.AMJGestion = { financeSP, nuevaOrden, gestionar, asignar, accion };
+    window.AMJGestion = { comercialSP, financeSP, nuevaOrden, gestionar, asignar, accion };
     return true;
   }
   if (!conectar()) { const t = setInterval(() => { if (conectar()) clearInterval(t); }, 300); setTimeout(() => clearInterval(t), 60000); }

@@ -2227,7 +2227,9 @@ const SECS={
    const CL=finDatos(), out=[finPrevision(CL)];
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');
-     sp.onclick=()=>window.AMJGestion.financeSP();out.push(sp);
+     sp.onclick=()=>window.AMJGestion.financeSP();
+     const sc=el('button','out','Spotahome · Seguimiento comercial');
+     sc.onclick=()=>window.AMJGestion.comercialSP();out.push(sc,sp);
    }
    if(CL.length){
      const porCodigo=new Map(CL.map(c=>[c.cod,c]));
