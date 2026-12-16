@@ -1062,6 +1062,18 @@ function finBloque(C){
   const per=el('b',null,(C.dia?'Cierre del '+fechaTxt(d0)+' al '+fechaTxt(d1):'Mes de '+mesTxt(ym))+(ym===C.hoyM?' · en curso':''));
   top.append(ingMini('‹ Anterior',()=>{ finMes[C.cod]=mesMas(ym,-1); renderSec() }),per);
   if(ym<C.hoyM) top.append(ingMini('Siguiente ›',()=>{ finMes[C.cod]=mesMas(ym,1); renderSec() }));
+  top.append(ingMini('Presupuestos',async()=>{
+    try{
+      const {abrir}=await import(location.pathname.includes('/beta/')?'../facturas/presupuestos.mjs?v=20261216a':'./facturas/presupuestos.mjs?v=20261216a');
+      await abrir({codigo:C.cod,nueva:nwOpen,api:(p_accion,p_datos)=>rpcW('amj_admin_presupuestos',{p_cliente:C.cod,p_accion,p_datos}),
+        pdf:async(p_accion,p_datos)=>{
+          const r=await fetch(SB+'/functions/v1/amj-finance-presupuestos',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify({p_cliente:C.cod,p_accion,p_datos})});
+          if(!r.ok||!r.headers.get('Content-Type')?.includes('application/pdf'))throw Error('PDF');
+          return r.blob()
+        },actualizar:async()=>{ING=await rpc('amj_admin_ingresos',{});renderSec()}
+      })
+    }catch(e){ingMsg='No se pudieron abrir los presupuestos. Actualiza el panel.';renderSec()}
+  }));
   top.append(ingMini('Crear factura',async()=>{
     try{
       const {abrir}=await import(location.pathname.includes('/beta/')?'../facturas/generador.mjs?v=modelo61-1':'./facturas/generador.mjs?v=modelo61-1');
