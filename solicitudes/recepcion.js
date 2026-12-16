@@ -28,8 +28,9 @@ function simulate(a){
   label.append(select);controls.append(label);select.onchange=()=>output.replaceChildren();return select;
  }
  box.append(make('strong','Piloto aislado · Sin envíos ni cobros'),
-  make('div','Solo se simula en esta pantalla. No se asignará a nadie ni se reservará una cita.','sp-detail'),controls,output);
+  make('div',a.asignacion?'La asignación es interna. Esta simulación no modifica la agenda, la app ni la contabilidad.':'Solo se simula en esta pantalla. No se asignará a nadie ni se reservará una cita.','sp-detail'),controls,output);
  const work=field('Tipo de trabajo',[['maintenance','Mantenimiento'],['specialized','Especializado']]);
+ if(a.asignacion){work.value=a.asignacion.clase;work.disabled=true}
  const time=field('Duración del ensayo',[['60','1 hora'],['75','1 hora y 15 min']]);
  controls.append(run);
  run.onclick=async()=>{
@@ -51,7 +52,7 @@ function simulate(a){
    const list=make('ol');
    list.append(make('li','Solicitud original '+a.ref+' · '+work.selectedOptions[0].text),
     make('li','Contratación simulada · Garantía de referencia '+money(item.garantia)+'. Sin aceptación ni retención efectiva.'),
-    make('li','Técnico simulado · '+time.selectedOptions[0].text+' de trabajo. Sin orden en la app.'),
+    make('li',(a.asignacion?a.asignacion.tecnico:'Técnico simulado')+' · '+time.selectedOptions[0].text+' de trabajo. Sin orden en la app.'),
     make('li',special?'Trabajo especializado pendiente de presupuesto. No se aplica la tarifa de mantenimiento.':
       'Ejemplo de FINANCE · '+money(item.base)+' + '+money(item.total-item.base)+' de IVA = '+money(item.total)+' con IVA. Sin materiales.'));
    const drafts=make('details');
@@ -62,22 +63,24 @@ function simulate(a){
    output.replaceChildren(list,make('div','Referencia de FINANCE en pruebas · AMJ-'+item.ref+' · No se registra ningún movimiento.','sp-detail'));
    if(!special)output.append(drafts);
   }catch{output.textContent='No se pudo verificar el ejemplo de FINANCE. Simulación detenida.'}
-  finally{run.disabled=work.disabled=time.disabled=false}
+  finally{run.disabled=time.disabled=false;work.disabled=!!a.asignacion}
  };
  return box;
 }
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
- const st=a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
+ const st=a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
  c.id='aviso-'+a.ref;
  const title=make('strong',a.nombre+(a.gmail?'':' · Prueba interna'));
  bar.append(title,make('span',st,'sp-status'));
  c.append(bar);
+ if(a.asignacion)c.append(make('strong','Técnico del piloto · '+a.asignacion.tecnico+' · '+(a.asignacion.clase==='maintenance'?'Mantenimiento':'Especializado'),'sp-work'));
+ if(a.errorPiloto)c.append(make('div','No se pudo consultar la asignación del piloto. Actualiza para volver a comprobarla.'));
  const dateLabel=!a.datos.fecha?'Fecha por confirmar':new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Madrid'});
  c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
- c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.orden?'AMJ-'+a.orden:'Sin orden',a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.orden?'AMJ-'+a.orden:'Sin orden operativa',a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
@@ -104,6 +107,15 @@ async function refresh(){
  if(!res.ok)throw Error();
  const data=await res.json();
  if(data.prueba!==true||!Array.isArray(data.avisos))throw Error();
+ if(run!==seq||app?.hidden||auth!==token())return;
+ await Promise.all(data.avisos.filter(a=>a.gmail&&!a.entrada&&!a.orden&&!a.revision).map(async a=>{
+  try{
+   const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_mi_piloto',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p:{op:'leer',ref:a.ref}}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+   if(!res.ok)throw Error();
+   const x=await res.json();
+   if(x.piloto===true&&x.ref===a.ref&&x.fecha===a.datos.fecha&&x.franja===a.datos.franja)a.asignacion=x;
+  }catch{a.errorPiloto=true}
+ }));
  if(run!==seq||app?.hidden||auth!==token())return;
  const mark=JSON.stringify(data.avisos.map(a=>[a,Date.parse(a.expira)>Date.now()]));
  if(mark===previous)return;
