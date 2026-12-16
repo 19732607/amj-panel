@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es"><head><meta name="referrer" content="no-referrer"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; connect-src https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_visita_admin; form-action 'none'; base-uri 'none'">
+<title>AMJ Maintenance · Spotahome</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#152f45;font:16px/1.48 Arial,sans-serif;--cyan:#43dfef;--navy:#092f49;--muted:#476076}
+header{background:white;border-bottom:1px solid #dfe7ed}.wrap{max-width:1120px;padding:0 24px;margin:auto}header .wrap,.row,.line,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header .wrap{min-height:84px}.brand img{width:166px;display:block}.brand b{padding-left:17px;border-left:1px solid #d7dfe5;font-size:19px;letter-spacing:-.7px}select,button,input{font:inherit;color:inherit}select{border:1px solid #c8d6df;background:white;padding:8px;border-radius:8px;font-size:14px;max-width:100%}button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #0da1c4;outline-offset:3px}
+.demo{background:#ffefd0;color:#694709;font-size:13px;font-weight:bold;text-align:center;padding:8px 16px}.k{font-size:12px;letter-spacing:1.55px;font-weight:700;color:#007381;text-transform:uppercase}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(31px,4vw,47px);letter-spacing:-1.6px;line-height:1.12;margin:9px 0 12px}h2{font-size:22px;letter-spacing:-.55px;line-height:1.23}h3{font-size:17px}p{color:var(--muted)}.intro{margin:32px 0 24px}.intro p{max-width:760px}.grid{display:grid;grid-template-columns:1.32fr 1fr;gap:22px;align-items:start}.stack{display:grid;gap:19px;min-width:0}.box,.price{border-radius:18px;padding:26px;background:white;border:1px solid #dfe7ed;min-width:0}.price{background:var(--navy);color:white;border-color:var(--navy);position:relative;overflow:hidden}.price .k,.price .amount{color:var(--cyan)}.amount{font-weight:bold;font-size:46px;line-height:1.2;letter-spacing:-1.4px;margin:12px 0 4px}.price p{color:#d2e5ef}.price hr{border:none;border-top:1px solid #345267;margin:18px 0}.price h2{margin-top:5px}.line{align-items:flex-start;font-size:15px;margin-top:12px}.line strong{white-space:nowrap}.price .fine{font-size:13px;color:#c1d9e6;margin-top:14px}.icon{width:38px;height:38px;background:#dff8fa;color:#046777;border-radius:11px;display:grid;place-items:center;flex:none}.heading{display:flex;gap:12px;align-items:center;margin-bottom:16px}.detail{margin-top:17px;border-top:1px solid #e3eaef;padding-top:16px}.detail p{margin-top:5px}.data{display:grid;grid-template-columns:1fr 1fr;gap:16px}.small{font-size:14px;color:var(--muted)}.pale{background:#edf8fa;padding:14px 16px;border-radius:10px;font-size:14px;margin-top:17px;color:#164855}.example{font-size:14px;font-weight:bold;display:block;margin:15px 0 4px}.estimate{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}.estimate strong{font-size:25px}summary{cursor:pointer;font-weight:bold}details{padding:14px 0;border-bottom:1px solid #e1e9ee}details p{margin-top:9px;font-size:15px}label.check{display:flex;gap:10px;align-items:flex-start;font-size:15px;margin:15px 0}input{width:19px;height:19px;flex-shrink:0;margin:1px 0;accent-color:#056677}.btn{background:var(--navy);border:none;color:white;width:100%;padding:14px;border-radius:10px;font-weight:700}.btn:hover{background:#10496a}.btn.light{background:#dff8fa;color:#073d50;margin-top:12px}.error{color:#942910;font-size:14px;padding-top:10px}#success{border:2px solid #08786d}#ref{display:block;color:#03665f;overflow-wrap:anywhere;font-weight:bold;margin:10px 0}footer{margin:26px 0 36px;font-size:14px;color:var(--muted);overflow-wrap:anywhere}a{color:inherit}#legal{line-height:1.55;font-size:14px}.row{flex-wrap:wrap}.example select{font-weight:normal}.fee{background:#f4f7fa;padding:14px;border-radius:12px;margin:15px 0}.fee p{margin-top:4px}#notice{font-size:13px;margin-top:10px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.stack{display:contents}#request{order:1}.price{order:2}#rules{order:3}#review,#success{order:4}.wrap{padding:0 15px}.intro{margin:23px 0 18px}.box,.price{padding:20px}.brand img{width:118px}.brand b{font-size:15px;padding-left:9px}.brand{gap:7px}header .wrap{min-height:66px}.data{grid-template-columns:1fr;gap:10px}.grid{gap:14px}header select{padding:6px}.amount{font-size:39px}}@media(max-width:365px){.brand img{width:94px}.brand b{font-size:13px}}
+@media print{select,button,.demo,#review,.example,.estimate,#estimateText{display:none!important}.grid,.stack{display:block}body,.box,.price{background:white;color:black}.price p,.price .amount,.price .k,.price .fine{color:black}.box,.price{padding:12px;break-inside:avoid}details:not([open])>*{display:block}header .wrap{min-height:58px}.intro{margin:10px 0}h1{font-size:24px}}
+#duration{color:#092f49}#details{overflow-wrap:anywhere}#ref{font-size:15px}#print{margin-top:18px}[hidden]{display:none!important}.btn{cursor:pointer}.btn:disabled{opacity:.55;cursor:wait}#start{max-width:620px;margin:6vh auto;padding:30px}#start h1{font-size:35px}#start .row{margin:22px 0}#new{display:block;margin:20px auto;background:none;border:0;text-decoration:underline;cursor:pointer}#details{line-height:1.75}#hold{margin-top:16px}#ot{font-weight:bold;font-size:19px;color:#045c56;display:block;margin-top:12px}#link{overflow-wrap:anywhere;display:block;margin:16px 0}#share{margin:14px 0 0;font-size:14px} @media print{#new,#share,#start{display:none!important}.demo{display:block!important}} [data-k=more],#address,#details{overflow-wrap:anywhere;white-space:pre-line}#new,#city,#start label,#open{display:none!important} #ot{font-size:26px;font-weight:bold;color:#086852} #hold{white-space:normal;height:auto} #mesa .box{align-self:start}#mesa label:not(.check){display:block;font-weight:bold;font-size:14px;margin:12px 0}#mesa input:not([type=checkbox]),#mesa select,#mesa textarea{display:block;width:100%;border:1px solid #b5cbd6;background:white;font:16px Arial;color:#123046;border-radius:8px;padding:11px;margin:6px 0}#mesa button:not(.btn),#visitar{display:block;border:0;color:#00657c;font-weight:bold;background:none;text-decoration:underline;padding:12px 0;cursor:pointer}#resultado{background:#e2f8f2;padding:18px;border-radius:14px;margin-top:12px}#mesa p{margin:10px 0}#mesa textarea{resize:vertical}</style></head>
+<body>
+<header><div class="wrap"><div class="brand"><img alt="AMJ Maintenance" src="data:image/png;base64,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"><b>Spotahome</b></div><a href="./">Volver a solicitudes</a></div></header>
+<div class="demo">PRUEBA · Sin cobro ni desplazamiento real</div>
+<main class="wrap"><section id="mesa">
+<div class="intro"><div class="k">AMJ · Recepción de avisos</div><h1>Preparar la visita de prueba</h1><p>Comprueba en Gmail que el aviso procede de Spotahome. Usa únicamente información ficticia. Este formulario no envía correos. Para un presupuesto comercial, utiliza FINANCE por cliente y revisa el borrador de Gmail antes de enviarlo.</p></div>
+<div class="grid"><section class="box"><h2>1. Aviso de Gmail</h2>
+<p>En el mensaje, abre el menú de tres puntos y elige «Descargar mensaje». También puedes pegar el texto.</p>
+<input type="file" id="mailfile" accept=".eml,message/rfc822"><label>Contenido del aviso<textarea id="original" rows="11"></textarea></label>
+<button class="btn" type="button" id="parse">Extraer datos</button>
+<button type="button" id="exampleMail">Usar un aviso ficticio</button>
+<p id="info" role="status"></p><p class="pale">El mensaje completo se queda en el navegador. Solo se envían los campos revisados y la huella del identificador.</p></section>
+<section class="box"><h2>2. Validar cobertura y datos</h2><form id="entrada"><p id="warnings" role="status"></p>
+<label>Message-ID original del correo<input id="mensaje" required minlength="8" maxlength="500" placeholder="Identificador de la cabecera Message-ID"><small>Usa el mismo identificador al reintentar. No pegues la URL de Gmail.</small></label>
+<label>Nombre ficticio<input id="nombre" required minlength="2" maxlength="80"></label>
+<label>Ciudad<select id="zona" required><option value="">Selecciona ciudad</option><option>Madrid</option><option>Barcelona</option><option>Valencia</option></select></label>
+<label>Código postal<input id="cp" required pattern="[0-9]{5}"></label>
+<label>Dirección ficticia<input id="direccion" required minlength="5" maxlength="180"></label>
+<label>Trabajo solicitado<textarea id="trabajo" rows="3" required minlength="5" maxlength="800"></textarea></label>
+<label>Especialidad<select id="oficio"><option value="varios">Varios</option><option value="electricidad">Electricidad</option><option value="fontaneria">Fontanería</option><option value="pintura">Pintura</option><option value="cerrajeria">Cerrajería</option><option value="climatizacion">Climatización</option></select></label>
+<label>Fecha laborable futura<input id="fecha" type="date" required></label>
+<label>Preferencia<select id="franja"><option value="">Selecciona la franja</option><option value="am">Mañana</option><option value="pm">Tarde</option></select></label>
+<label class="check"><input id="validar" type="checkbox" required>He comprobado el origen, la cobertura y que todos los datos son ficticios.</label>
+<button class="btn" id="crear">Crear enlace de 24 horas</button><p class="error" role="alert" id="aviso"></p></form>
+<div id="resultado" hidden><h3 id="referencia"></h3><a target="_blank" rel="noopener noreferrer" id="visitar">Abrir como propietario</a><button type="button" id="copiar">Copiar enlace personal</button><p id="limite"></p><p id="seguimiento" role="status"></p></div></section></div></section>
+
+</main><script>
+const $=id=>document.getElementById(id);
+async function request(op,p){
+ if(location.origin!=='https://19732607.github.io'||op!=='entrada')throw Error('session');
+ const k='amj.panel.session';
+ const auth=JSON.parse(localStorage.getItem(k)||sessionStorage.getItem(k)||'null');
+ if(!auth?.access_token||auth.expires_at<Date.now())throw Error('session');
+ const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_visita_admin',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},body:JSON.stringify({p}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+ const r=await res.json();
+ if(!res.ok)throw Error(res.status===401||r.message==='ACCESS_DENIED'?'session':r.message==='CONFLICTO'?'conflict':r.message==='FECHA'?'expired':'error');
+ if(!r.prueba||!/^[a-f0-9]{64}$/.test(r.clave))throw Error();
+ return r;
+}
+ const clear=()=>{$('resultado').hidden=true;$('aviso').textContent='';$('validar').checked=false};
+ $('entrada').oninput=e=>{if(e.target.id!=='validar')clear()};
+ $('original').oninput=()=>{clear();$('entrada').reset();$('warnings').textContent=''};
+ function parse(){
+  clear();$('entrada').reset();
+  const raw=$('original').value.replace(/\r/g,'').trim();
+  $('warnings').textContent='';
+  if(/Spotahome Marketplace/i.test(raw)){
+    const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^-+$/.test(x));
+    const field=n=>{const i=lines.indexOf(n);return i<0?'':lines[i+1]||''};
+    const block=n=>raw.split('\n'+n+'\n')[1]?.split(/\n-{5,}\s*\n/)[0]?.trim().replace(/\s+/g,' ')||field(n);
+    const m=field('Código postal y ciudad').match(/^(\d{5})\s+(Madrid|Barcelona|Valencia)$/i);
+    const date=field('Fecha preferida').toLowerCase().match(/^(\d{1,2}) de ([a-z]+) de (\d{4})$/);
+    const mes=date&&'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ').indexOf(date[2])+1;
+    $('mensaje').value=raw.match(/^message-id:\s*<?([^<>\s]+)>?/im)?.[1]||'';
+    $('nombre').value=(field('Propietario').split(' ')[0]||'Cliente')+' (prueba)';
+    $('direccion').value=field('Dirección');
+    $('zona').value=m?m[2]:'';
+    $('cp').value=m?m[1]:'';
+    $('fecha').value=mes?date[3]+'-'+String(mes).padStart(2,'0')+'-'+date[1].padStart(2,'0'):'';
+    $('franja').value=/^mañana/i.test(field('Franja'))?'am':/^tarde/i.test(field('Franja'))?'pm':'';
+    $('trabajo').value=[block('Qué ocurre'),block('Otros arreglos')].filter(Boolean).join('\n');
+    $('oficio').value='varios';
+    const avisos=[];
+    if(!/\d/.test($('direccion').value))avisos.push('Falta el número de la calle. Confirmar piso, puerta y acceso antes de una visita real.');
+    if(/diagnóstico gratis/i.test(raw))avisos.push('El aviso promete diagnóstico gratis. AMJ cobra la visita y descuenta su importe si se acepta el presupuesto.');
+    $('warnings').textContent=avisos.join(' ');
+    $('info').textContent='Comprueba los trabajos y la franja. El teléfono y el correo se excluyen del envío.';
+    return;
+  }
+  const fields={mensaje:'message-id|id de mensaje|id gmail',nombre:'nombre(?: del propietario)?|name|owner',direccion:'dirección(?: del inmueble)?|direccion|address|property address',trabajo:'descripción|descripcion|trabajo|incidencia|description|problem',fecha:'fecha(?: preferida)?|date',cp:'cp|código postal|postal code'};
+  for(const [id,n] of Object.entries(fields)){
+   let v=raw.match(new RegExp('^(?:'+n+') *[:：] *([^\\n\\r]+)','im'))?.[1].trim()||'';
+   if(id==='fecha')v=v.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/,'$3-$2-$1');
+   $(id).value=v.replace(/^<|>$/g,'');
+  }
+  $('zona').value=['Madrid','Barcelona','Valencia'].find(x=>new RegExp('\\b'+x+'\\b','i').test(raw))||'';
+  if(!$('cp').value)$('cp').value=raw.match(/\b(?:08|28|46)\d{3}\b/)?.[0]||'';
+  $('franja').value=/tarde|afternoon/i.test(raw)?'pm':/mañana|morning/i.test(raw)?'am':'flex';
+  const normal=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  $('oficio').value=[...$('oficio').options].find(o=>o.value!=='varios'&&normal.includes(o.value))?.value||'varios';
+  $('info').textContent='Revisa cada campo antes de generar el enlace. Completa los que falten.';
+ }
+ $('parse').onclick=parse;
+ $('exampleMail').onclick=()=>{
+  const d=new Date();d.setDate(d.getDate()+2);while(!d.getDay()||d.getDay()===6)d.setDate(d.getDate()+1);
+  $('original').value=['Message-ID: qa-'+crypto.randomUUID()+'@example.invalid','Nombre: Alex Demo','Dirección: Calle de Ejemplo, 20','Ciudad: Madrid','CP: 28001','Trabajo: Electricidad · Comprobar la luz del salón','Fecha: '+d.toISOString().slice(0,10),'Franja: tarde'].join('\n');parse()
+ };
+ $('mailfile').onchange=async()=>{
+  clear();$('entrada').reset();$('original').value='';
+  try{
+   const f=$('mailfile').files[0];if(!f||f.size>3000000)throw Error();
+   const raw=(await f.text()).replace(/\r/g,'');
+   const id=raw.match(/^message-id:[ \t]*<?([^<>\s]+)>?/im)?.[1]||'';
+   const boundary=raw.split('\n\n')[0].match(/\bboundary\s*=\s*(?:"([^"\n]+)"|([^;\s]+))/i);
+   const parts=boundary?raw.split('\n--'+(boundary[1]||boundary[2])).map(x=>x.trimStart()):[raw];
+   const part=parts.find(p=>/^content-type: text\/plain/im.test(p)&&!/^content-disposition: attachment/im.test(p))||parts.find(p=>/^content-type: text\/html/im.test(p))||parts[0];
+   const header=part.split('\n\n')[0];let body=part.slice(header.length+2);
+   if(/encoding: base64/i.test(header))body=new TextDecoder().decode(Uint8Array.from(atob(body.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+   else if(/encoding: quoted-printable/i.test(header))body=decodeURIComponent(body.replace(/=\n/g,'').replace(/%/g,'%25').replace(/=([0-9a-f]{2})/gi,'%$1'));
+   if(/text\/html/i.test(header))body=body.replace(/<\/(?:div|p|tr)>|<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/^[ \t]+/gm,'');
+   $('original').value='Message-ID: '+id+'\n'+body.trim();parse()
+  }catch{$('info').textContent='No se pudo leer el archivo. Pega el texto del aviso y añade su ID.'}
+ };
+ $('entrada').onsubmit=async ev=>{
+  ev.preventDefault();$('crear').disabled=true;$('aviso').textContent='';$('resultado').hidden=true;
+  const val=id=>$(id).value.trim();
+  try{
+   const originalId=val('mensaje').replace(/^message-id:\s*/i,'').replace(/^<([^<>]+)>$/,'$1').trim();
+   if(!/^[^\s<>:@/]+@[^\s<>:@/]+$/.test(originalId)){
+     $('aviso').textContent='Usa el Message-ID original del correo. Puedes cargar el archivo .eml para extraerlo.';return;
+   }
+   const mensaje=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(originalId))),n=>n.toString(16).padStart(2,'0')).join('');
+   const r=await request('entrada',{mensaje,ficticio:true,detalle:{nombre:val('nombre'),direccion:val('direccion'),trabajo:val('trabajo')},datos:{ciudad:val('zona'),cp:val('cp'),oficio:val('oficio'),franja:val('franja'),fecha:val('fecha')}});
+   $('visitar').href='https://amjmaintenance.es/spotahome.html#solicitud='+r.clave;
+   $('referencia').textContent=r.referencia;$('limite').textContent='Válido hasta '+new Date(r.expira).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' (Madrid)';
+   $('seguimiento').textContent=r.orden
+     ? r.orden+' · Orden de prueba ya creada. La retención simulada queda fuera de la facturación y del cobro. No crees otra orden desde FINANCE.'
+     : 'Sin orden de prueba. La revisión de la visita y la autorización de Stripe están separadas de la aceptación de un presupuesto comercial.';
+   $('resultado').hidden=false;$('copiar').textContent='Copiar enlace personal';$('visitar').focus();
+  }catch(e){$('aviso').textContent=e.message==='session'?'Vuelve al panel e inicia sesión como administrador.':e.message==='expired'?'Elige otro día laborable futuro.':e.message==='conflict'?'Este mensaje ya se registró con otros datos. Revisa el original.':'Verifica el acceso, la ciudad y el código postal. Evita teléfonos o correos en los datos ficticios.'}
+  finally{$('crear').disabled=false}
+ };
+ $('copiar').onclick=async()=>{try{await navigator.clipboard.writeText($('visitar').href);$('copiar').textContent='Enlace copiado'}catch{$('copiar').textContent='Copia el enlace con el botón derecho'}};</script></body></html>
