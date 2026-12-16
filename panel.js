@@ -1373,7 +1373,7 @@ function finBandeja(panel){
  const accion=(nombre,fn)=>{const boton=ingMini(nombre,async()=>{boton.disabled=true;try{await fn()}catch{estado.textContent='Operación sin confirmar. Actualiza la bandeja y revisa los datos.'}finally{boton.disabled=false}});return boton};
  async function cargar(){
  const docs=await api('listar',{desde});if(!session)return;
- tabla.replaceChildren(card('Documentos sin vincular',['Origen','Factura','Total','Contraste bancario','Acciones'],docs.map(d=>{
+ tabla.replaceChildren(card('Documentos recibidos',['Origen','Factura','Total','Contraste bancario','Acciones'],docs.map(d=>{
  const origen=el('div'),acciones=el('div'),info=el('div'),lista=d.cruces||[],ok=lista.filter(x=>x.apto);
  if(d.mensaje&&/^[a-f0-9]{12,32}$/.test(d.mensaje)){
  const link=el('a',null,'Abrir en Gmail');link.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+d.mensaje;link.target='_blank';link.rel='noopener noreferrer';origen.append(link)
@@ -1397,8 +1397,8 @@ function finBandeja(panel){
  await api('vincular',{id:d.id,clave:ok[0].clave});await refrescarDetalleBanco()
  }));
  const detalle=lista.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+x.nota).join(' / ');
- return [origen,info,d.total_ct?eur(d.total_ct/100):'Revisar',!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle,acciones]
- }),'Sin documentos pendientes de vincular.'));
+ return [origen,info,d.total_ct?eur(d.total_ct/100):'Revisar',d.pagado?'Pago de técnico ya conciliado · '+fechaTxt(d.pagado):!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle,acciones]
+ }),'Sin documentos recibidos.'));
  if(desde)tabla.append(accion('Anteriores',async()=>{desde-=100;await cargar()}));
  if(docs.length===100)tabla.append(accion('Siguientes',async()=>{desde+=100;await cargar()}))
  }
@@ -1465,7 +1465,7 @@ function finDocumentos(c,panel){
  const sin=lista.filter(m=>!m.soporte?.verificado),det=el('details');
  det.append(el('summary',null,'Facturas recibidas · '+sin.length+' por comprobar · '+eur(sin.reduce((n,m)=>n-m.ct,0)/100)));
  det.append(src('El pago ya está registrado. Adjuntar y comprobar el original no genera otro gasto. Solo se admite una factura por cargo y hasta 5 MB por PDF.'));
- det.append(card('Documentación del cierre',['N.º','Fecha','Proveedor','Importe','Control','Factura'],lista.map(m=>['#'+m.num,fechaTxt(m.fecha),m.proveedor||m.concepto,eur(-m.ct/100),m.soporte?.verificado?'Verificada':m.soporte?'Falta cotejo':'Falta PDF',finSoporte(m)])));
+ det.append(card('Documentación del cierre',['N.º','Fecha','Proveedor','Importe','Control','Factura'],lista.map(m=>['#'+m.num,fechaTxt(m.fecha),(m.proveedor||m.concepto)+' · '+(m.nota||''),eur(-m.ct/100),m.soporte?.verificado?'Verificada':m.soporte?'Falta cotejo':'Falta PDF',finSoporte(m)])));
  panel.append(det)
 }
 function vistaCierresBanco(panel,d){
