@@ -207,7 +207,26 @@
     try {
       const rows=await llamar('amj_admin_finance_sp',{p:datos||{}});
       c.replaceChildren(E('p',{text:'Piloto sin validez fiscal. Las operaciones de prueba quedan fuera de ingresos, banco, pagos y envíos.'}));
-      if(!rows.length) c.append('Sin órdenes de prueba.');
+      if(!id){
+        const piloto=E('section',{class:'ord',style:'display:block;overflow-wrap:anywhere'});
+        c.append(piloto);
+        try{
+          const visitas=await llamar('amj_sp_finance_piloto',{});
+          const euros=n=>(n/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+          if(!visitas.length)piloto.remove();
+          for(const v of visitas){
+            const cierre=v.estado==='terminada' && Number.isInteger(v.total_ct) && Number.isInteger(v.base_ct);
+            const texto=cierre?'Duración simulada de '+v.minutos_simulados+' min · Base '+euros(v.base_ct)+' · IVA '+euros(v.total_ct-v.base_ct)+' · Total de prueba '+euros(v.total_ct):
+              v.estado==='cancelada'?'Prueba cancelada sin liquidación.':
+              v.estado==='terminada'?'Revisar tarifa antes de calcular el importe.':'Pendiente de cierre desde la app del técnico.';
+            piloto.append(E('strong',{text:v.ref+' · Prueba '+v.estado}),
+              E('p',{text:v.tecnico+' · '+v.fecha+' · '+(v.franja==='am'?'08:00–13:00':'14:00–18:00')}),
+              E('p',{text:texto}),E('div',{class:'nota',text:'Sin autorización de Stripe, cobro ni factura fiscal.'}));
+          }
+        }catch{piloto.append(E('p',{class:'err',text:'No se pudo verificar el piloto de la app.'}))}
+        if(piloto.isConnected)piloto.append(E('button',{class:'bt s',text:'Actualizar piloto',onclick:()=>financeSP()}));
+      }
+      if(!rows.length) c.append('Sin órdenes con garantía TEST.');
       for(const r of rows.filter(x=>!id||x.orden===id)){
         const box=E('section',{class:'ord',style:'display:block;overflow-wrap:anywhere'});
         c.append(box);
