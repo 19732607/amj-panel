@@ -1,5 +1,5 @@
 import * as pdfLib from "npm:pdf-lib@1.17.1";
-import {LOGO_JPG_B64} from "../amj-informes/logo.ts";
+import {LOGO_JPG_B64} from "./logo.ts";
 import {propuestaPDF} from "./propuesta.mjs";
 const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
 const fallo = (status:number) => new Response(null,{status,headers});
