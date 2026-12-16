@@ -936,7 +936,7 @@ function finCobertura(costes,ordenes,items){
   let incompleto=false;
   for(const f of filas.values()){
     const x=f.pagos[0];
-    if(!f.orden&&!x){f.problemas.push('Revisar periodo de la orden');continue}
+    if(!f.orden&&!x){f.problemas.push('Revisar periodo de la orden');incompleto=true;continue}
     if(!x) f.problemas.push('Sin liquidación · comprobar si procede coste');
     else{
       if(f.pagos.length!==1) f.problemas.push('Varias liquidaciones');
@@ -964,6 +964,73 @@ function finDesglose(control){
   detalle.append(card('Detalle del periodo',['Orden','Técnico','Mano de obra','Materiales','Extras directos','Control'],rows));
   if(control.sinEnlace.length) detalle.append(card('Extras sin orden directa',['Concepto','Base','Documento'],control.sinEnlace.map(i=>[i.concepto,eur(i.base),i.fac||'Sin número'])));
   return detalle;
+}
+function finTerritorio(control,items,localizar,materiales){
+ const zonas=new Map(),pisos=new Map(),sin='Sin asignar';
+ const toma=(map,key,nombre)=>{if(!map.has(key))map.set(key,{nombre,n:0,cuota:0,extras:0,mat:0,coste:0,alertas:0,refs:[]});return map.get(key)};
+ const normal=v=>String(v||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const zona=v=>{const t=normal(v);return t?t[0].toUpperCase()+t.slice(1):sin};
+ const deTexto=v=>{const z=[...new Set(normal(v).match(/\b(madrid|valencia|barcelona)\b/g)||[])];return z.length===1?zona(z[0]):sin};
+ const indice=new Map();
+ for(const f of control.filas){
+   const o=f.orden||localizar(f.ref);
+   const city=zona(o?.loc), piso=o?.piso||o?.ad||sin;
+   const grupos=[toma(zonas,city,city),toma(pisos,city+'|'+piso,city+' · '+piso)];
+   indice.set(Number(f.ref),grupos);
+   const coste=f.pagos.reduce((s,p)=>s+(Number(p.labor_total||0)+Number(p.materials_total||0))/1.21,0);
+   for(const g of grupos){g.n++;g.refs.push(f.ref);g.coste+=coste;if(f.problemas.length)g.alertas++}
+ }
+ for(const i of items){
+   const base=Number(i.base);
+   if(i.clase==='fijo'){const z=deTexto(i.concepto);toma(zonas,z,z).cuota+=base;continue}
+   if(i.clase==='mat'){
+     const partes=(i.refs||[]).map(r=>Number(String(r).replace(/^AMJ-/,''))).map(r=>[indice.get(r),materiales(r)]);
+     if(partes.some(([g,b])=>!g||!Number.isFinite(b))||Math.abs(partes.reduce((s,[,b])=>s+b,0)-base)>0.004){toma(zonas,sin,sin).mat+=base;continue}
+     for(const [gg,b] of partes)for(const g of gg)g.mat+=b;
+     continue
+   }
+   const gg=indice.get(Number(i.clase==='ord'?i.oref:i.x?.orden_ref));
+   if(gg){for(const g of gg)g.extras+=base}
+   else{const z=deTexto(i.concepto);toma(zonas,z,z).extras+=base}
+ }
+ const ordenar=m=>[...m.values()].sort((a,b)=>b.coste-a.coste||a.nombre.localeCompare(b.nombre));
+ return {zonas:ordenar(zonas),pisos:ordenar(pisos)}
+}
+function finDireccion(control,items,parcial){
+ const det=el('details'),buscar=r=>O.find(o=>Number(o.ref)===r&&!o.test);
+ const a=finTerritorio(control,items,buscar,r=>{const o=buscar(r);return o?repMat(o).reduce((s,l)=>s+Number(l.subtotal),0):NaN});
+ det.append(el('summary',null,'Margen por ciudad y costes por inmueble · '+a.pisos.length+' ubicaciones'));
+ const filas=a.zonas.map(g=>[g.nombre,String(g.n),eur(g.cuota),eur(g.extras),eur(g.mat),eur(g.coste),parcial||g.alertas||g.nombre==='Sin asignar'?'Revisar':eur(g.cuota+g.extras+g.mat-g.coste)]);
+ det.append(src('Importes sin IVA según el periodo elegido. El margen de ciudad descuenta mano de obra y materiales de técnicos. No incluye gastos generales ni costes de proveedores sin vincular. Los importes sin ciudad se muestran aparte.'));
+ det.append(card('Resultado directo por ciudad',['Ciudad','Órdenes','Cuota','Extras','Materiales','Coste técnico','Margen estimado'],filas));
+ det.append(src('La cuota común no se reparte entre pisos. El coste medio incluye solo intervenciones con coste conocido y se oculta si hay incidencias. Pulsa una orden para revisar su expediente.'));
+ det.append(card('Inmuebles por coste técnico',['Inmueble','Órdenes','Coste','Coste medio','Extras directos','Materiales al cliente','Expedientes'],a.pisos.map(g=>{
+   const enlaces=el('div');for(const r of g.refs){const o=buscar(r);enlaces.append(o?ingMini('AMJ-'+r,()=>openDr(o)):el('span',null,'AMJ-'+r+' '))}
+   return [g.nombre,String(g.n),eur(g.coste),g.alertas?'Revisar':eur(g.coste/g.n),eur(g.extras),eur(g.mat),enlaces]
+ })));
+ return det;
+}
+function finEscenario(clientes){
+ const filas=[],sum=[0,0,0,0];let faltan=false;
+ for(const c of clientes){
+   const row=[0,0,0,0];for(const i of c.items){
+     if(!['pf','pr','fp','fx'].includes(i.e))continue;
+     row[i.e==='pf'?1:i.e==='pr'?2:0]+=Math.round(i.pend*100);
+   }
+   for(const p of c.costes){if(p.pending_gross==null||p.materials_needs_amj)faltan=true;else row[3]+=Math.round(Number(p.pending_gross)*100)}
+   if(row.some(x=>x!==0)){filas.push([c.cod,...row]);row.forEach((v,j)=>sum[j]+=v)}
+ }
+ return {filas,sum,faltan}
+}
+function finPrevision(clientes){
+ const det=el('details'),a=finEscenario(clientes);
+ det.append(el('summary',null,'Tesorería · cobros, facturación y pagos a técnicos por cliente'));
+ det.append(src('Importes con IVA de los periodos abiertos y anteriores. Solo la primera columna monetaria recoge facturas pendientes de cobro. Se excluyen partidas en revisión. Las cuotas en curso son previsiones.'));
+ const rows=[...a.filas,['Total',...a.sum]].map(([c,...v])=>[c,...v.map(x=>eur(x/100))]);
+ det.append(card('Previsión de tesorería',['Cliente','Por cobrar','Por facturar','En curso','Pendiente a técnicos'],rows));
+ if(!P||!CTX||!HILO||a.faltan)det.append(src('Datos parciales. Hay costes o materiales sin confirmar.'))
+ else det.append(src('Si se cobran las facturas abiertas y se pagan los importes pendientes a técnicos, la variación estimada sería de '+eur((a.sum[0]-a.sum[3])/100)+'. Excluye gastos generales, impuestos, proveedores y facturas externas de técnicos.'));
+ return det;
 }
 function finBloque(C){
   /* Del día siguiente al cierre a fin de mes se abre el periodo que acaba de cerrar, que es el que toca facturar. */
@@ -1009,7 +1076,7 @@ function finBloque(C){
   const control=finCobertura(cost,real().filter(o=>o.st==='completed'&&o.fa&&dayOf(o.fa)>=d0&&dayOf(o.fa)<=d1&&clName(o.cl)===C.cod),delP);
   const parcial=!P||!CTX||!HILO||control.incompleto;
   if(parcial) nodos.push(src('Margen pendiente. Faltan datos de ingresos o costes. Consulta el detalle por orden. Las cifras de coste muestran únicamente los importes disponibles.'));
-  nodos.push(finDesglose(control));
+  nodos.push(finDesglose(control),finDireccion(control,delP,parcial));
   nodos.push(kpis([[eur(entra),'Importe del periodo sin IVA (cuota, extras y materiales)'],[eur(mo),'mano de obra de técnicos (sin IVA)'],[eur(matT),'coste de materiales de técnicos (sin IVA)'],[parcial?'Pendiente':eur(entra-mo-matT),'Margen estimado antes de gastos generales'],[eur(pf),'pendiente de facturación'],[eur(pc),'pendiente de cobro']]));
   nodos.push(src('El margen incluye importes pendientes de facturar o cobrar. Se calcula con las bases del periodo y descuenta la mano de obra y los materiales de los técnicos.'));
   if(!CTX||!HILO) nodos.push(src('Materiales: comprobando importes…'));
@@ -1287,6 +1354,57 @@ function resumenCierre(c){
  const diferencia=c.cierre-c.apertura-abonos+cargos;
  return {diferencia,ok:n===c.numero&&abonos===c.abonos&&cargos===c.cargos&&diferencia===0,pendientes:c.filas.filter(f=>!f.doc&&!f.gasto).length};
 }
+function finSoporte(m){
+ const cel=el('div'),estado=el('p'),s=m.soporte;
+ const accion=async(tipo,datos,b)=>{
+   b.disabled=true;estado.textContent='Comprobando…';
+   try{
+     const r=await rpcW('amj_admin_soporte',{p_clave:m.clave,p_accion:tipo,p_datos:datos});
+     if(!session)return;
+     if(tipo==='descargar'){
+       const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0))],{type:'application/pdf'}));
+       const a=el('a');a.download='Factura-'+m.fecha+'-'+m.num+'.pdf';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);estado.textContent='PDF descargado para revisión.';
+     }else if(r.ok)await refrescarDetalleBanco();
+     else throw Error();
+   }catch(e){estado.textContent=/DUPLICADO/.test(e.message)?'Ya existe ese PDF o factura. Revisa antes de continuar.':'No se confirmó la operación. Revisa el archivo, la fecha y el importe.'}
+   finally{b.disabled=false}
+ };
+ if(!s){
+   const f=el('input');f.type='file';f.accept='application/pdf';f.setAttribute('aria-label','PDF de factura '+m.num);
+   const guardar=ingMini('Adjuntar PDF',async()=>{
+     const file=f.files[0];if(!file||file.size>5242880){estado.textContent='Selecciona un PDF de hasta 5 MB.';return}
+     guardar.disabled=true;
+     try{const bytes=new Uint8Array(await file.arrayBuffer());let raw='';
+       for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+       await accion('adjuntar',{pdf:btoa(raw)},guardar)
+     }catch{estado.textContent='No se pudo leer el PDF.'}finally{guardar.disabled=false}
+   });
+   cel.append(f,guardar);
+ }else{
+   const descargar=ingMini('Descargar PDF',()=>accion('descargar',{},descargar));cel.append(descargar);
+   if(s.verificado)cel.append(src(s.emisor+' · '+s.numero+' · '+fechaTxt(s.fecha)+' · Verificada'));
+   else{
+     const form=el('details');form.append(el('summary',null,'Comprobar factura'));
+     const input=(nombre,tipo='text')=>{const x=el('input');x.type=tipo;x.placeholder=nombre;x.setAttribute('aria-label',nombre);form.append(x);return x};
+     const prov=input('Emisor'),n=input('Número de factura'),d=input('Fecha de factura','date'),v=input('Total del PDF con IVA');
+     const ok=ingMini('Confirmo que he cotejado el PDF',()=>{
+       const imp=v.value.trim().replace(',','.'),ct=Math.round(Number(imp)*100);
+       if(!/^\d+(\.\d{1,2})?$/.test(imp)||ct!==-m.ct||!n.value.trim()||!d.value||!prov.value.trim()){estado.textContent='Completa los campos y comprueba que el importe coincide con el cargo.';return}
+       accion('verificar',{numero:n.value.trim(),fecha:d.value,ct,emisor:prov.value.trim(),huella:s.huella},ok)
+     });form.append(ok);cel.append(form);
+   }
+ }
+ cel.append(estado);return cel
+}
+function finDocumentos(c,panel){
+ const lista=c.filas.filter(m=>m.gasto&&m.ct<0&&m.clave&&(/factura recibida/i.test(m.nota||'')||m.soporte));
+ if(!lista.length)return;
+ const sin=lista.filter(m=>!m.soporte?.verificado),det=el('details');
+ det.append(el('summary',null,'Facturas recibidas · '+sin.length+' por comprobar · '+eur(sin.reduce((n,m)=>n-m.ct,0)/100)));
+ det.append(src('El pago ya está registrado. Adjuntar y comprobar el original no genera otro gasto. Solo se admite una factura por cargo y hasta 5 MB por PDF.'));
+ det.append(card('Documentación del cierre',['N.º','Fecha','Proveedor','Importe','Control','Factura'],lista.map(m=>['#'+m.num,fechaTxt(m.fecha),m.proveedor||m.concepto,eur(-m.ct/100),m.soporte?.verificado?'Verificada':m.soporte?'Falta cotejo':'Falta PDF',finSoporte(m)])));
+ panel.append(det)
+}
 function vistaCierresBanco(panel,d){
  panel.replaceChildren();
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
@@ -1305,6 +1423,7 @@ function vistaCierresBanco(panel,d){
    const r=resumenCierre(c),f=ct=>eur(ct/100);
    panel.append(el('h3',null,'Conciliación · •• '+d.fin+' · '+fechaTxt(c.desde)+' – '+fechaTxt(c.hasta)),kpis([[f(c.apertura),'Saldo inicial'],[f(c.abonos),'Abonos'],[f(c.cargos),'Cargos'],[f(c.cierre),'Saldo final'],[f(r.diferencia),'Diferencia']]));
    panel.append(src((r.ok?'Saldo cuadrado':'Revisar cierre')+' · '+c.numero+' movimientos · '+c.filas.filter(m=>m.doc).length+' con documento · '+c.filas.filter(m=>m.gasto).length+' gastos clasificados · '+r.pendientes+' pendientes de justificar.'));
+   finDocumentos(c,panel);
    for(const pendiente of ['Pendientes de justificar','Con documento','Gastos clasificados']){
      const filas=c.filas.filter(m=>(m.doc?'Con documento':m.gasto?'Gastos clasificados':'Pendientes de justificar')===pendiente);
      if(!filas.length)continue;
@@ -2090,7 +2209,7 @@ const SECS={
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
-   const CL=finDatos(), out=[];
+   const CL=finDatos(), out=[finPrevision(CL)];
    if(CL.length){
      const porCodigo=new Map(CL.map(c=>[c.cod,c]));
      const clientes=CL.map(c=>({codigo:c.cod,nombre:c.fi.nombre||c.cod}));
