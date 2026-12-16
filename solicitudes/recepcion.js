@@ -18,6 +18,13 @@ function link(text,url,newTab=false){
 }
 // Aislamiento del piloto. Sin URL de contratación, asignación, envío ni escritura.
 function simulate(a){
+ if(a.conciliada){
+  const box=make('section',null,'sp-safe'),eur=n=>(n/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+  box.append(make('strong','FINANCE · '+a.proforma),
+   make('div','Stripe TEST · Total '+eur(a.total)+' · Comisión '+eur(a.comision_ct)+' · Neto '+eur(a.neto_ct)),
+   make('div','Servicio simulado. Sin cobro real ni factura fiscal.'));
+  return box;
+ }
  if(a.asignacion){
   const x=a.asignacion,box=make('section',null,'sp-safe');
   box.append(make('strong','Piloto interno · '+a.ref),
@@ -85,17 +92,19 @@ function simulate(a){
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
- const st=a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
+ const st=a.conciliada?'Prueba conciliada':a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
  c.id='aviso-'+a.ref;
- const title=make('strong',a.nombre+(a.gmail?'':' · Prueba interna'));
+ const title=make('strong',a.nombre+(a.gmail?(a.tipo_cliente==='individual'?' · Particular':''):' · Prueba interna'));
  bar.append(title,make('span',st,'sp-status'));
  c.append(bar);
+ if(a.gmail&&a.canal_origen==='spotahome')c.append(make('div','Canal de origen · Spotahome','sp-detail'));
+ if(/^rec[A-Za-z0-9]{14}$/.test(a.cliente_crm||''))buttons.append(link('Ficha de cliente','https://airtable.com/appUHDCEZXdktakCx/tblVTADV2Oewjgkvt/'+a.cliente_crm,true));
  if(a.asignacion)c.append(make('strong','Técnico del piloto · '+a.asignacion.tecnico+' · '+(a.asignacion.clase==='maintenance'?'Mantenimiento':'Especializado'),'sp-work'));
  if(a.errorPiloto)c.append(make('div','No se pudo consultar la asignación del piloto. Actualiza para volver a comprobarla.'));
  const dateLabel=!a.datos.fecha?'Fecha por confirmar':new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Madrid'});
  c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
- c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.orden?'AMJ-'+a.orden:'Sin orden operativa',a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',a.conciliada?'':a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
@@ -105,7 +114,8 @@ function card(a){
   buttons.append(link('Abrir como propietario',url,true),copy);
  }
  c.append(buttons);
- if(!front&&a.gmail&&!a.entrada&&!a.orden&&!a.revision&&!a.autorizada&&a.datos.fecha&&['am','pm'].includes(a.datos.franja))c.append(simulate(a));
+ if(!front&&a.conciliada)c.append(simulate(a));
+ else if(!front&&a.gmail&&!a.entrada&&!a.orden&&!a.revision&&!a.autorizada&&a.datos.fecha&&['am','pm'].includes(a.datos.franja))c.append(simulate(a));
  return c;
 }
 let seq=0,previous='',jump=true;
@@ -134,10 +144,10 @@ async function refresh(){
  if(run!==seq||app?.hidden||auth!==token())return;
  const mark=JSON.stringify(data.avisos.map(a=>[a,Date.parse(a.expira)>Date.now()]));
  if(mark===previous)return;
- const rows=data.avisos, pending=rows.filter(a=>a.fase!==5&&(a.gmail||a.orden||a.revision||Date.parse(a.expira)>Date.now()));
+ const rows=data.avisos, pending=rows.filter(a=>!a.conciliada&&a.asignacion?.estado!=='cancelada'&&a.fase!==5&&(a.gmail||a.orden||a.revision||Date.parse(a.expira)>Date.now()));
  const important=pending.filter(a=>a.gmail);
  const sorted=important.sort((a,b)=>Number(!!b.gmail)-Number(!!a.gmail));
- const shown=front?sorted.slice(0,3):sorted;
+ const shown=front?sorted.slice(0,3):[...sorted,...rows.filter(a=>a.gmail&&a.conciliada)];
  const rest=rows.filter(a=>!shown.includes(a));
  const title=make('div',null,'sp-line');
  title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));

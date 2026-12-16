@@ -183,7 +183,9 @@
         const b=E('section',{class:'ord',style:'display:block;overflow-wrap:anywhere'});c.append(b);
         const line=(k,v)=>b.append(E('div',{},E('strong',{text:k+' · '}),String(v)));
         line(r.referencia?'AMJ-'+r.referencia:'Sin orden vinculada',r.solicitud||r.reserva);
-        line('Titular e inmueble',[r.titular,r.inmueble,r.cliente].filter(Boolean).join(' · '));
+        line('Titular e inmueble',[...new Set([r.titular,r.inmueble,r.cliente].filter(Boolean))].join(' · '));
+        line('Tipo de cliente',r.tipo_cliente==='individual'?'Particular':r.tipo_cliente||'Por confirmar');
+        line('Canal de origen','Spotahome');
         line('Estado',r.orden||r.estado);
         if(!r.validado)line('Revisión necesaria','Verificar pagador, inmueble y orden antes de facturar.');
         line('Garantía activa',eurosSP(r.garantia));line('Capturado menos devoluciones',eurosSP(r.capturado));
@@ -219,7 +221,8 @@
             const texto=cierre?'Duración simulada de '+v.minutos_simulados+' min · Base '+euros(v.base_ct)+' · IVA '+euros(v.total_ct-v.base_ct)+' · Total de prueba '+euros(v.total_ct):
               v.estado==='cancelada'?'Prueba cancelada sin liquidación.':
               v.estado==='terminada'?'Revisar tarifa antes de calcular el importe.':'Pendiente de cierre desde la app del técnico.';
-            piloto.append(E('strong',{text:v.ref+' · Prueba '+v.estado}),
+            if(v.titular)piloto.append(E('strong',{text:v.titular+(v.tipo_cliente==='individual'?' · Particular':'')}),E('p',{text:'Canal de origen · Spotahome'}));
+            piloto.append(E('strong',{text:v.ref+' · Prueba '+(v.conciliada?'conciliada':v.estado)}),
               E('p',{text:v.tecnico+' · '+v.fecha+' · '+(v.franja==='am'?'08:00–13:00':'14:00–18:00')}),
               E('p',{text:v.capturado_test_ct!=null?'Garantía de prueba liquidada.':v.autorizada_test?'Stripe TEST · '+(Date.parse(v.caduca_test)>Date.now()?'Garantía autorizada':'Garantía caducada')+' · '+euros(v.garantia_referencia_ct)+' · Vencimiento '+new Date(v.caduca_test).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Sin garantía de prueba registrada.'}),
               E('p',{text:texto}),cierre&&v.proforma?E('strong',{text:'Proforma interna '+v.proforma}):null,
