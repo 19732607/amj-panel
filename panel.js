@@ -1365,6 +1365,58 @@ function resumenCierre(c){
  const diferencia=c.cierre-c.apertura-abonos+cargos;
  return {diferencia,ok:n===c.numero&&abonos===c.abonos&&cargos===c.cargos&&diferencia===0,pendientes:c.filas.filter(f=>!f.doc&&!f.gasto).length};
 }
+function finBandeja(panel){
+ const box=el('div','card'),estado=el('p'),tabla=el('div'),input=el('input');
+ const api=(p_accion,p_datos={})=>(p_accion==='listar'||p_accion==='descargar'?rpc:rpcW)('amj_admin_bandeja',{p_accion,p_datos});
+ input.type='file';input.accept='application/pdf';input.multiple=true;input.setAttribute('aria-label','Seleccionar facturas PDF');
+ let desde=0;
+ const accion=(nombre,fn)=>{const boton=ingMini(nombre,async()=>{boton.disabled=true;try{await fn()}catch{estado.textContent='Operación sin confirmar. Actualiza la bandeja y revisa los datos.'}finally{boton.disabled=false}});return boton};
+ async function cargar(){
+ const docs=await api('listar',{desde});if(!session)return;
+ tabla.replaceChildren(card('Documentos sin vincular',['Origen','Factura','Total','Contraste bancario','Acciones'],docs.map(d=>{
+ const origen=el('div'),acciones=el('div'),info=el('div'),lista=d.cruces||[],ok=lista.filter(x=>x.apto);
+ if(d.mensaje&&/^[a-f0-9]{12,32}$/.test(d.mensaje)){
+ const link=el('a',null,'Abrir en Gmail');link.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+d.mensaje;link.target='_blank';link.rel='noopener noreferrer';origen.append(link)
+ }else origen.append('Carga manual');
+ origen.append(src(d.nombre));
+ info.append(d.emisor||'Falta identificar emisor',src([d.numero,d.fecha&&fechaTxt(d.fecha)].filter(Boolean).join(' · ')));
+ if(d.base_ct!=null&&d.iva_ct!=null)info.append(src('Base '+eur(d.base_ct/100)+' · IVA '+eur(d.iva_ct/100)));
+ if(d.archivo)acciones.append(accion('Descargar original',async()=>{
+ const r=await api('descargar',{id:d.id});if(!session)return;
+ const a=el('a'),url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0))],{type:'application/pdf'}));a.href=url;a.download='Factura-'+d.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
+ }));
+ if(!d.mensaje){
+ const form=el('details');form.append(el('summary',null,'Datos del PDF'));
+ const campo=(titulo,v,tipo='text')=>{const x=el('input');x.type=tipo;x.placeholder=titulo;x.setAttribute('aria-label',titulo);x.value=v||'';form.append(x);return x};
+ const e=campo('Emisor tal como aparece en el gasto',d.emisor),n=campo('N.º factura',d.numero),f=campo('Fecha',d.fecha,'date'),t=campo('Total con IVA',d.total_ct?d.total_ct/100:'');
+ form.append(accion('Buscar pago',async()=>{if(!e.value.trim()||!n.value.trim()||!f.value||!/^\d+([.,]\d{1,2})?$/.test(t.value.trim())){estado.textContent='Revisa emisor, número, fecha e importe.';return}
+ await api('datos',{id:d.id,emisor:e.value,numero:n.value,fecha:f.value,total_ct:Math.round(Number(t.value.replace(',','.'))*100)});await cargar()}));acciones.append(form)
+ }
+ if(ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
+ if(!confirm('¿Adjuntar este PDF a '+ok[0].nota+' del '+fechaTxt(ok[0].fecha)+' por '+eur(ok[0].ct/100)+'? El cotejo queda pendiente.'))return;
+ await api('vincular',{id:d.id,clave:ok[0].clave});await refrescarDetalleBanco()
+ }));
+ const detalle=lista.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+x.nota).join(' / ');
+ return [origen,info,d.total_ct?eur(d.total_ct/100):'Revisar',!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle,acciones]
+ }),'Sin documentos pendientes de vincular.'));
+ if(desde)tabla.append(accion('Anteriores',async()=>{desde-=100;await cargar()}));
+ if(docs.length===100)tabla.append(accion('Siguientes',async()=>{desde+=100;await cargar()}))
+ }
+ const subir=accion('Cargar lote',async()=>{
+ const files=Array.from(input.files);if(!files.length){estado.textContent='Selecciona uno o varios PDF.';return}
+ let nuevos=0,duplicados=0;const fallos=[];input.disabled=true;
+ try{for(const f of files){if(!session)return;try{
+ estado.textContent='Leyendo '+f.name;if(!f.size||f.size>5242880)throw Error();
+ const bytes=new Uint8Array(await f.arrayBuffer());let raw='';
+ for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ const r=await api('subir',{nombre:f.name,pdf:btoa(raw)});if(r.id)nuevos++;else duplicados++
+ }catch{fallos.push(f.name)}}}finally{input.disabled=false}
+ estado.textContent=nuevos+' nuevos · '+duplicados+' duplicados'+(fallos.length?' · Revisar '+fallos.join(', '):'');input.value='';desde=0;await cargar()
+ });
+ estado.setAttribute('role','status');
+ box.append(el('h3',null,'Bandeja automática de facturas'),src('Gmail y carga múltiple de PDF de hasta 5 MB por archivo. El cruce propone pagos pendientes del mismo emisor. Comprueba el original antes de verificarlo en Facturas recibidas.'),input,subir,accion('Actualizar bandeja',async()=>{desde=0;await cargar()}),estado,tabla);panel.append(box);
+ cargar().catch(()=>{estado.textContent='Bandeja no disponible. El cierre bancario se mantiene accesible.'})
+}
 function finSoporte(m){
  const cel=el('div'),estado=el('p'),s=m.soporte;
  const accion=async(tipo,datos,b)=>{
@@ -1418,6 +1470,7 @@ function finDocumentos(c,panel){
 }
 function vistaCierresBanco(panel,d){
  panel.replaceChildren();
+ finBandeja(panel);
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
  const dinero=v=>v==null?'Sin dato':eur(v);
  panel.append(card('Santander · última lectura guardada',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)])));
