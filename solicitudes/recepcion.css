@@ -12,3 +12,8 @@
 #sp-recepcion details{margin-top:14px}
 #sp-recepcion[data-vista=portada]{padding:12px 16px;margin:8px 0 12px;font-size:14px}
 @media print{#sp-recepcion{display:none}}
+#sp-recepcion .sp-plan{display:grid;gap:12px;padding:14px;background:#f1f7fa;border-radius:10px;margin-top:8px}
+#sp-recepcion .sp-plan select{display:block;width:100%;max-width:32rem;padding:10px;margin-top:4px;border:1px solid #a2b9cb;border-radius:6px;color:#10294b;background:white;font:inherit}
+#sp-recepcion .sp-plan button{background:#10385b;color:white;padding:10px 16px;text-decoration:none;border-radius:8px;justify-self:start}
+#sp-recepcion .sp-plan button:disabled{opacity:.55;cursor:default}
+#sp-recepcion .sp-actions details>*{margin-right:12px}
