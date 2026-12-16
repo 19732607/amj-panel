@@ -951,7 +951,7 @@ function finCobertura(costes,ordenes,items){
 function finDesglose(control){
   const detalle=el('details');
   const alertas=control.filas.filter(f=>f.problemas.length).length;
-  detalle.append(el('summary',null,'Costes por orden · '+control.filas.length+' referencias · '+alertas+' por revisar · '+control.sinEnlace.length+' extras sin orden directa'));
+  detalle.append(el('summary',null,'Costes por orden · '+control.filas.length+' referencias · '+alertas+' por revisar · '+control.sinEnlace.length+(control.sinEnlace.length===1?' extra sin orden directa':' extras sin orden directa')));
   detalle.append(src('Importes sin IVA. Las cuotas y los materiales agrupados quedan en el cliente. Los extras sin orden directa pueden tener un cierre asociado. Compruébalos en Ver órdenes y cierres.'));
   const importe=v=>v==null||v===''||!Number.isFinite(Number(v))?'Pendiente':eur(Number(v)/1.21);
   const rows=control.filas.map(f=>{
@@ -994,7 +994,7 @@ function finTerritorio(control,items,localizar,materiales){
      for(const v of rep){
        const z=zona(v.ciudad),nombre=z+' · '+v.inmueble,valor=v.base_ct/100;
        toma(zonas,z,z).extras+=valor;
-       const coincidencias=[...pisos.values()].filter(g=>g.nombre===nombre||g.nombre===z+' · '+i.x.cliente+'-'+v.inmueble);
+       const coincidencias=[...pisos.values()].filter(g=>g.nombre===nombre||g.nombre===z+' · '+(i.x.cliente==='HELPHOUSING'?'HELP':i.x.cliente)+'-'+v.inmueble);
        const g=coincidencias.length===1?coincidencias[0]:toma(pisos,z+'|'+v.inmueble,nombre);
        g.extras+=valor
      }
