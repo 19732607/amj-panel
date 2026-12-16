@@ -16,6 +16,56 @@ function link(text,url,newTab=false){
  if(newTab){a.target='_blank';a.rel='noopener noreferrer'}
  return a
 }
+// Aislamiento del piloto. Sin URL de contratación, asignación, envío ni escritura.
+function simulate(a){
+ const box=make('section',null,'sp-safe'),controls=make('div',null,'sp-controls');
+ const output=make('div');output.setAttribute('role','status');
+ const run=make('button','Simular visita y coste');run.type='button';
+ const money=ct=>(ct/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+ function field(text,values){
+  const label=make('label',text),select=make('select');
+  for(const [key,name] of values)select.append(new Option(name,key));
+  label.append(select);controls.append(label);select.onchange=()=>output.replaceChildren();return select;
+ }
+ box.append(make('strong','Piloto aislado · Sin envíos ni cobros'),
+  make('div','Solo se simula en esta pantalla. No se asignará a nadie ni se reservará una cita.','sp-detail'),controls,output);
+ const work=field('Tipo de trabajo',[['maintenance','Mantenimiento'],['specialized','Especializado']]);
+ const time=field('Duración del ensayo',[['60','1 hora'],['75','1 hora y 15 min']]);
+ controls.append(run);
+ run.onclick=async()=>{
+  const auth=token();if(!auth)return reset();
+  run.disabled=work.disabled=time.disabled=true;
+  output.textContent='Comprobando referencias de FINANCE en modo prueba…';
+  try{
+   const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_admin_finance_sp',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p:{accion:'lista'}}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+   if(!res.ok)throw Error();
+   const rows=await res.json();
+   if(auth!==token()||!box.isConnected)return;
+   if(!Array.isArray(rows))throw Error();
+   const minutes=Number(time.value);
+   const item=rows.find(x=>x.coherente===true&&x.fase===5&&x.estado==='capturado'&&
+    x.garantia===14520&&x.minutos===minutes&&x.base===(minutes===60?6000:7500)&&
+    x.total===Math.round(x.base*1.21)&&Number.isSafeInteger(Number(x.ref)));
+   if(!item)throw Error();
+   const special=work.value==='specialized';
+   const list=make('ol');
+   list.append(make('li','Solicitud original '+a.ref+' · '+work.selectedOptions[0].text),
+    make('li','Contratación simulada · Garantía de referencia '+money(item.garantia)+'. Sin aceptación ni retención efectiva.'),
+    make('li','Técnico simulado · '+time.selectedOptions[0].text+' de trabajo. Sin orden en la app.'),
+    make('li',special?'Trabajo especializado pendiente de presupuesto. No se aplica la tarifa de mantenimiento.':
+      'Ejemplo de FINANCE · '+money(item.base)+' + '+money(item.total-item.base)+' de IVA = '+money(item.total)+' con IVA. Sin materiales.'));
+   const drafts=make('details');
+   const slot=new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES')+' · '+(a.datos.franja==='am'?'08:00–13:00':'14:00–18:00');
+   drafts.append(make('summary','Vista previa de los avisos simulados'),
+    make('p','Propietario · [SIMULACIÓN] Visita programada para el '+slot+'.'),
+    make('p','Spotahome · [SIMULACIÓN] Visita '+a.ref+' programada para el '+slot+'.'));
+   output.replaceChildren(list,make('div','Referencia de FINANCE en pruebas · AMJ-'+item.ref+' · No se registra ningún movimiento.','sp-detail'));
+   if(!special)output.append(drafts);
+  }catch{output.textContent='No se pudo verificar el ejemplo de FINANCE. Simulación detenida.'}
+  finally{run.disabled=work.disabled=time.disabled=false}
+ };
+ return box;
+}
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
@@ -27,16 +77,18 @@ function card(a){
  const dateLabel=!a.datos.fecha?'Fecha por confirmar':new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Madrid'});
  c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
- c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.orden?'AMJ-'+a.orden:'Sin orden',a.entrada?'Pendiente de gestión':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.orden?'AMJ-'+a.orden:'Sin orden',a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
- if(!front&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
+ if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
   const url='https://amjmaintenance.es/spotahome.html#solicitud='+a.clave;
   const copy=make('button','Copiar enlace personal');copy.type='button';
   copy.onclick=async()=>{if(Date.parse(a.expira)<=Date.now())return refresh();try{await navigator.clipboard.writeText(url);copy.textContent='Enlace copiado'}catch{copy.textContent='Usa el menú de «Abrir como propietario» para copiar'}};
   buttons.append(link('Abrir como propietario',url,true),copy);
  }
- c.append(buttons);return c;
+ c.append(buttons);
+ if(!front&&a.gmail&&!a.entrada&&!a.orden&&!a.revision&&!a.autorizada&&a.datos.fecha&&['am','pm'].includes(a.datos.franja))c.append(simulate(a));
+ return c;
 }
 let seq=0,previous='',jump=true;
 function reset(){
@@ -63,7 +115,7 @@ async function refresh(){
  const title=make('div',null,'sp-line');
  title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));
  if(front&&inbox){inbox.textContent='Solicitudes web'+(sorted.length?' ('+sorted.length+')':'');title.append(link('Ver todas',inbox.href))}
- else title.append(link('Preparar nuevo aviso','./spotahome.html#alta'));
+
  const block=document.createDocumentFragment();block.append(title,...shown.map(card));
  if(!front&&rest.length){const d=make('details');d.append(make('summary','Pruebas internas y solicitudes cerradas ('+rest.length+')'),...rest.map(card));block.append(d)}
  if(!front&&!rows.length)block.append(make('div','No hay avisos de Spotahome registrados.'));
