@@ -1,3 +1,28 @@
+export const temas={
+ muebles:['Montaje de muebles',/\b(mobiliario|muebles?|camas?|cajoneras?|amuebl)/],
+ termo:['Termos eléctricos',/\b(termos?|acumulador de agua|calentador de agua)\b/],
+ clima:['Climatización',/\b(climatiz|aire acondicionado|aeroterm|split|condensados|calefaccion)/],
+ fontaneria:['Fontanería',/\b(fontaner|tuberia|grifo|griferia|sanitari|fuga de agua|ducha|lavabo|inodoro|cisterna|banera|desatas|desague)/],
+ electricidad:['Electricidad',/\b(electric|iluminacion|luminaria|lampara|enchufe|interruptor|cableado|cuadro de luces)/],
+ pintura:['Pintura',/\b(pintura|pintar|pintado|repint|pintor|alisado)/],
+ cerrajeria:['Cerrajería',/\b(cerrajer|cerradura|bombin|cerrojo|apertura de puerta|llavin)/],
+ carpinteria:['Carpintería',/\b(carpinter|puerta|tarima|persiana|ventana|armario|ebanist)/],
+ obra:['Albañilería y reformas',/\b(albanil|reforma|alicat|solado|azulejo|tabique|pladur|enlucido)/],
+ limpieza:['Limpieza',/\b(limpiez|limpiar|desinfeccion|higieniz)/],
+ integral:['Mantenimiento integral',/\b(mantenimiento (integral|preventivo|general)|gestion integral)/],
+ varias:['Reparaciones varias',/\b(reparaciones varias|multiservicio|varios oficios)/]
+};
+export function detectar(titulo,partidas=[],resultado=''){
+ for(const texto of [titulo,partidas.join(' '),resultado]){
+ const s=String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ let hits=Object.keys(temas).filter(k=>temas[k][1].test(s));
+ if(hits.includes('integral'))return 'integral';
+ if(hits.includes('termo'))hits=hits.filter(k=>k!=='electricidad');
+ if(hits.includes('cerrajeria'))hits=hits.filter(k=>k!=='carpinteria');
+ if(hits.length)return hits.length===1?hits[0]:'varias';
+ }
+ return 'varias'
+}
 const node=(tag,text,cls)=>{const a=document.createElement(tag);if(text!=null)a.textContent=text;if(cls)a.className=cls;return a};
 const money=v=>Number(v).toLocaleString('es-ES',{style:'currency',currency:'EUR'}),date=d=>d?.split('-').reverse().join('/');
 const css=`
@@ -59,6 +84,7 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  for(const q of data.lista){
  const card=node('article'),expired=q.hasta<data.hoy&&['preparado','enviado'].includes(q.estado);
  card.append(node('h3',q.numero+' · '+q.titulo),node('p',q.inmueble+' · '+q.nombre+' · '+money(q.total)+' con IVA'),node('p',(q.factura?'Factura '+q.factura:expired?'Vencido':q.estado==='convertido'?'Pendiente de facturación':q.estado.toUpperCase())+' · Válido hasta '+date(q.hasta)+(q.orden?' · AMJ-'+q.orden:'')));
+ if(temas[q.ilustracion])card.append(node('p','Ilustración · '+temas[q.ilustracion][0]));
  card.append(button('Ver PDF',()=>view('pdf',key(q),q)),button('Duplicar como borrador',()=>editor({...q,orden:null,id:null,revision:null,hasta:null,numero:null})));
  const change=async(a,x={})=>{await api(a,{...key(q),...x});await list();if(a==='convertir'){await actualizar();status.textContent='Ingreso preparado. Usa Crear factura en el periodo de finalización. No se ha emitido ninguna factura.'}};
  if(q.estado==='borrador')card.append(button('Editar',()=>editor(q)),button('Aprobar PDF',()=>{if(confirm('¿Cerrar la edición y preparar el PDF para el cliente? No se enviará todavía.'))return change('preparado')},true));
@@ -82,12 +108,17 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  const o=orders(r,q.orden),email=field(r,'Correo del contacto (opcional)',q.interno?.email,'email'),pis=field(dataBox,'Buscar inmueble del cliente','','select');opt(pis,'','Dirección manual o de la orden');for(const x of data.pisos)opt(pis,x.codigo,x.codigo+' · '+x.direccion);
  const add=(parent,k,label,n,type='text',v='')=>{const f=field(parent,label,q[k]||v,type,n);f.required=true;fields[k]=f;return f};
  add(dataBox,'inmueble','Inmueble y ciudad',95);add(dataBox,'titulo','Título del trabajo',70);
+ const art=field(dataBox,'Ilustración del presupuesto','','select'),label=node('p');
+ opt(art,'','Automática');for(const [id,[nombre]] of Object.entries(temas))opt(art,id,nombre);
+ art.value=q.manual?q.ilustracion:'';
+ dataBox.append(label);
+ function tema(){return art.value||detectar(fields.titulo.value,lines.map(x=>x.nombre.value+' '+x.detalle.value),fields.resultado.value)}
  add(dataBox,'resultado','¿Qué quedará resuelto para el cliente?',380,'textarea');
  const dates=row(dataBox);add(dates,'plazo','Plazo previsto',36);add(dates,'hasta','Validez de la propuesta',12,'date',new Date(Date.parse(data.hoy)+15*86400000).toISOString().slice(0,10));
  function place(x){if(x){fields.inmueble.value=(x.direccion||x.piso||x.codigo||'').slice(0,95);if(x.nif)soc.value=x.nif}}
  o.onchange=()=>{pis.value='';place(data.ordenes.find(x=>String(x.ref)===o.value))};pis.onchange=()=>{o.value='';place(data.pisos.find(x=>x.codigo===pis.value))};
  const a=block('Partidas · precios sin IVA'),cont=node('div'),sum=node('div','','sumq');a.append(cont);
- function calc(){let b=0,c=0;for(const x of lines){b+=Math.round(x.cantidad.value*x.precio.value*100);c+=Math.round(x.cantidad.value*x.coste.value*100)}
+ function calc(){label.textContent="Ilustración en el PDF · "+temas[tema()][0];let b=0,c=0;for(const x of lines){b+=Math.round(x.cantidad.value*x.precio.value*100);c+=Math.round(x.cantidad.value*x.coste.value*100)}
  sum.textContent='Base '+money(b/100)+' · IVA 21 % '+money(Math.round(b*.21)/100)+' · Total '+money((b+Math.round(b*.21))/100)+' | Solo AMJ · '+(lines.some(x=>x.coste.value==='')?'Faltan costes':('Coste '+money(c/100)+' · Margen '+money((b-c)/100)+(b?' ('+((b-c)*100/b).toFixed(1)+' %)':'')))}
  function part(v={},i){if(lines.length>=40)return;
  const box=node('article'),x={};lines.push(x);cont.append(box);
@@ -99,7 +130,7 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  const terms=block('Condiciones comerciales');add(terms,'condiciones','Qué incluye, exclusiones y requisitos de acceso',390,'textarea');add(terms,'pago','Forma de pago',120);
  form.oninput=()=>{dirty=true;clear();calc()};
  function send(pre){if(!form.reportValidity())return;
- const payload={...key(q),...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()])),nif:soc.value,email:email.value,orden:o.value,lineas:lines.map(x=>({nombre:x.nombre.value.trim(),detalle:x.detalle.value.trim(),cantidad:+x.cantidad.value,precio:+x.precio.value,coste:x.coste.value===''?null:+x.coste.value}))};
+ const payload={...key(q),ilustracion:tema(),manual:!!art.value,...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()])),nif:soc.value,email:email.value,orden:o.value,lineas:lines.map(x=>({nombre:x.nombre.value.trim(),detalle:x.detalle.value.trim(),cantidad:+x.cantidad.value,precio:+x.precio.value,coste:x.coste.value===''?null:+x.coste.value}))};
  if(pre)return view('vista',payload);return api('guardar',payload).then(list)}
  form.append(button('Vista previa PDF',()=>send(true)),button('Guardar borrador',()=>send(false),true),button('Volver',()=>{if(!dirty||confirm('¿Volver sin guardar?'))return list()}))
  }
