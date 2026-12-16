@@ -20,7 +20,40 @@ function art(){
  function box(x,z,u,v,h,b=0,c=col){const vs=[[x,z],[x+u,z],[x+u,z+v],[x,z+v]];vs.forEach((a,i)=>{const t=vs[(i+1)%4];seg([...a,b],[...a,h+b],c);seg([...a,h+b],[...t,h+b],c);seg([...a,b],[...t,b],c)})}
  for(let i=0;i<=100;i+=20){seg([i,0,0],[i,100,0],col,.4);seg([0,i,0],[100,i,0],col,.4)}
  for(const a of [[100,0,0],[0,100,0],[0,0,0]]){seg(a,[a[0],a[1],84],hi);seg([0,0,84],[a[0],a[1],84],hi)}
- if(/mobilia|mueble|montaje/i.test(q.titulo)){box(4,5,21,54,72,0,hi);seg([25,32,0],[25,32,72],hi);box(36,8,55,72,10,3,hi);box(36,8,55,4,30,0,hi);box(39,14,22,12,4,13);box(65,14,22,12,4,13);box(5,69,20,20,19,0,hi)}
+ const t=q.ilustracion;
+ if(t&&t!=='muebles'){
+ const S=(a,b,c=hi,k=1.1)=>seg(a,b,c,k);
+ function ring(x,y,z,r,axis=0,c=hi){
+ const u=i=>{const a=i*Math.PI/16,b=r*Math.cos(a),d=r*Math.sin(a);return axis===0?[x+b,y+d,z]:axis===1?[x+b,y,z+d]:[x,y+b,z+d]};
+ for(let i=0;i<32;i++)S(u(i),u(i+1),c,.85)}
+ function cylinder(x,y,z,r,h){ring(x,y,z,r);ring(x,y,z+h,r);for(const d of [-1,1]){let n=d*r*.707;S([x+n,y-n,z],[x+n,y-n,z+h])}}
+ function window(x,y,z,w,h){box(x,y,w,1,h,z,hi);S([x+w/2,y,z],[x+w/2,y,z+h])}
+ function door(){box(1,23,5,45,75,0,hi);box(6,27,1,37,66,3,hi);ring(8,56,35,2,2);S([8,56,35],[8,47,35],cyan,2)}
+ const pipe=(...v)=>v.slice(1).forEach((a,i)=>S(v[i],a,cyan,2));
+ switch(t){
+ case 'termo':
+ cylinder(48,24,24,22,54);ring(48,46,39,5,1,cyan);S([48,46,39],[50,46,42]);
+ for(const x of [39,57]){pipe([x,24,24],[x,24,10],[x,0,10]);box(x-2,22,4,4,4,13,hi)}box(5,63,38,27,25,0,hi);break;
+ case 'fontaneria':
+ box(22,16,66,38,32,0,hi);box(19,14,72,43,4,32,cyan);box(29,23,52,25,1,36,hi);pipe([56,19,37],[56,19,55],[56,34,55],[56,34,50]);window(29,2,41,53,35);S([55,54,0],[55,54,32]);for(const x of [40,62])S([x,55,26],[x+8,55,26],cyan);break;
+ case 'electricidad':
+ box(30,1,51,9,47,28,hi);for(const z of [34,52]){for(let x=35;x<75;x+=8){box(x,10,6,2,11,z,hi);S([x+1,13,z+6],[x+5,13,z+6],cyan,2)}}for(const x of [40,50,60])pipe([x,5,28],[x,5,13],[x,37,13],[x,37,0]);box(2,42,4,22,22,26,hi);ring(6,53,37,7,2);break;
+ case 'clima':
+ box(13,1,77,14,23,55,hi);for(let z=58;z<65;z+=3)S([16,15,z],[87,15,z]);S([74,15,72],[84,15,72],cyan,2);
+ for(let x=28;x<=76;x+=16)pipe([x,13,54],[x,25,41],[x,44,32],[x,57,30]);box(8,77,76,15,13,0,hi);break;
+ case 'pintura':
+ box(18,3,57,2,54,20,col);box(18,6,57,2,25,49,hi);for(let x=21;x<74;x+=5)S([x,7,51],[x,7,71],col,.6);
+ box(18,9,57,9,10,44,cyan);pipe([75,14,49],[81,14,49],[81,14,38],[49,22,32],[49,34,8]);S([49,29,18],[49,35,6],cyan,4);cylinder(75,63,0,15,23);ring(75,63,23,12);break;
+ case 'carpinteria':door();window(32,2,29,54,42);box(50,46,39,32,4,24,hi);for(const x of [52,84])for(const y of [48,74])box(x,y,3,3,24,0,hi);break;
+ case 'cerrajeria':door();box(37,14,41,12,35,13,cyan);for(let i=0;i<16;i++){const a=i*Math.PI/16,b=a+Math.PI/16;S([57+15*Math.cos(a),20,50+15*Math.sin(a)],[57+15*Math.cos(b),20,50+15*Math.sin(b)],cyan,2)}for(let x of [42,72])S([x,20,48],[x,20,50],cyan,2);ring(57,26,35,4,1);S([57,26,31],[57,26,24],hi,2);ring(38,69,2,9);pipe([47,69,2],[77,69,2],[77,75,2]);S([70,69,2],[70,74,2],cyan,2);break;
+ case 'obra':for(let i=0;i<6;i++)for(let j=0;j<4-(i%2);j++)box(3+j*23+(i%2)*11,8,22,12,9,10*i,hi);for(let j=0;j<3;j++)box(65,49,22,12,9,10*j,hi);box(16,53,22,12,9,0,cyan);break;
+ case 'limpieza':window(24,2,30,58,47);cylinder(67,47,0,15,24);ring(67,47,24,12);box(11,58,36,12,3,0,cyan);pipe([29,64,3],[16,34,72]);for(const [x,z,r] of [[43,57,9],[66,45,5],[70,68,6]]){S([x-r,7,z],[x+r,7,z],cyan);S([x,7,z-r],[x,7,z+r],cyan)}break;
+ case 'integral':box(23,21,54,49,71,0,hi);box(20,18,60,55,3,71,cyan);for(const z of [23,40,57])for(let i=0;i<3;i++){box(28+i*16,70,10,1,10,z,hi);box(77,26+i*15,1,9,10,z,hi)}box(42,70,17,1,18,0,cyan);box(37,4,21,14,8,65);break;
+ default:box(17,34,70,36,29,0,hi);box(15,32,74,40,10,29,cyan);pipe([39,50,39],[39,50,48],[64,50,48],[64,50,39]);for(let x of [28,67])box(x,72,9,2,10,23,hi);
+ box(22,4,6,5,37,31,hi);box(11,3,27,8,9,68,cyan);for(let x of [53,69,85]){box(x,4,5,5,17,57,hi);S([x+2,6,57],[x+2,6,36],cyan)}
+ }return
+ }
+ if(t==='muebles'||/mobilia|mueble|montaje/i.test(q.titulo)){box(4,5,21,54,72,0,hi);seg([25,32,0],[25,32,72],hi);box(36,8,55,72,10,3,hi);box(36,8,55,4,30,0,hi);box(39,14,22,12,4,13);box(65,14,22,12,4,13);box(5,69,20,20,19,0,hi)}
  else{box(0,34,8,53,54,0,hi);box(34,0,45,2,34,28,hi);seg([56,2,28],[56,2,62],hi);box(39,38,53,52,9,0,hi);box(39,38,5,52,24,0,hi)}
 }
 function page(first){
