@@ -184,13 +184,13 @@
         c.append(box);
         const line=(k,v)=>box.append(E('div',{style:'margin:6px 0'},E('strong',{text:k+' · '}),String(v)));
         const button=(t,fn)=>E('button',{class:'bt',text:t,onclick:fn});
-        const stages=['Garantía registrada','Presupuesto de prueba','Aceptación simulada','Ejecución simulada','Proforma pendiente de cobro','Conciliado en Stripe TEST'];
+        const stages=['Garantía registrada','Presupuesto de prueba','Aceptación registrada en pruebas','Ejecución simulada','Proforma pendiente de cobro','Conciliado en Stripe TEST'];
         box.append(E('div',{class:'t'},E('b',{text:'AMJ-'+r.ref}),E('span',{text:stages[r.fase]})));
         line('Solicitud',r.solicitud+' · '+r.fecha);
         line('Propietario de prueba',r.detalle.nombre+' · '+r.detalle.direccion);
         line('Trabajo',r.detalle.trabajo);
         line('Condiciones revisadas',fmt(r.revision));
-        line('Garantía inicial',eurosSP(r.garantia)+' · '+r.estado+(r.estado==='autorizado'?' · vence '+fmt(r.vence):''));
+        line('Garantía inicial',eurosSP(r.garantia)+(r.estado==='autorizado'?' · autorizada hasta '+fmt(r.vence):r.estado==='capturado'?' · liquidada en pruebas':' · '+r.estado));
         const details=E('details',{},E('summary',{text:'Reserva e historial'}),E('p',{text:r.reserva}));
         for(const h of r.historial||[])details.append(E('div',{text:fmt(h.fecha)+' · '+h.accion.replaceAll('_',' ')}));
         box.append(details);
@@ -209,13 +209,15 @@
           line('Neto Stripe TEST',eurosSP(r.neto)+' · '+r.movimiento);
           line('Margen simulado sin IVA',eurosSP(r.margen));
           line('Saldo de la proforma',eurosSP(0));
+        }else if(r.fase===1||(!r.fase&&Date.parse(r.expira)<=Date.now())){
+          line('Aceptación web',Date.parse(r.expira)<=Date.now()?'Enlace caducado. Requiere revisión.':'Pendiente en el enlace personal hasta '+fmt(r.expira)+'. Actualiza tras la aceptación.');
         }else{
-          const args={orden:id,total:r.total,accion:['presupuesto','aceptacion_simulada','ejecucion_simulada','proforma'][r.fase]};
+          const args={orden:id,total:r.total,accion:['presupuesto',null,'ejecucion_simulada','proforma'][r.fase]};
           const min=E('input',{type:'number',min:1,max:120,step:1,required:true});
           const cost=E('input',{type:'number',min:0,max:9999.99,step:0.01,required:true});
           if(!r.fase)box.append(campo('Minutos previstos de reparación (1–120)',min),campo('Coste técnico supuesto en euros, sin IVA',cost));
           const error=E('p',{role:'alert',style:'color:#922'});
-          const next=button(['Preparar presupuesto TEST','Simular aceptación del presupuesto','Simular ejecución sin desplazamiento','Generar proforma TEST','Capturar y conciliar '+eurosSP(r.total)+' en Stripe TEST'][r.fase],async()=>{
+          const next=button(['Preparar presupuesto TEST','','Simular ejecución sin desplazamiento','Generar proforma TEST','Capturar y conciliar '+eurosSP(r.total)+' en Stripe TEST'][r.fase],async()=>{
             next.disabled=true;
             try{
               if(!r.fase){
