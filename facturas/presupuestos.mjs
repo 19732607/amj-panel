@@ -57,7 +57,7 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  function close(){if(!dirty||confirm('¿Cerrar sin guardar los cambios?'))dlg.close()}
  dlg.oncancel=e=>{e.preventDefault();close()};dlg.onclose=()=>{clear();dlg.remove()};
  function button(t,fn,primary=false){const b=node('button',t,primary?'primary':'');b.type='button';b.onclick=async()=>{if(busy)return;busy=true;b.disabled=true;status.textContent='';try{await fn()}catch(err){
- const map={YA_REGISTRADO:'La orden ya tiene un ingreso o presupuesto aceptado. Revisa su expediente.',SOCIEDAD:'Revisa la sociedad pagadora y el NIF de la orden.',FINALIZAR_ORDEN:'Primero debe finalizar la orden.',ORDEN:'Comprueba el cliente y si la orden ya tiene un ingreso.',ACTUALIZA:'Se ha modificado la ficha. Actualiza la lista.',CADUCADO:'La oferta ha vencido. Prepara una nueva versión.',EVIDENCIA:'Añade la referencia de la comunicación.',VALIDEZ:'Comprueba la fecha de validez.',PARTIDAS:'Revisa las cantidades y precios de las partidas.',TOTAL:'El presupuesto debe tener un importe positivo.'};
+ const map={EMAIL:'Indica un correo válido antes de aprobar el PDF.',CITA:'Indica fecha y hora futuras, en punto o a y media.',ACTIVO:'Selecciona el inmueble registrado del mismo pagador y conserva su dirección. También puedes vincular una orden existente.',OUTSIDE_CONTRACT_DATES:'La cita queda fuera del contrato. Revisa las fechas.',YA_REGISTRADO:'La orden ya tiene un ingreso o presupuesto aceptado. Revisa su expediente.',SOCIEDAD:'Revisa la sociedad pagadora y el NIF de la orden.',FINALIZAR_ORDEN:'Primero debe finalizar la orden.',ORDEN:'Comprueba el cliente y si la orden ya tiene un ingreso.',ACTUALIZA:'Se ha modificado la ficha. Actualiza la lista.',CADUCADO:'La oferta ha vencido. Prepara una nueva versión.',EVIDENCIA:'Añade la referencia de la comunicación.',VALIDEZ:'Comprueba la fecha de validez.',PARTIDAS:'Revisa las cantidades y precios de las partidas.',TOTAL:'El presupuesto debe tener un importe positivo.'};
  status.textContent=map[err.message]||'No se pudo completar la operación. Revisa la ficha, los importes y el estado de la orden.'}finally{busy=false;b.disabled=false}};return b}
  head.append(node('strong','Presupuestos · '+codigo),button('Cerrar',close));dlg.append(style,head,status,main,preview);document.body.append(dlg);dlg.showModal();clear();
  const key=q=>({id:q.id,revision:q.revision});
@@ -68,30 +68,56 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  async function view(a,d,q={}){
  clear();const blob=await pdf(a,d);if(!dlg.open)return;
  url=URL.createObjectURL(blob);const link=node('a','Descargar PDF'),open=node('a','Abrir PDF');link.href=open.href=url;link.download='AMJ-'+(q.numero||'Borrador')+'.pdf';open.target='_blank';open.rel='noopener';preview.hidden=false;preview.append(link,open);
- if(q.estado==='preparado'&&q.hasta>=data.hoy){
- const title=q.numero+' · '+q.titulo+' · '+q.inmueble,body='Buenos días,\n\nAdjuntamos nuestra propuesta para '+q.inmueble+'. El importe total es de '+money(q.total)+' con IVA incluido. La oferta es válida hasta el '+date(q.hasta)+'.\n\nPara aceptarla, basta con responder a este correo indicando la referencia '+q.numero+'.\n\nMuchas gracias y un saludo,';
- const f=new File([blob],link.download,{type:'application/pdf'});
- if(navigator.canShare?.({files:[f]}))preview.append(button('Compartir PDF',()=>navigator.share({files:[f],title,text:body})));
- const mail=node('a','Preparar correo en Gmail');mail.href='https://mail.google.com/mail/u/?'+new URLSearchParams({authuser:'amjfacility@gmail.com',view:'cm',fs:'1',to:q.interno.email||'',su:title,body});mail.target='_blank';mail.rel='noopener noreferrer';
- preview.append(mail,node('p','En Gmail adjunta el PDF descargado y comprueba la firma de AMJ. Después del envío, registra la referencia del correo.'))
+ const comercial=q.estado==='preparado'&&q.hasta>=data.hoy;
+ if(comercial||a==='vista'){
+ const to=comercial?q.interno.email:'amjfacility@gmail.com';
+ preview.append(button(comercial?'Solicitar borrador en Gmail':'Probar Gmail · solo AMJ',async()=>{
+ if(!to)throw Error('EMAIL');
+ if(!confirm('¿Preparar un borrador para '+to+' con este PDF? No se enviará.'))return;
+ const bytes=new Uint8Array(await blob.arrayBuffer());let s='';
+ for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const result=await api(comercial?'gmail':'gmail_prueba',{...(comercial?key(q):{}),pdf:btoa(s)});
+ status.textContent='Solicitud '+result.referencia+' · revisa el estado al actualizar la lista. No se ha enviado el correo.';
+ }),node('p',comercial?'Gmail · '+(to||'Falta el correo del contacto')+' · Revisa el borrador antes del envío.':'Una prueba interna por día, sin guardar presupuesto ni consumir numeración.'));
  }
  const frame=node('iframe');frame.title='Propuesta comercial';frame.src=url;preview.append(frame);preview.scrollIntoView({block:'start'})
  }
  async function list(){
  data=await api('listar',{});dirty=false;clear();main.replaceChildren();dlg.scrollTop=0;
  main.append(button('Nuevo presupuesto',()=>editor(),true),button('Actualizar lista',list));
+ if(data.control){const link=node('a','Control Gmail de hoy · '+data.control);link.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#search/CONTROL-AMJ-'+data.hoy;link.target='_blank';link.rel='noopener noreferrer';main.append(link)}
  if(!data.lista.length)main.append(node('p','Todavía no hay presupuestos para este cliente. Puedes previsualizar el PDF antes de guardar.'));
  for(const q of data.lista){
  const card=node('article'),expired=q.hasta<data.hoy&&['preparado','enviado'].includes(q.estado);
  card.append(node('h3',q.numero+' · '+q.titulo),node('p',q.inmueble+' · '+q.nombre+' · '+money(q.total)+' con IVA'),node('p',(q.factura?'Factura '+q.factura:expired?'Vencido':q.estado==='convertido'?'Pendiente de facturación':q.estado.toUpperCase())+' · Válido hasta '+date(q.hasta)+(q.orden?' · AMJ-'+q.orden:'')));
+ if(q.gmail){const mail=node('a',q.gmail?'Gmail · '+q.gmail.estado:'Borradores AMJ');mail.target='_blank';mail.rel='noopener noreferrer';mail.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#search/'+encodeURIComponent(q.numero);card.append(mail)}
  if(temas[q.ilustracion])card.append(node('p','Ilustración · '+temas[q.ilustracion][0]));
  card.append(button('Ver PDF',()=>view('pdf',key(q),q)),button('Duplicar como borrador',()=>editor({...q,orden:null,id:null,revision:null,hasta:null,numero:null})));
- const change=async(a,x={})=>{await api(a,{...key(q),...x});await list();if(a==='convertir'){await actualizar();status.textContent='Ingreso preparado. Usa Crear factura en el periodo de finalización. No se ha emitido ninguna factura.'}};
+ const change=async(a,x={})=>{await api(a,{...key(q),...x});await list();if(a==='aceptado'){await actualizar();status.textContent='Aceptación registrada · AMJ-'+data.lista.find(v=>v.id===q.id)?.orden}if(a==='convertir'){await actualizar();status.textContent='Ingreso preparado. Usa Crear factura en el periodo de finalización. No se ha emitido ninguna factura.'}};
  if(q.estado==='borrador')card.append(button('Editar',()=>editor(q)),button('Aprobar PDF',()=>{if(confirm('¿Cerrar la edición y preparar el PDF para el cliente? No se enviará todavía.'))return change('preparado')},true));
  if(q.estado==='preparado'||q.estado==='enviado'){
  const ev=field(card,q.estado==='preparado'?'Referencia del correo enviado':'Respuesta del cliente · fecha y referencia','','text',300);
  if(q.estado==='preparado')card.append(button('Registrar envío',()=>change('enviado',{evidencia:ev.value})));
- else for(const a of ['aceptado','rechazado'])card.append(button('Marcar '+a,()=>{if(confirm('¿Registrar el presupuesto como '+a+'?'))return change(a,{evidencia:ev.value})}))
+ else {
+ const box=node('article');card.append(box);
+ let values=()=>({}),info=()=> 'Vincular la orden AMJ-'+q.orden;
+ if(!q.orden){
+ const old=orders(box);old.options[0].text='Crear automáticamente al aceptar';
+ const entry=node('div');box.append(entry);old.onchange=()=>entry.hidden=!!old.value;
+ const asset=data.pisos.find(p=>p.codigo===q.interno.activo);
+ entry.append(node('p',asset?'Nueva orden · '+asset.codigo+' · '+asset.direccion:'Sin inmueble registrado. Vincula una orden existente o duplica la propuesta y selecciona el inmueble.'));
+ const service=field(entry,'Especialidad técnica','','select');
+ for(const name of ['Mantenimiento general','Fontanería','Electricidad','Carpintería','Cerrajería','Climatización'])opt(service,name,name);
+ const grupo=row(entry),fecha=field(grupo,'Fecha acordada','','date'),hora=field(grupo,'Hora peninsular','','time'),acceso=field(entry,'Acceso e indicaciones para el técnico','','textarea',500);
+ fecha.min=data.hoy;hora.step='1800';
+ info=()=>old.value?'Vincular AMJ-'+old.value:'Crear la orden para '+asset?.codigo+' · '+service.value+' · '+fecha.value+' '+hora.value;
+ values=()=>{if(old.value)return {orden:old.value};
+ if(!asset)throw Error('ACTIVO');if(!fecha.value||!hora.value||!hora.checkValidity())throw Error('CITA');
+ return {fecha:fecha.value,hora:hora.value,servicio:service.value,acceso:acceso.value}}
+ }
+ box.append(button('Registrar aceptación',()=>{if(ev.value.trim().length<3)throw Error('EVIDENCIA');const v=values();if(confirm('¿Registrar la aceptación de '+q.numero+'? '+info()))return change('aceptado',{...v,evidencia:ev.value})},true),
+ button('Marcar rechazado',()=>{if(confirm('¿Registrar el rechazo?'))return change('rechazado',{evidencia:ev.value})}))
+ }
  }
  if(q.estado==='aceptado'){
  if(!q.orden){const o=orders(card);card.append(button('Vincular orden',()=>{if(o.value&&confirm('¿Vincular a AMJ-'+o.value+'?'))return change('vincular',{orden:o.value})}),button('Abrir alta de orden',()=>{dlg.close();nueva()}))}
@@ -105,7 +131,7 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  const block=t=>{let a=node('article');a.append(node('h3',t));form.append(a);return a};
  const dataBox=block(q.numero||'Nueva propuesta · '+data.cliente),r=row(dataBox),soc=field(r,'Sociedad pagadora','','select');
  opt(soc,data.nif,data.cliente+' · '+data.nif);for(const s of data.sociedades)if(s.nif!==data.nif)opt(soc,s.nif,s.nombre+' · '+s.nif);soc.value=q.nif||data.nif;
- const o=orders(r,q.orden),email=field(r,'Correo del contacto (opcional)',q.interno?.email,'email'),pis=field(dataBox,'Buscar inmueble del cliente','','select');opt(pis,'','Dirección manual o de la orden');for(const x of data.pisos)opt(pis,x.codigo,x.codigo+' · '+x.direccion);
+ const o=orders(r,q.orden),email=field(r,'Correo del contacto (opcional)',q.interno?.email,'email'),pis=field(dataBox,'Buscar inmueble del cliente','','select');opt(pis,'','Dirección manual o de la orden');for(const x of data.pisos)opt(pis,x.codigo,x.codigo+' · '+x.direccion);pis.value=q.interno?.activo||'';
  const add=(parent,k,label,n,type='text',v='')=>{const f=field(parent,label,q[k]||v,type,n);f.required=true;fields[k]=f;return f};
  add(dataBox,'inmueble','Inmueble y ciudad',95);add(dataBox,'titulo','Título del trabajo',70);
  const art=field(dataBox,'Ilustración del presupuesto','','select'),label=node('p');
@@ -130,9 +156,10 @@ export async function abrir({codigo,api,pdf,actualizar,nueva}){
  const terms=block('Condiciones comerciales');add(terms,'condiciones','Qué incluye, exclusiones y requisitos de acceso',390,'textarea');add(terms,'pago','Forma de pago',120);
  form.oninput=()=>{dirty=true;clear();calc()};
  function send(pre){if(!form.reportValidity())return;
- const payload={...key(q),ilustracion:tema(),manual:!!art.value,...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()])),nif:soc.value,email:email.value,orden:o.value,lineas:lines.map(x=>({nombre:x.nombre.value.trim(),detalle:x.detalle.value.trim(),cantidad:+x.cantidad.value,precio:+x.precio.value,coste:x.coste.value===''?null:+x.coste.value}))};
+ const payload={...key(q),ilustracion:tema(),manual:!!art.value,...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()])),activo:pis.value,nif:soc.value,email:email.value,orden:o.value,lineas:lines.map(x=>({nombre:x.nombre.value.trim(),detalle:x.detalle.value.trim(),cantidad:+x.cantidad.value,precio:+x.precio.value,coste:x.coste.value===''?null:+x.coste.value}))};
+ if(pre==='comprobar')return api('comprobar',payload).then(v=>{status.textContent='Inmueble verificado · '+v.cliente+' · '+v.codigo+' · '+v.pagador+' · '+money(v.total)+'. Falta la cita al aceptar. Sin alta ni envío.'});
  if(pre)return view('vista',payload);return api('guardar',payload).then(list)}
- form.append(button('Vista previa PDF',()=>send(true)),button('Guardar borrador',()=>send(false),true),button('Volver',()=>{if(!dirty||confirm('¿Volver sin guardar?'))return list()}))
+ form.append(button('Comprobar inmueble para el alta',()=>send('comprobar')),button('Vista previa PDF',()=>send(true)),button('Guardar borrador',()=>send(false),true),button('Volver',()=>{if(!dirty||confirm('¿Volver sin guardar?'))return list()}))
  }
  try{await list()}catch{status.textContent='No se pudo consultar la lista de presupuestos.'}
 }

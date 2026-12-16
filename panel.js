@@ -1064,7 +1064,7 @@ function finBloque(C){
   if(ym<C.hoyM) top.append(ingMini('Siguiente ›',()=>{ finMes[C.cod]=mesMas(ym,1); renderSec() }));
   top.append(ingMini('Presupuestos',async()=>{
     try{
-      const {abrir}=await import(location.pathname.includes('/beta/')?'../facturas/presupuestos.mjs?v=20261216b':'./facturas/presupuestos.mjs?v=20261216b');
+      const {abrir}=await import(location.pathname.includes('/beta/')?'../facturas/presupuestos.mjs?v=20261216c':'./facturas/presupuestos.mjs?v=20261216c');
       await abrir({codigo:C.cod,nueva:nwOpen,api:(p_accion,p_datos)=>rpcW('amj_admin_presupuestos',{p_cliente:C.cod,p_accion,p_datos}),
         pdf:async(p_accion,p_datos)=>{
           const r=await fetch(SB+'/functions/v1/amj-finance-presupuestos',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify({p_cliente:C.cod,p_accion,p_datos})});
