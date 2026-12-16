@@ -171,6 +171,75 @@
   }
 
   /* ---------- Gestión de órdenes ---------- */
+  const eurosSP = n => Number.isInteger(n) ? (n/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'}) : 'Pendiente';
+  async function financeSP(id, datos) {
+    const c=modal('FINANCE · Spotahome · Pruebas');
+    c.append(E('div',{class:'nota',text:'Consultando el expediente…'}));
+    try {
+      const rows=await llamar('amj_admin_finance_sp',{p:datos||{}});
+      c.replaceChildren(E('p',{text:'Piloto sin validez fiscal. Las operaciones de prueba quedan fuera de ingresos, banco, pagos y envíos.'}));
+      if(!rows.length) c.append('Sin órdenes de prueba.');
+      for(const r of rows.filter(x=>!id||x.orden===id)){
+        const box=E('section',{class:'ord',style:'display:block;overflow-wrap:anywhere'});
+        c.append(box);
+        const line=(k,v)=>box.append(E('div',{style:'margin:6px 0'},E('strong',{text:k+' · '}),String(v)));
+        const button=(t,fn)=>E('button',{class:'bt',text:t,onclick:fn});
+        const stages=['Garantía registrada','Presupuesto de prueba','Aceptación simulada','Ejecución simulada','Proforma pendiente de cobro','Conciliado en Stripe TEST'];
+        box.append(E('div',{class:'t'},E('b',{text:'AMJ-'+r.ref}),E('span',{text:stages[r.fase]})));
+        line('Solicitud',r.solicitud+' · '+r.fecha);
+        line('Propietario de prueba',r.detalle.nombre+' · '+r.detalle.direccion);
+        line('Trabajo',r.detalle.trabajo);
+        line('Condiciones revisadas',fmt(r.revision));
+        line('Garantía inicial',eurosSP(r.garantia)+' · '+r.estado+(r.estado==='autorizado'?' · vence '+fmt(r.vence):''));
+        const details=E('details',{},E('summary',{text:'Reserva e historial'}),E('p',{text:r.reserva}));
+        for(const h of r.historial||[])details.append(E('div',{text:fmt(h.fecha)+' · '+h.accion.replaceAll('_',' ')}));
+        box.append(details);
+        if(!r.coherente||r.devuelto){line('Revisión necesaria','Comprueba la vinculación o la devolución antes de continuar.');continue}
+        if(!id){box.append(button('Abrir expediente AMJ-'+r.ref,()=>financeSP(r.orden)));continue}
+        if(r.fase){
+          line(r.fase>=4?'Proforma sin validez fiscal':'Presupuesto',r.doc.numero+' · '+r.minutos+' min · sin materiales');
+          line('Base',eurosSP(r.base)+' + '+eurosSP(r.total-r.base)+' de IVA (21 %)');
+          line('Total',eurosSP(r.total));
+          line('Coste técnico supuesto',eurosSP(r.coste));
+          line('Margen antes de comisión',eurosSP(r.base-r.coste));
+        }
+        if(r.fase===5){
+          line('Cobro TEST',eurosSP(r.total)+' · '+r.cargo);
+          line('Comisión Stripe TEST',eurosSP(r.comision));
+          line('Neto Stripe TEST',eurosSP(r.neto)+' · '+r.movimiento);
+          line('Margen simulado sin IVA',eurosSP(r.margen));
+          line('Saldo de la proforma',eurosSP(0));
+        }else{
+          const args={orden:id,total:r.total,accion:['presupuesto','aceptacion_simulada','ejecucion_simulada','proforma'][r.fase]};
+          const min=E('input',{type:'number',min:1,max:120,step:1,required:true});
+          const cost=E('input',{type:'number',min:0,max:9999.99,step:0.01,required:true});
+          if(!r.fase)box.append(campo('Minutos previstos de reparación (1–120)',min),campo('Coste técnico supuesto en euros, sin IVA',cost));
+          const error=E('p',{role:'alert',style:'color:#922'});
+          const next=button(['Preparar presupuesto TEST','Simular aceptación del presupuesto','Simular ejecución sin desplazamiento','Generar proforma TEST','Capturar y conciliar '+eurosSP(r.total)+' en Stripe TEST'][r.fase],async()=>{
+            next.disabled=true;
+            try{
+              if(!r.fase){
+                if(!min.reportValidity()||!cost.reportValidity())return;
+                args.minutos=min.valueAsNumber;args.coste=Math.round(cost.valueAsNumber*100);
+              }
+              if(r.fase===4){
+                const s=sesion();
+                if(!s?.access_token)throw Error('Sesión caducada');
+                const res=await fetch(PROD.url+'/functions/v1/amj-sp-finance-test',{method:'POST',headers:{apikey:PROD.clave,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json'},body:JSON.stringify({orden:id,total:r.total}),redirect:'error'});
+                const out=await res.json();
+                if(!res.ok||out.ok!==true)throw Error('Cierre pendiente de verificar · '+(out.error||res.status)+'. Actualiza y reintenta con la misma orden.');
+                await financeSP(id);
+              }else await financeSP(id,args);
+            }catch(e){error.textContent=msg(e)}finally{next.disabled=false}
+          });
+          box.append(next,error);
+        }
+        box.append(E('button',{class:'bt s',text:'Actualizar expediente',onclick:()=>financeSP(id)}));
+      }
+      if(id)c.append(E('button',{class:'bt s',text:'Todos los expedientes Spotahome',onclick:()=>financeSP()}));
+    } catch(e){c.replaceChildren(E('div',{class:'err',text:msg(e)}),E('button',{class:'bt s',text:'Volver a consultar',onclick:()=>financeSP(id)}))}
+  }
+  const pilotoSP=o=>/\[PRUEBA SPOTAHOME /i.test(o.description||'');
   async function gestionar(filtro = 'sin_tecnico') {
     const c = modal('Gestión de órdenes');
     const tabs = E('div', { class: 'tabs', role: 'tablist' }, [['sin_tecnico', 'Sin técnico'], ['abiertas', 'Abiertas'], ['todas', 'Todas']].map(([v, t]) =>
@@ -178,10 +247,12 @@
     const lista = E('div', {}, E('div', { class: 'nota', text: 'Cargando órdenes…' }));
     c.append(E('div', { style: 'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap' }, tabs, E('button', { class: 'bt', text: '+ Nueva orden', onclick: nuevaOrden })), lista);
     try {
-      const filas = await llamar('amj_admin_orders', { p_filter: filtro, p_limit: 50 });
+      const todas=await llamar('amj_admin_orders',{p_filter:filtro,p_limit:100});
+      const filas=todas.filter(o=>filtro==='todas'||!pilotoSP(o));
       if (!filas.length) { lista.replaceChildren(E('div', { class: 'nota', text: 'No hay órdenes en esta vista.' })); return; }
       lista.replaceChildren(...filas.map((o) => {
         const acc = E('div', { class: 'acc' });
+        if(pilotoSP(o))return E('div',{class:'ord'},E('b',{text:'AMJ-'+o.reference+' · Spotahome TEST · Asignación bloqueada'}),E('button',{class:'bt s',text:'Ver en FINANCE',onclick:()=>financeSP(o.id)}));
         if (ASIGNABLES.has(o.status)) acc.append(E('button', { class: 'bt', text: o.technician_id && o.status !== 'rejected' ? 'Cambiar técnico' : 'Asignar técnico', onclick: () => asignar(o, () => gestionar(filtro)) }));
         disponibles(o.status).forEach((a) => acc.append(E('button', { class: 'bt s', text: ACCIONES[a][0], onclick: () => accion(o, a, () => gestionar(filtro)) })));
         return E('div', { class: 'ord' },
@@ -193,6 +264,7 @@
   }
 
   async function asignar(o, volver) {
+    if(pilotoSP(o))return financeSP(o.id);
     const c = modal('Asignar técnico · AMJ-' + o.reference);
     const sel = E('select', {}, E('option', { value: '', text: 'Cargando técnicos…' }));
     const clase = E('select', {}, E('option', { value: 'maintenance', text: 'Mantenimiento' }), E('option', { value: 'specialized', text: 'Trabajo especializado (pide presupuesto)' }));
@@ -263,7 +335,7 @@
       const g = E('button', { class: (nuevo.className || '') + ' gestion-btn', id: 'gestion-btn', text: 'Gestionar órdenes', onclick: () => gestionar('sin_tecnico') });
       nuevo.after(g);
     }
-    window.AMJGestion = { nuevaOrden, gestionar, asignar, accion };
+    window.AMJGestion = { financeSP, nuevaOrden, gestionar, asignar, accion };
     return true;
   }
   if (!conectar()) { const t = setInterval(() => { if (conectar()) clearInterval(t); }, 300); setTimeout(() => clearInterval(t), 60000); }

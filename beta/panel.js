@@ -648,7 +648,11 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   if(o.tags.length){ const tg=el('div','tags'); tg.style.marginTop='12px'; o.tags.forEach(([k,l])=>tg.append(el('span','tag tg-'+k,l))); c.append(tg) }
   if(o.report){ const r=el('div','note'); r.style.whiteSpace='pre-wrap'; r.textContent='Informe del técnico:\n'+o.report; c.append(r) }
   const extra=el('div','dx'); c.append(extra,controlPagos(o));
-  c.append(el('div','note','Las acciones (asignar, cancelar, ajustar horas) se hacen de momento desde la app.'));
+  if(o.test&&/\[PRUEBA SPOTAHOME /i.test(o.work||'')){
+    c.append(el('div','note','Spotahome TEST · Asignación bloqueada. Sin desplazamiento.'));
+    const sp=el('button','out','Abrir en FINANCE · Spotahome');
+    sp.onclick=()=>{closeDr();window.AMJGestion.financeSP(o.id)};c.append(sp)
+  }else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
 function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null }
 
@@ -2221,6 +2225,10 @@ const SECS={
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
    const CL=finDatos(), out=[finPrevision(CL)];
+   if(window.AMJGestion?.financeSP){
+     const sp=el('button','out','Spotahome · Expedientes de prueba');
+     sp.onclick=()=>window.AMJGestion.financeSP();out.push(sp);
+   }
    if(CL.length){
      const porCodigo=new Map(CL.map(c=>[c.cod,c]));
      const clientes=CL.map(c=>({codigo:c.cod,nombre:c.fi.nombre||c.cod}));
