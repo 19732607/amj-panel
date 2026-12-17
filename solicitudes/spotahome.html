@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta name="referrer" content="no-referrer"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; connect-src https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_visita_admin https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_bandeja; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; connect-src https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_visita_admin https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_bandeja https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_emitir_enlace; form-action 'none'; base-uri 'none'">
 <title>AMJ Maintenance · Spotahome</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#152f45;font:16px/1.48 Arial,sans-serif;--cyan:#43dfef;--navy:#092f49;--muted:#476076}
@@ -52,12 +52,13 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(31px,4vw,47px);letter-spacing:-1.6px;line
 </main><script>
 const $=id=>document.getElementById(id);
 async function request(op,p){
- if(location.origin!=='https://19732607.github.io'||!['entrada','bandeja'].includes(op))throw Error('session');
+ if(location.origin!=='https://19732607.github.io'||!['entrada','bandeja','enlace'].includes(op))throw Error('session');
  const k='amj.panel.session';
  const auth=JSON.parse(localStorage.getItem(k)||sessionStorage.getItem(k)||'null');
  if(!auth?.access_token||auth.expires_at<Date.now())throw Error('session');
- const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/'+(op==='entrada'?'amj_sp_visita_admin':'amj_sp_bandeja'),{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},body:JSON.stringify({p}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+ const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/'+(op==='entrada'?'amj_sp_visita_admin':op==='enlace'?'amj_sp_emitir_enlace':'amj_sp_bandeja'),{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},body:JSON.stringify(op==='enlace'?{p_ref:p}:{p}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
  const r=await res.json();
+ if(op==='enlace'){if(res.ok&&/^https:\/\/amjmaintenance\.es\/contratar\.html#sp=[0-9a-f]{64}$/.test(r?.url||''))return r;throw Error(res.status===401||r?.message==='ACCESS_DENIED'?'session':r?.message||'error')}
  if(!res.ok)throw Error(res.status===401||r.message==='ACCESS_DENIED'?'session':r.message==='CONFLICTO'?'conflict':r.message==='FECHA'?'expired':'error');
  if(op==='bandeja'&&r.prueba===true&&Array.isArray(r.avisos))return r.avisos;
  if(!r.prueba||!/^[a-f0-9]{64}$/.test(r.clave))throw Error();
@@ -156,6 +157,26 @@ function tarjeta(a){
  head.append(nodo('h3',a.nombre),nodo('span',a.piloto?'Nuevo aviso de prueba':'Nuevo aviso de Gmail','spState spPending'));
  item.append(head,nodo('p',[a.direccion,a.datos.cp,a.datos.ciudad].filter(Boolean).join(' · ')),nodo('p',a.trabajo),nodo('p',[a.ref,a.datos.fecha||'Fecha por confirmar',a.datos.franja==='am'?'Mañana':a.datos.franja==='pm'?'Tarde':'Franja por confirmar'].join(' · '),'spMeta'));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail)){const mail=nodo('a','Abrir correo original');mail.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail;mail.target='_blank';mail.rel='noopener noreferrer';actions.append(mail)}
+ if(!a.piloto&&/^SP-[0-9a-f]{16}$/.test(a.ref||'')){
+  // Enlace de contratación (vía ordinaria). Solo se muestra una vez: AMJ lo copia y lo envía al propietario.
+  const em=nodo('button','Crear enlace de contratación');em.type='button';
+  const out=nodo('p',null,'spMeta');out.setAttribute('role','status');
+  em.onclick=async()=>{
+   if(!confirm('Se creará un enlace de contratación para '+a.ref+'. Válido 72 h y un solo uso; anula el anterior. ¿Continuar?'))return;
+   em.disabled=true;out.textContent='Creando enlace…';
+   try{
+    const r=await request('enlace',a.ref);
+    const url=nodo('a',r.url);url.href=r.url;url.target='_blank';url.rel='noopener noreferrer';
+    const cp=nodo('button','Copiar enlace de contratación');cp.type='button';
+    cp.onclick=async()=>{try{await navigator.clipboard.writeText(r.url);cp.textContent='Enlace copiado'}catch{cp.textContent='Selecciona el enlace y cópialo'}};
+    out.replaceChildren(nodo('span','Válido hasta '+new Date(r.caduca).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' (Madrid). Cópialo ahora: no se vuelve a mostrar. '),url,cp);
+   }catch(e){
+    const m={session:'Vuelve al panel e inicia sesión como administrador.',CANAL_CERRADO:'La contratación de Spotahome aún no está abierta.',RESERVA_ACTIVA:'Esta solicitud ya tiene una reserva en curso.',SOLICITUD_DE_PRUEBA:'Es una solicitud de prueba: no admite contratación.',SOLICITUD:'No se encuentra la solicitud. Pulsa Actualizar.'};
+    out.textContent=m[e.message]||'No se ha podido crear el enlace. Inténtalo de nuevo.';
+   }finally{em.disabled=false}
+  };
+  actions.append(em);item.append(actions,out);return item;
+ }
  item.append(actions);return item;
  }
  const activo=/^[a-f0-9]{64}$/.test(a.clave||'')&&Date.parse(a.expira)>Date.now();
