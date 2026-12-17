@@ -162,7 +162,7 @@ function tarjeta(a){
   const em=nodo('button','Crear enlace de contratación');em.type='button';
   const out=nodo('p',null,'spMeta');out.setAttribute('role','status');
   em.onclick=async()=>{
-   if(!confirm('Se creará un enlace de contratación para '+a.ref+'. Válido 72 h y un solo uso; anula el anterior. ¿Continuar?'))return;
+   if(!confirm('Se creará un enlace de contratación para '+a.ref+'. Válido 72 h y un solo uso; anula el anterior.\n\nEl propietario solo podrá elegir una fecha laborable de los próximos 5 días (límite del bloqueo de tarjeta): si la visita es más tarde, crea el enlace más cerca de la fecha. ¿Continuar?'))return;
    em.disabled=true;out.textContent='Creando enlace…';
    try{
     const r=await request('enlace',a.ref);
