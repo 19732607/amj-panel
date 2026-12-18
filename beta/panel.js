@@ -1369,8 +1369,116 @@ function resumenCierre(c){
  const diferencia=c.cierre-c.apertura-abonos+cargos;
  return {diferencia,ok:n===c.numero&&abonos===c.abonos&&cargos===c.cargos&&diferencia===0,pendientes:c.filas.filter(f=>!f.doc&&!f.gasto).length};
 }
+function finDocApi(p_accion,p_datos={}){
+ return (['listar','archivo','descargar'].includes(p_accion)?rpc:rpcW)('amj_admin_documental',{p_accion,p_datos})
+}
+async function finDocDescargar(id){
+ const r=await finDocApi('descargar',{id});if(!session)return;
+ const a=el('a'),url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0))],{type:'application/pdf'}));a.href=url;a.download='Factura-'+id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
+}
+function finDocImporte(d){
+ if(!d||d.total_original_ct==null)return 'Revisar';
+ return d.moneda==='USD'?new Intl.NumberFormat('es-ES',{style:'currency',currency:'USD'}).format(d.total_original_ct/100):eur(d.total_original_ct/100)
+}
+function finDocPagos(d){
+ const p=d?.pagos||[],origen={tecnico:'Técnico pagado',extracto:'Extracto',historico:'Tesorería anterior'};
+ return p.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+(origen[x.origen]||x.origen)).join(' / ')
+}
+function finDocListo(d){
+ if(!d||!d.disponible||d.confirmado||d.ambiguo||!d.pagos?.length)return false;
+ const suma=d.pagos.reduce((n,x)=>n+Number(x.ct),0);
+ return d.moneda==='EUR'?suma===Number(d.total_original_ct):d.moneda==='USD'&&d.pagos.length===1&&Number(d.total_original_ct)>0
+}
+
+function finBandeja(panel){
+ const box=el('div','card'),estado=el('p'),tabla=el('div'),archivo=el('div'),input=el('input');
+ const api=(p_accion,p_datos={})=>(p_accion==='listar'||p_accion==='descargar'?rpc:rpcW)('amj_admin_bandeja',{p_accion,p_datos});
+ input.type='file';input.accept='application/pdf';input.multiple=true;input.setAttribute('aria-label','Seleccionar facturas PDF');
+ let desde=0,desdeArchivo=0;
+ const accion=(nombre,fn)=>{const boton=ingMini(nombre,async()=>{boton.disabled=true;try{await fn()}catch(e){estado.textContent=/IMPORTE_NO_COINCIDE|PAGOS_CAMBIARON|REVISAR_EVIDENCIA|YA_VINCULADO/.test(e.message)?'El vínculo no se ha confirmado: revisa los pagos y actualiza la bandeja.':'Operación sin confirmar. Actualiza la bandeja y revisa los datos.'}finally{boton.disabled=false}});return boton};
+ async function cargar(){
+ const docs=await api('listar',{desde});if(!session)return;
+ let revisiones=new Map(),apiNueva=false;
+ try{const vs=await finDocApi('listar',{ids:docs.map(d=>d.id)});if(!session)return;revisiones=new Map(vs.map(v=>[v.id,v]));apiNueva=true}catch{estado.textContent='Vinculación ampliada no disponible. El circuito ordinario sigue accesible.'}
+ tabla.replaceChildren(card('Documentos recibidos',['Origen','Factura','Total','Contraste bancario','Acciones'],docs.map(d=>{
+ const origen=el('div'),acciones=el('div'),info=el('div'),lista=d.cruces||[],ok=lista.filter(x=>x.apto),revision=revisiones.get(d.id),pagos=revision?.pagos||[];
+ if(d.mensaje&&/^[a-f0-9]{12,32}$/.test(d.mensaje)){
+ const link=el('a',null,'Abrir en Gmail');link.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+d.mensaje;link.target='_blank';link.rel='noopener noreferrer';origen.append(link)
+ }else origen.append('Carga manual');
+ origen.append(src(d.nombre));
+ info.append(d.emisor||'Falta identificar emisor',src([d.numero,d.fecha&&fechaTxt(d.fecha)].filter(Boolean).join(' · ')));
+ if(d.base_ct!=null&&d.iva_ct!=null)info.append(src('Base '+eur(d.base_ct/100)+' · IVA '+eur(d.iva_ct/100)));
+ if(d.archivo)acciones.append(accion('Descargar original',async()=>{
+ const r=await api('descargar',{id:d.id});if(!session)return;
+ const a=el('a'),url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0))],{type:'application/pdf'}));a.href=url;a.download='Factura-'+d.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
+ }));
+ if(!d.mensaje){
+ const form=el('details');form.append(el('summary',null,'Datos del PDF'));
+ const campo=(titulo,v,tipo='text')=>{const x=el('input');x.type=tipo;x.placeholder=titulo;x.setAttribute('aria-label',titulo);x.value=v||'';form.append(x);return x};
+ const e=campo('Emisor tal como aparece en el gasto',d.emisor),n=campo('N.º factura',d.numero),f=campo('Fecha',d.fecha,'date'),t=campo('Total con IVA',d.total_ct?d.total_ct/100:'');
+ form.append(accion('Buscar pago',async()=>{if(!e.value.trim()||!n.value.trim()||!f.value||!/^\d+([.,]\d{1,2})?$/.test(t.value.trim())){estado.textContent='Revisa emisor, número, fecha e importe.';return}
+ await api('datos',{id:d.id,emisor:e.value,numero:n.value,fecha:f.value,total_ct:Math.round(Number(t.value.replace(',','.'))*100)});await cargar()}));acciones.append(form)
+ }
+ if(apiNueva&&revision?.disponible&&d.total_ct==null&&d.mensaje&&d.numero&&d.archivo){
+ const detalles=el('details');detalles.append(el('summary',null,'Factura en USD (importe del PDF)'));
+ const campo=el('input');campo.type='text';campo.inputMode='decimal';campo.setAttribute('aria-label','Total original en dólares');campo.placeholder='Total USD';campo.value=revision.moneda==='USD'?String(revision.total_original_ct/100):'';
+ detalles.append(campo,accion('Registrar moneda original',async()=>{
+   const value=campo.value.trim().replace(',','.');
+   if(!/^\d+(\.\d{1,2})?$/.test(value)||Number(value)<=0){estado.textContent='Introduce el importe en USD que figura en el PDF.';return}
+   if(!confirm('¿Confirmas que has comprobado el PDF original y el total está en dólares? No se creará ningún gasto ni se convertirá a euros.'))return;
+   await finDocApi('anotar_usd',{id:d.id,total_original_ct:Math.round(Number(value)*100),confirmo:true});await cargar()
+ }));acciones.append(detalles)
+ }
+ if(finDocListo(revision))acciones.append(accion('Confirmar vínculo documental',async()=>{
+   if(!confirm('¿Has cotejado el original con estos pagos? '+finDocPagos(revision)+'. Solo se vincula documentación: no se emite otro pago ni se crea otro gasto.'))return;
+   const r=await finDocApi('confirmar',{id:d.id,pagos:pagos.map(x=>x.id),confirmo:true});if(!r.ok)throw Error('REVISAR_EVIDENCIA');await refrescarDetalleBanco()
+ }));
+ if(!pagos.length&&ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
+ if(!confirm('¿Adjuntar este PDF a '+ok[0].nota+' del '+fechaTxt(ok[0].fecha)+' por '+eur(ok[0].ct/100)+'? El cotejo queda pendiente.'))return;
+ await api('vincular',{id:d.id,clave:ok[0].clave});await refrescarDetalleBanco()
+ }));
+ const detalle=lista.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+x.nota).join(' / ');
+ const contraste=pagos.length?(finDocListo(revision)?'Propuesta documental · ':revision.ambiguo?'Coincidencia ambigua · ':'Pendiente de cuadrar · ')+finDocPagos(revision):revision?.moneda==='USD'?'Pendiente de cargo EUR identificado':null;
+ return [origen,info,revision?.moneda==='USD'?finDocImporte(revision):d.total_ct?eur(d.total_ct/100):'Revisar',contraste||(d.pagado?'Pago de técnico ya conciliado · '+fechaTxt(d.pagado):!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle),acciones]
+ }),'Sin documentos recibidos.'));
+ if(desde)tabla.append(accion('Anteriores',async()=>{desde-=100;await cargar()}));
+ if(docs.length===100)tabla.append(accion('Siguientes',async()=>{desde+=100;await cargar()}));
+ if(apiNueva)await cargarArchivo()
+ }
+ async function cargarArchivo(){
+ try{
+ const docs=await finDocApi('archivo',{desde:desdeArchivo});if(!session)return;
+ const det=el('details');det.append(el('summary',null,'Archivo de vínculos documentales'+(docs.length?' · '+docs.length:'') ));
+ det.append(card('Documentación vinculada',['Factura','Total original','Pagos existentes','Estado','Original'],docs.map(d=>{
+   const a=accion('Descargar PDF',()=>finDocDescargar(d.id));
+   return [[d.emisor,d.numero,d.fecha&&fechaTxt(d.fecha)].filter(Boolean).join(' · '),finDocImporte(d.documental),finDocPagos(d.documental),d.documental.vigente?'Vinculado · cotejado':'Revisar cambio en apunte',a]
+ }),'Aún no hay documentos vinculados por este mecanismo.'));
+ if(desdeArchivo)det.append(accion('Anteriores',async()=>{desdeArchivo-=100;await cargarArchivo();archivo.firstElementChild.open=true}));
+ if(docs.length===100)det.append(accion('Siguientes',async()=>{desdeArchivo+=100;await cargarArchivo();archivo.firstElementChild.open=true}));
+ archivo.replaceChildren(det)
+ }catch{archivo.replaceChildren(src('Archivo documental no disponible. Reintenta al actualizar la bandeja.'))}
+ }
+ const subir=accion('Cargar lote',async()=>{
+ const files=Array.from(input.files);if(!files.length){estado.textContent='Selecciona uno o varios PDF.';return}
+ let nuevos=0,duplicados=0;const fallos=[];input.disabled=true;
+ try{for(const f of files){if(!session)return;try{
+ estado.textContent='Leyendo '+f.name;if(!f.size||f.size>5242880)throw Error();
+ const bytes=new Uint8Array(await f.arrayBuffer());let raw='';
+ for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ const r=await api('subir',{nombre:f.name,pdf:btoa(raw)});if(r.id)nuevos++;else duplicados++
+ }catch{fallos.push(f.name)}}}finally{input.disabled=false}
+ estado.textContent=nuevos+' nuevos · '+duplicados+' duplicados'+(fallos.length?' · Revisar '+fallos.join(', '):'');input.value='';desde=0;await cargar()
+ });
+ estado.setAttribute('role','status');
+ box.append(el('h3',null,'Bandeja automática de facturas'),src('Gmail y carga múltiple de PDF de hasta 5 MB por archivo. El cruce propone pagos pendientes del mismo emisor. Comprueba el original antes de verificarlo en Facturas recibidas.'),input,subir,accion('Actualizar bandeja',async()=>{desde=0;await cargar()}),estado,tabla,archivo);panel.append(box);
+ cargar().catch(()=>{estado.textContent='Bandeja no disponible. El cierre bancario se mantiene accesible.'})
+}
 function finSoporte(m){
  const cel=el('div'),estado=el('p'),s=m.soporte;
+ if(m.documental){
+ const d=m.documental;cel.append(src([d.emisor,d.numero,d.fecha&&fechaTxt(d.fecha),finDocImporte(d)].filter(Boolean).join(' · ')),
+ ingMini('Descargar PDF',async()=>{try{await finDocDescargar(d.id)}catch{estado.textContent='No se pudo recuperar el PDF original.'}}),estado);return cel
+ }
  const accion=async(tipo,datos,b)=>{
    b.disabled=true;estado.textContent='Comprobando…';
    try{
@@ -1412,16 +1520,17 @@ function finSoporte(m){
  cel.append(estado);return cel
 }
 function finDocumentos(c,panel){
- const lista=c.filas.filter(m=>m.gasto&&m.ct<0&&m.clave&&(/factura recibida/i.test(m.nota||'')||m.soporte));
+ const lista=c.filas.filter(m=>m.ct<0&&m.clave&&(m.documental||(m.gasto&&(/factura recibida/i.test(m.nota||'')||m.soporte))));
  if(!lista.length)return;
- const sin=lista.filter(m=>!m.soporte?.verificado),det=el('details');
+ const sin=lista.filter(m=>m.documental?!m.documental.vigente:!m.soporte?.verificado),det=el('details');
  det.append(el('summary',null,'Facturas recibidas · '+sin.length+' por comprobar · '+eur(sin.reduce((n,m)=>n-m.ct,0)/100)));
- det.append(src('El pago ya está registrado. Adjuntar y comprobar el original no genera otro gasto. Solo se admite una factura por cargo y hasta 5 MB por PDF.'));
- det.append(card('Documentación del cierre',['N.º','Fecha','Proveedor','Importe','Control','Factura'],lista.map(m=>['#'+m.num,fechaTxt(m.fecha),m.proveedor||m.concepto,eur(-m.ct/100),m.soporte?.verificado?'Verificada':m.soporte?'Falta cotejo':'Falta PDF',finSoporte(m)])));
+ det.append(src('El pago ya está registrado. Adjuntar y comprobar el original no genera otro gasto. El archivo conserva el original, incluso cuando una factura corresponde a varios cargos. Hasta 5 MB por PDF.'));
+ det.append(card('Documentación del cierre',['N.º','Fecha','Proveedor','Importe','Control','Factura'],lista.map(m=>['#'+m.num,fechaTxt(m.fecha),(m.proveedor||m.concepto)+' · '+(m.nota||''),eur(-m.ct/100),m.documental?(m.documental.vigente?'Vinculado · cotejado':'Revisar cambio en apunte'):m.soporte?.verificado?'Verificada':m.soporte?'Falta cotejo':'Falta PDF',finSoporte(m)])));
  panel.append(det)
 }
 function vistaCierresBanco(panel,d){
  panel.replaceChildren();
+ finBandeja(panel);
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
  const dinero=v=>v==null?'Sin dato':eur(v);
  panel.append(card('Santander · última lectura guardada',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)])));
@@ -1448,6 +1557,7 @@ function vistaCierresBanco(panel,d){
        if(m.doc&&/^[a-f0-9]{12,24}$/.test(m.fuente)){
          const a=el('a',null,m.doc);a.href='https://mail.google.com/mail/u/0/#all/'+m.fuente;a.target='_blank';a.rel='noopener noreferrer';celda.append(a,src(m.nota));
        }else if(m.gasto)celda.textContent=m.nota;else if(m.ct<0&&m.clave)clasificarApunte(m,celda);else celda.textContent=m.doc||'Pendiente';
+       if(m.documental)celda.append(src(m.documental.vigente?'PDF vinculado · '+finDocImporte(m.documental):'Revisar vínculo documental'));
        return [m.num?'#'+m.num:'—',fechaTxt(m.fecha),m.concepto,f(m.ct),celda];
      })));panel.append(det);
    }
