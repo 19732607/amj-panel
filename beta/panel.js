@@ -2818,6 +2818,15 @@ function finExpedienteReal(ref){
         ['Estado',etapas[o.estado_operativo]||o.estado_operativo],['Cita',fecha(o.cita_confirmada)],['Salida',fecha(o.salida_at)],['Inicio',fecha(o.llegada_at)],['Cierre',fecha(o.cierre_at)],
         ['Fotos verificadas',String(o.fotos_verificadas||0)],['Parte registrado',o.parte_registrado?'Sí':'No'],['Materiales',String(o.materiales_registrados||0)],
         ['Próxima etapa',String(o.siguiente_accion||'').replaceAll('_',' ')]]));
+     // Plan Director: control de ejecución calculado por el servidor, no por confirmación verbal.
+     const validacion=x.validacion_automatica;
+     if(validacion&&Array.isArray(validacion.controles)){
+       const nombresHito={asignacion:'Asignación acreditada',recepcion_y_aceptacion:'Recepción y aceptación',en_camino:'En camino',inicio:'Inicio',fotos_almacenadas:'Fotografías registradas y presentes',fotos_antes_despues:'Fotografías antes / después',informe:'Informe técnico',cierre:'Cierre y tiempo'};
+       const nombresControl={verificado:'Verificado',no_acreditado:'No acreditado',pendiente:'Pendiente',no_ejercitado:'No ejercitado',cita_confirmada_por_via_alternativa:'Cita confirmada por vía alternativa',clasificacion_declarada_no_validacion_visual:'Clasificación declarada; sin verificación visual'};
+       const datosControl=h=>[h.revision!=null?'R'+h.revision:null,h.fecha?fecha(h.fecha):null,h.verificadas!=null?h.verificadas+' de '+h.registradas+' · '+h.huellas_distintas+' huellas distintas':null,h.antes_declaradas!=null?'Antes: '+h.antes_declaradas+' / Después: '+h.despues_declaradas:null,h.palabras!=null?h.palabras+' palabras':null,h.segundos!=null?h.segundos+' segundos':null,h.nota||null].filter(Boolean).join(' · ');
+       body.append(card('Validación automática · evidencia técnica',['Control','Resultado','Evidencia'],validacion.controles.map(h=>[nombresHito[h.hito]||h.hito,nombresControl[h.estado]||h.estado,datosControl(h)||'—'])));
+       body.append(src(validacion.nota||'Validación calculada desde datos del servidor. No acredita por sí sola el contenido visual de las fotografías.'));
+     }
      (x.solicitudes_sp||[]).forEach(s=>body.append(card('Solicitud '+s.expediente,['Hito','Fecha / estado'],[['Recepción',fecha(s.solicitud_at)],['Alta',fecha(s.registrada_at)],['Enlace',fecha(s.enlace_at)],['Contratación',fecha(s.enlace_usado_at)],['Etapa',fases[s.etapa]||s.etapa]])));
      body.append(card('Eventos de la app',['Revisión','Acción','Fecha Madrid','Actor registrado'],(x.eventos||[]).map(e=>[String(e.revision),acciones[e.accion]||e.accion,fecha(e.fecha),e.actor||'—'])));
      body.append(card('Honorarios del técnico · datos de FINANCE',['Concepto','Verificado'],[
