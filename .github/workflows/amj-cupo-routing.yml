@@ -2,7 +2,7 @@ name: AMJ Panel weekly quota routing
 on:
   push:
     branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**', 'claude/beta-materiales-cliente', 'claude/pasar-beta-al-principal', 'claude/alertas-acciones', 'claude/alertas-visto-local']
-    paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml']
+    paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml','qa/finance-expedientes.test.cjs']
 permissions:
   contents: read
 jobs:
@@ -55,3 +55,4 @@ jobs:
           { const h=fs.readFileSync('index.html','utf8'); assert(!h.includes('../')); assert(!h.includes('ensayo-banda">BETA')); assert(!h.includes('./beta/')); }
           console.log('PASS syntax and single authoritative PDF path in both Panel versions');
           JS
+          node qa/finance-expedientes.test.cjs
