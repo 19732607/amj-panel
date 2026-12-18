@@ -92,7 +92,8 @@ function simulate(a){
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
- const st=a.conciliada?'Prueba conciliada':a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
+ const real=!!a.reserva_real,realStates={awaiting_technician:'Pendiente de técnico',scheduled:'Cita confirmada',on_way:'En camino',in_progress:'En ejecución',pending_review:'Pendiente de revisión',completed:'Orden terminada',cancelled:'Orden cancelada'};
+ const st=real?(a.orden?(realStates[a.estado_operativo_real]||'Orden real · '+(a.estado_operativo_real||'Estado pendiente de comprobar')):'Reserva real · '+(a.estado_reserva_real||'Estado pendiente de comprobar')):a.conciliada?'Prueba conciliada':a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
  c.id='aviso-'+a.ref;
  const title=make('strong',a.nombre+(a.gmail?(a.tipo_cliente==='individual'?' · Particular':''):' · Prueba interna'));
  bar.append(title,make('span',st,'sp-status'));
@@ -102,9 +103,9 @@ function card(a){
  if(a.asignacion)c.append(make('strong','Técnico del piloto · '+a.asignacion.tecnico+' · '+(a.asignacion.clase==='maintenance'?'Mantenimiento':'Especializado'),'sp-work'));
  if(a.errorPiloto)c.append(make('div','No se pudo consultar la asignación del piloto. Actualiza para volver a comprobarla.'));
  const dateLabel=!a.datos.fecha?'Fecha por confirmar':new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Madrid'});
- c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
+ if(real)c.append(make('div',[a.direccion,a.cita_real?'Cita confirmada · '+new Date(a.cita_real).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Cita por confirmar'].filter(Boolean).join(' · ')));else c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
- c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',a.conciliada?'':a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',real?'Expediente real · consultar órdenes y FINANCE':a.conciliada?'':a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
@@ -114,9 +115,13 @@ function card(a){
   buttons.append(link('Abrir como propietario',url,true),copy);
  }
  c.append(buttons);
- if(!front&&a.conciliada)c.append(simulate(a));
- else if(!front&&a.gmail&&!a.entrada&&!a.orden&&!a.revision&&!a.autorizada&&a.datos.fecha&&['am','pm'].includes(a.datos.franja))c.append(simulate(a));
+ if(!front&&!real&&a.conciliada)c.append(simulate(a));
+ else if(!front&&!real&&a.gmail&&!a.entrada&&!a.orden&&!a.revision&&!a.autorizada&&a.datos.fecha&&['am','pm'].includes(a.datos.franja))c.append(simulate(a));
  return c;
+}
+function isPending(a){
+ if(a.reserva_real)return !a.orden&&!['cancelada','expirada'].includes(a.estado_reserva_real);
+ return !a.conciliada&&a.asignacion?.estado!=='cancelada'&&a.fase!==5&&!!(a.gmail||a.orden||a.revision||Date.parse(a.expira)>Date.now());
 }
 let seq=0,previous='',jump=true;
 function reset(){
@@ -133,7 +138,7 @@ async function refresh(){
  const data=await res.json();
  if(data.prueba!==true||!Array.isArray(data.avisos))throw Error();
  if(run!==seq||app?.hidden||auth!==token())return;
- await Promise.all(data.avisos.filter(a=>a.gmail&&!a.entrada&&!a.orden&&!a.revision).map(async a=>{
+ await Promise.all(data.avisos.filter(a=>!a.reserva_real&&a.gmail&&!a.entrada&&!a.orden&&!a.revision).map(async a=>{
   try{
    const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_mi_piloto',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p:{op:'leer',ref:a.ref}}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
    if(!res.ok)throw Error();
@@ -144,19 +149,20 @@ async function refresh(){
  if(run!==seq||app?.hidden||auth!==token())return;
  const mark=JSON.stringify(data.avisos.map(a=>[a,Date.parse(a.expira)>Date.now()]));
  if(mark===previous)return;
- const rows=data.avisos, pending=rows.filter(a=>!a.conciliada&&a.asignacion?.estado!=='cancelada'&&a.fase!==5&&(a.gmail||a.orden||a.revision||Date.parse(a.expira)>Date.now()));
+ const rows=data.avisos, pending=rows.filter(isPending);
  const important=pending.filter(a=>a.gmail);
  const sorted=important.sort((a,b)=>Number(!!b.gmail)-Number(!!a.gmail));
- const shown=front?sorted.slice(0,3):[...sorted,...rows.filter(a=>a.gmail&&a.conciliada)];
+ const reales=rows.filter(a=>a.reserva_real&&!isPending(a)), activos=reales.filter(a=>a.orden&&!['completed','cancelled'].includes(a.estado_operativo_real));
+ const shown=front?[...sorted.slice(0,3),...activos]:[...sorted,...reales,...rows.filter(a=>!a.reserva_real&&a.gmail&&a.conciliada)];
  const rest=rows.filter(a=>!shown.includes(a));
  const title=make('div',null,'sp-line');
- title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));
+ title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length+' · Expedientes reales activos · '+activos.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));
  if(front&&inbox){inbox.textContent='Solicitudes web'+(sorted.length?' ('+sorted.length+')':'');title.append(link('Ver todas',inbox.href))}
 
  const block=document.createDocumentFragment();block.append(title,...shown.map(card));
  if(!front&&rest.length){const d=make('details');d.append(make('summary','Pruebas internas y solicitudes cerradas ('+rest.length+')'),...rest.map(card));block.append(d)}
  if(!front&&!rows.length)block.append(make('div','No hay avisos de Spotahome registrados.'));
- host.replaceChildren(block);host.hidden=front&&!sorted.length;previous=mark;
+ host.replaceChildren(block);host.hidden=front&&!sorted.length&&!activos.length;previous=mark;
  if(!front&&jump&&location.hash.startsWith('#aviso-SP-')){const t=document.getElementById(location.hash.slice(1));if(t){const d=t.closest('details');if(d)d.open=true;t.scrollIntoView({block:'center'});jump=false}}
  }catch{if(run!==seq)return;reset();host.hidden=false;host.textContent='No se han podido consultar los avisos de Spotahome. Actualiza el panel.'}
 }

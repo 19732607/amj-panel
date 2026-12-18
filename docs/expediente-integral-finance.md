@@ -8,3 +8,5 @@
 - Alertas de FINANCE para nuevas reservas reales desde 18/12/2026 tras dos horas, sin interferir con la ejecución.
 - No se incluyen credenciales ni datos de clientes en el repositorio. Reversión: restaurar definiciones anteriores del importador y vigilante; mantener vínculos auditados. 
 - Las decisiones de ejecución/cierre, facturación y pagos del sistema preexistente se conservan; este circuito supervisa y verifica, no sustituye la orden.
+
+- Bandeja Spotahome: enlaza la solicitud original con la contratación, reserva live y orden por identidad exacta; muestra cita confirmada en horario Madrid, separa reservas pendientes de órdenes reales y no ofrece simulaciones para ellas. Producción `20261218114405`.

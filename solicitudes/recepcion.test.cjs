@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const script=fs.readFileSync(__dirname+'/recepcion.js','utf8');
+const src=script.slice(script.indexOf('function isPending'),script.indexOf('let seq='));
+const ctx={};vm.runInNewContext(src,ctx);
+const base={gmail:'source',reserva_real:'uuid-real'};
+assert.equal(ctx.isPending({...base,orden:628,estado_operativo_real:'scheduled',estado_reserva_real:'retenida'}),false);
+assert.equal(ctx.isPending({...base,estado_reserva_real:'pendiente'}),true);
+assert.equal(ctx.isPending({...base,estado_reserva_real:'cancelada'}),false);
+assert.equal(ctx.isPending({gmail:'source',piloto:true,entrada:true}),true);
+assert.equal(ctx.isPending({gmail:'source',conciliada:true}),false);
+assert(script.includes("if(!front&&!real&&a.conciliada)"));
+assert(script.includes("filter(a=>!a.reserva_real&&a.gmail"));
+assert(script.includes("const reales=rows.filter(a=>a.reserva_real&&!isPending(a))"));
+console.log('PASS real order not pending, reservation pending, cancelled, pilot and no simulation for real');
