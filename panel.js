@@ -1596,15 +1596,54 @@ function vistaCierresBanco(panel,d){
    }
  }
 }
-let bancoIg=null;
+let bancoIg=null, refrescarBancoProgramado=()=>{};
 function finBancoDirecto(){
- if(bancoIg)return bancoIg;
- const caja=el('section','card'),salida=el('div'),acciones=el('div');
- caja.append(el('h3',null,'Santander · Igdrasil'),src('Consulta de saldos y movimientos en euros. El extracto y las conciliaciones se mantienen por separado.'),salida,acciones);
+ if(bancoIg){refrescarBancoProgramado();return bancoIg;}
+ const caja=el('section','card'),salida=el('div'),acciones=el('div'),estadoSync=el('div');
+ const fechaSync=v=>v?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'—';
+ let firmaCierre=null,firmaSync=null,consultaCierre=null,consultaSync=null,ultimaConsultaPanel=0,renovacion=false,conexionRegistrada=false;
+ caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('Consulta automática desde el servidor cada hora. Igdrasil puede recibir datos del banco hasta cuatro veces al día; no es un saldo en tiempo real. Los cierres conciliados y el histórico son independientes.'),salida,acciones);
  const cierres=el('div');caja.insertBefore(cierres,salida);
  async function actualizarCierre(){
-   try{const x=await rpc('amj_admin_cierre_banco',{});if(bancoIg===caja&&session){vistaCierresBanco(cierres,x);return x}}
-   catch{cierres.textContent='No se pudo consultar la conciliación.'}
+   if(consultaCierre)return consultaCierre;
+   consultaCierre=(async()=>{try{
+     const x=await rpc('amj_admin_cierre_banco',{});
+     if(bancoIg!==caja||!session)return;
+     const f=JSON.stringify(x);
+     if(f!==firmaCierre){
+       const abiertos=new Set([...cierres.querySelectorAll('details[open] > summary')].map(e=>e.textContent));
+       vistaCierresBanco(cierres,x);firmaCierre=f;
+       for(const e of cierres.querySelectorAll('details > summary'))if(abiertos.has(e.textContent))e.parentElement.open=true;
+     }
+     cierres.querySelector(':scope > .amj-banco-error')?.remove();return x;
+   }catch{if(bancoIg===caja&&session&&!cierres.querySelector(':scope > .amj-banco-error'))cierres.append(el('p','amj-banco-error','No se pudo actualizar la conciliación; se mantiene la última información disponible.'))}})();
+   try{return await consultaCierre}finally{consultaCierre=null}
+ }
+ async function actualizarEstado(){
+   if(consultaSync)return consultaSync;
+   consultaSync=(async()=>{try{
+     const d=await rpc('amj_admin_santander_sync_estado',{});
+     if(bancoIg!==caja||!session)return;
+     if(!d||typeof d.programado!=='boolean')throw Error('CONTROL_INCOMPLETO');
+     const c=d.cuenta_operativa||{},i=d.ultimo_intento||{},hora=d.ultimo_exito,lectura=d.ultima_lectura;
+     const atraso=!hora||Date.now()-Date.parse(hora)>90*60000,anterior=!!c.fecha&&c.fecha<todayStr();
+     const incid=!d.programado||i.estado==='error'||atraso;
+     renovacion=i.estado==='error'&&/consentimiento_no_confirmado|sin_enlace|feed_no_activo/.test(i.error||'');alta.hidden=conexionRegistrada&&!renovacion;
+     const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Incidencia de sincronización: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Consulta del servidor en curso':atraso?'Sincronización retrasada; revisar':'Sincronización automática activa';
+     const firma=JSON.stringify([d,atraso,anterior]);if(firma===firmaSync)return;
+     const movimientos=el('details','amj-movimientos-banco');movimientos.open=!!estadoSync.querySelector('.amj-movimientos-banco')?.open;
+     movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—']),'No hay movimientos registrados.'));
+     estadoSync.replaceChildren(
+       kpis([[c.saldo==null?'No informado':eur(Number(c.saldo)),'Último saldo contable del banco'],[c.disponible==null?'No informado':eur(Number(c.disponible)),'Saldo disponible comunicado']]),
+       el('p',incid?'banner':'src',msg+' · Último éxito: '+fechaSync(hora)),
+       src('Último intento: '+fechaSync(i.inicio)+' · Lectura guardada: '+fechaSync(lectura)+' · Fecha contable del saldo: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo con fecha de hoy.':'')),movimientos
+     );firmaSync=firma;
+   }catch{if(bancoIg===caja&&session){firmaSync=null;if(!estadoSync.querySelector(':scope > .amj-banco-error'))estadoSync.append(el('p','amj-banco-error','No se pudo verificar el control de sincronización; los datos anteriores no se consideran actualizados.'))}}})();
+   try{return await consultaSync}finally{consultaSync=null}
+ }
+ function actualizarPanelBanco(forzar=false){
+   if(!forzar&&Date.now()-ultimaConsultaPanel<60000)return;
+   ultimaConsultaPanel=Date.now();return Promise.all([actualizarCierre(),actualizarEstado()]);
  }
  const aviso=el('p',null,'Igdrasil obtiene y almacena los datos de las cuentas elegidas mediante Enable Banking y los comunica a AMJ para el control financiero. Selecciona solo la cuenta de empresa. ');
  for(const [txt,url] of [['Condiciones de conexión','https://igdrasil.se/en/developers/pricing/bank-connections/terms/2.2'],['Privacidad','https://igdrasil.se/privacy/']]){
@@ -1612,34 +1651,32 @@ function finBancoDirecto(){
  }
  caja.append(aviso);
  const alta=ingMini('Preparar enlace de Santander',()=>consultar('enlazar'));
- const leer=ingMini('Consultar movimientos',()=>consultar('leer'));
- acciones.append(leer,alta);
+ const leer=ingMini('Consultar movimientos',async()=>{await actualizarPanelBanco(true);const d=estadoSync.querySelector('.amj-movimientos-banco');if(d)d.open=true});
+ const actualizarVista=ingMini('Actualizar vista bancaria',()=>actualizarPanelBanco(true));
+ acciones.append(actualizarVista,leer,alta);
  async function consultar(action){
-   if(action==='enlazar'&&!confirm('Se generará un enlace de consentimiento de Banco Santander para AMJ. La primera llamada real inicia los 7 días gratuitos de Igdrasil. No se contrata ningún plan. ¿Continuar?'))return;
+   if(!['estado','enlazar'].includes(action))return;
+   if(action==='enlazar'&&!confirm('Se generará o renovará un enlace de consentimiento de Banco Santander para AMJ. No se ordena ningún pago ni se contrata un plan desde esta acción. ¿Continuar?'))return;
    leer.disabled=alta.disabled=true;salida.textContent='Consultando…';
    try{
      const r=await fetch(SB+'/functions/v1/amj-finance-igdrasil',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store',redirect:'error'});
      const d=await r.json();
      if(bancoIg!==caja||!session)return;
      if(!r.ok){salida.textContent='No se pudo completar la operación. Revisa '+(d.error||'el acceso')+(d.codigo?' ('+d.codigo+')':'')+'.';return}
-     if(action==='estado'){salida.textContent=d.enlace?'Pulsa Consultar movimientos para actualizar los datos del banco.':'Sin conexión bancaria registrada.';leer.hidden=!d.enlace;alta.hidden=!!d.enlace;return !!d.enlace}
+     if(action==='estado'){salida.textContent=d.enlace?'Conexión registrada. La lectura automática se ejecuta en el servidor. «Consultar movimientos» muestra los datos guardados más recientes.':'Sin conexión bancaria registrada.';conexionRegistrada=!!d.enlace;leer.hidden=!d.enlace;alta.hidden=conexionRegistrada&&!renovacion;return !!d.enlace}
      if(action==='enlazar'){
        if(!urlBancoValida(d.url))throw Error();
        leer.hidden=false;
        const link=el('a',null,'Continuar a Santander mediante Igdrasil');link.href=d.url;link.referrerPolicy='no-referrer';link.rel='noreferrer';
        salida.replaceChildren(link,src('Enlace de un solo uso. Ábrelo en los próximos 30 minutos.'));return;
      }
-     if(d.estado!=='conectado'){alta.hidden=false;salida.textContent=d.estado==='revisar_cuentas'?'Revisa la selección. No hay una coincidencia única con la cuenta operativa en euros.':'Sin consentimiento confirmado por Igdrasil.';return}
-     alta.hidden=true;await actualizarCierre();
-     salida.replaceChildren(el('p',null,d.saldo==null?'Saldo todavía no informado':'Saldo contable comunicado por el banco · '+eur(d.saldo)+' · '+(d.fecha||'sin fecha')),card('Movimientos recibidos'+(d.mas?' · primeros 100':''),
-       ['Fecha','Concepto','Importe'],d.movimientos.map(m=>[m.fecha,m.concepto,eur(m.importe)]),'Sin movimientos disponibles'));
+     return;
    }catch(_){salida.textContent='Consulta no disponible. El extracto registrado no ha cambiado.'}
    finally{leer.disabled=alta.disabled=false}
  }
- bancoIg=caja;refrescarDetalleBanco=actualizarCierre;
- Promise.all([actualizarCierre(),consultar('estado')]).then(([x,conectado])=>{
-   if(conectado&&bancoIg===caja&&session&&!leer.disabled&&Date.now()-Date.parse(x?.instante)>21600000&&Date.now()<Date.parse('2026-12-22T00:00:00+01:00'))consultar('leer');
- });return caja;
+ bancoIg=caja;refrescarDetalleBanco=()=>actualizarPanelBanco(true);
+ refrescarBancoProgramado=()=>actualizarPanelBanco();
+ actualizarPanelBanco(true);consultar('estado');return caja;
 }
 function vistaSaldoBanco(){
   const c=el('section','card banco'); c.id='saldo-cuenta-amj';
@@ -2759,7 +2796,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
