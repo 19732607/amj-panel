@@ -1601,7 +1601,7 @@ function finBancoDirecto(){
  if(bancoIg){refrescarBancoProgramado();return bancoIg;}
  const caja=el('section','card'),salida=el('div'),acciones=el('div'),estadoSync=el('div');
  const fechaSync=v=>v?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'—';
- let firmaCierre=null,firmaSync=null,consultaCierre=null,consultaSync=null,ultimaConsultaPanel=0;
+ let firmaCierre=null,firmaSync=null,consultaCierre=null,consultaSync=null,ultimaConsultaPanel=0,renovacion=false,conexionRegistrada=false;
  caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('Consulta automática desde el servidor cada hora. Igdrasil puede recibir datos del banco hasta cuatro veces al día; no es un saldo en tiempo real. Los cierres conciliados y el histórico son independientes.'),salida,acciones);
  const cierres=el('div');caja.insertBefore(cierres,salida);
  async function actualizarCierre(){
@@ -1628,6 +1628,7 @@ function finBancoDirecto(){
      const c=d.cuenta_operativa||{},i=d.ultimo_intento||{},hora=d.ultimo_exito,lectura=d.ultima_lectura;
      const atraso=!hora||Date.now()-Date.parse(hora)>90*60000,anterior=!!c.fecha&&c.fecha<todayStr();
      const incid=!d.programado||i.estado==='error'||atraso;
+     renovacion=i.estado==='error'&&/consentimiento_no_confirmado|sin_enlace|feed_no_activo/.test(i.error||'');alta.hidden=conexionRegistrada&&!renovacion;
      const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Incidencia de sincronización: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Consulta del servidor en curso':atraso?'Sincronización retrasada; revisar':'Sincronización automática activa';
      const firma=JSON.stringify([d,atraso,anterior]);if(firma===firmaSync)return;
      const movimientos=el('details','amj-movimientos-banco');movimientos.open=!!estadoSync.querySelector('.amj-movimientos-banco')?.open;
@@ -1655,14 +1656,14 @@ function finBancoDirecto(){
  acciones.append(actualizarVista,leer,alta);
  async function consultar(action){
    if(!['estado','enlazar'].includes(action))return;
-   if(action==='enlazar'&&!confirm('Se generará un enlace de consentimiento de Banco Santander para AMJ. La primera llamada real inicia los 7 días gratuitos de Igdrasil. No se contrata ningún plan. ¿Continuar?'))return;
+   if(action==='enlazar'&&!confirm('Se generará o renovará un enlace de consentimiento de Banco Santander para AMJ. No se ordena ningún pago ni se contrata un plan desde esta acción. ¿Continuar?'))return;
    leer.disabled=alta.disabled=true;salida.textContent='Consultando…';
    try{
      const r=await fetch(SB+'/functions/v1/amj-finance-igdrasil',{method:'POST',headers:{...await authHdr(),'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store',redirect:'error'});
      const d=await r.json();
      if(bancoIg!==caja||!session)return;
      if(!r.ok){salida.textContent='No se pudo completar la operación. Revisa '+(d.error||'el acceso')+(d.codigo?' ('+d.codigo+')':'')+'.';return}
-     if(action==='estado'){salida.textContent=d.enlace?'Conexión registrada. La lectura automática se ejecuta en el servidor. «Consultar movimientos» muestra los datos guardados más recientes.':'Sin conexión bancaria registrada.';leer.hidden=!d.enlace;alta.hidden=!!d.enlace;return !!d.enlace}
+     if(action==='estado'){salida.textContent=d.enlace?'Conexión registrada. La lectura automática se ejecuta en el servidor. «Consultar movimientos» muestra los datos guardados más recientes.':'Sin conexión bancaria registrada.';conexionRegistrada=!!d.enlace;leer.hidden=!d.enlace;alta.hidden=conexionRegistrada&&!renovacion;return !!d.enlace}
      if(action==='enlazar'){
        if(!urlBancoValida(d.url))throw Error();
        leer.hidden=false;
