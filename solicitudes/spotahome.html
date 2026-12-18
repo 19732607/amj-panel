@@ -154,10 +154,10 @@ function nodo(tag,txt,cls){
 function tarjeta(a){
  const item=nodo('article',null,'spCard'), head=nodo('div',null,'spHead'), actions=nodo('div',null,'spActions');
  if(a.entrada){
- head.append(nodo('h3',a.nombre),nodo('span',a.piloto?'Nuevo aviso de prueba':'Nuevo aviso de Gmail','spState spPending'));
+ head.append(nodo('h3',a.nombre),nodo('span',a.piloto_real?'Piloto real autorizado':a.piloto?'Nuevo aviso de prueba':'Nuevo aviso de Gmail','spState spPending'));
  item.append(head,nodo('p',[a.direccion,a.datos.cp,a.datos.ciudad].filter(Boolean).join(' · ')),nodo('p',a.trabajo),nodo('p',[a.ref,a.datos.fecha||'Fecha por confirmar',a.datos.franja==='am'?'Mañana':a.datos.franja==='pm'?'Tarde':'Franja por confirmar'].join(' · '),'spMeta'));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail)){const mail=nodo('a','Abrir correo original');mail.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail;mail.target='_blank';mail.rel='noopener noreferrer';actions.append(mail)}
- if(!a.piloto&&/^SP-[0-9a-f]{16}$/.test(a.ref||'')){
+ if((!a.piloto||a.piloto_real===true)&&/^SP-[0-9a-f]{16}$/.test(a.ref||'')){
   // Enlace de contratación (vía ordinaria). Solo se muestra una vez: AMJ lo copia y lo envía al propietario.
   const em=nodo('button','Crear enlace de contratación');em.type='button';
   const out=nodo('p',null,'spMeta');out.setAttribute('role','status');
