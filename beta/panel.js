@@ -2766,9 +2766,6 @@ entornoListo.then(()=>{
   if(ENSAYO||LOCAL){ const b=el('div','ensayo-banda'+(ENT?' ok':' alto'),ENT?'ENSAYO · AMJ-Pruebas ('+(ENT.dobles?'servicios simulados en este ordenador':REF_PRUEBAS)+')'+(ENT.fase?' · fase '+ENT.fase+(ENT.fase==='A'?': envío apagado':''):'')+' · no es producción':'PANEL DETENIDO · '+ENT_ERR); b.id='ensayo-banda'; document.body.prepend(b);
     if(ENT) bloqueaEntrada(false); else $('lerr').textContent=ENT_ERR }
   session=ENT?loadSession():null; if(session) start() });
-})();
-
-
 
 /* Plan Director · expediente integral y FINANCE real, solo lectura. */
 function finExpedienteReal(ref){
@@ -2839,3 +2836,4 @@ function finExpedienteReal(ref){
  refresh.onclick=cargar;d.addEventListener('toggle',()=>{if(d.open&&!cargado)cargar()});
  return d;
 }
+})();
