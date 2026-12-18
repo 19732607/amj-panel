@@ -15,3 +15,21 @@ En comunicaciones se distinguen registro, intento, aceptación por proveedor, en
 Se aplicaron las definiciones en AMJ-Pruebas, sin crear órdenes ni ejecutar envíos. La base de pruebas no contiene reservas Spotahome live, por lo que la comprobación positiva se ejecutó en consulta pura con datos de una orden real en producción. Las dos contrapruebas de lectura (objeto de almacenamiento excluido, actor de cierre no acreditado) devolvieron no acreditado. El cron de producción terminó con éxito y la repetición no duplicó snapshot. No se ha generado una nueva contratación para probar la entrega real de cada hito posterior al despliegue; tal recorrido sigue pendiente de prueba con un expediente legítimo. No se declara funcionamiento comercial 100% a partir de compilación o lectura de datos.
 ## Recuperación
 Ante incidencia, revisar el historial privado, la cola de comunicación y el vigilante. No reenviar a ciegas; conservar identificador del proveedor, estado y reglas de deduplicación. Para detener estrictamente el auditor nuevo, desactivar su job cron autorizado sin tocar el trabajador de comunicaciones ni los datos históricos.
+
+## Comunicación crítica completa · ampliación 18/12/2026
+Migración `20261218213343_amj_sp_comunicacion_hitos_e_informe.sql` aplicada primero en AMJ-Pruebas y después en producción. Uso del trabajador y webhook Resend existentes: no crear otro proceso ni otro envío para el expediente histórico.
+
+| Hito | Comunicación externa obligatoria al cliente y Spotahome (ruta validada) |
+|---|---|
+| Asignación | Aviso independiente: técnico asignado, pendiente de aceptación. No equivale a cita confirmada ni activa asignación automática. |
+| Aceptación | Acción del técnico y, si el evento establece estado scheduled, confirmación de cita; horario contrastado sin reutilizar cambios posteriores. |
+| En camino | Acción registrada y fecha/hora de Madrid. No equivale a llegada ni inicio. |
+| Inicio | Inicio registrado de intervención, fecha/hora Madrid. |
+| Cierre técnico | Comunicación separada de cobro y factura. |
+| Informe técnico y fotografías | Enlace individual al PDF de informe de cliente y todas las fotografías JPEG/PNG verificadas, válido 30 días. Si el mismo correo representa dos actores, un envío y acreditación por ambos roles. |
+
+**Control de preparación:** `sp_informe_preflight` exige cierre acreditado por evento del técnico, informe de cliente vigente vinculado al hash de la orden, mínimo dos fotos distintas, pertenencia al técnico, existencia y coherencia de objeto y tamaño, formatos JPEG/PNG y límites reales del PDF (40 fotografías, 30 MiB). Si no cumple, no promete un PDF incompleto: el vigilante avisa del motivo y el informe permanece pendiente. Se incluye seguimiento pendiente en el PDF si consta. La verificación de metadatos no equivale a inspección de bytes o contenido visual. Antes/después sigue pendiente de la build móvil. El enlace se comprueba de nuevo al acceder y se vincula al evento de cierre de la orden; no es un PDF adjunto ni prueba de que el destinatario lo haya descargado.
+
+**Seguimiento:** la matriz del Panel distingue cierre técnico e informe técnico/fotografías de la factura; asignación se controla en ambos roles. Se registra la entrega por tema, no por una factura coincidente. Si falta cola para cualquiera de los destinatarios del informe, el vigilante avisa tras quince minutos; el trabajador conserva deduplicación, reintentos, IDs y acuses firmados de Resend.
+
+**Pruebas:** compilación AMJ-Pruebas y control negativo sin orden; consulta de lectura de histórico con rutas de prueba hipotéticas iguales/distintas para comprobar los cinco mensajes de operación (sin crear colas ni enviar), preparación del informe con 9 objetos consistentes y contraprueba de objetos ausentes (bloqueado). Producción sin órdenes elegibles al desplegar; no se reenvió nada de la prueba histórica, protegida por piloto y corte temporal. Queda pendiente comprobar el PDF descargado y los nuevos acuses de entrega externos con una orden legítima posterior; no se modifica ni se reabre el expediente anterior. Asignación automática del técnico permanece desactivada.
