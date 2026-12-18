@@ -21,7 +21,10 @@ jobs:
           for(const prefix of ['', 'beta/']){
             const js=fs.readFileSync(prefix+'panel.js','utf8'),html=fs.readFileSync(prefix+'index.html','utf8');
             assert(!js.includes("mv2+' / 100'")&&!js.includes("100-mv2"));
-            assert(html.includes('panel.js?v=alertas-20261208b'));
+            assert(/panel\.js\?v=[A-Za-z0-9._-]+/.test(html));
+            assert(js.includes("rpc('amj_admin_expediente_integral',{p_ref:Number(ref)})"));
+            assert(js.includes("rpc('amj_admin_finance_expedientes',{p_ref:null})"));
+            assert(js.includes('Garantía inicial (no es ingreso)'));
             assert(js.includes("formato:'cliente-v2'"));
             assert(js.includes("accion:'pdf'"));
             assert(js.includes("if(previsualizar)"));
@@ -47,6 +50,8 @@ jobs:
           }
           // 08/12/2026: el Panel principal es el beta validado por Antonio (mismo panel.js; index sin banda BETA ni rutas ../).
           assert.equal(fs.readFileSync('panel.js','utf8'),fs.readFileSync('beta/panel.js','utf8'));
+          const version=p=>fs.readFileSync(p,'utf8').match(/panel\.js\?v=([A-Za-z0-9._-]+)/)?.[1];
+          assert.equal(version('index.html'),version('beta/index.html'));
           { const h=fs.readFileSync('index.html','utf8'); assert(!h.includes('../')); assert(!h.includes('ensayo-banda">BETA')); assert(!h.includes('./beta/')); }
           console.log('PASS syntax and single authoritative PDF path in both Panel versions');
           JS

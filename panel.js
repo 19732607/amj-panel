@@ -2785,7 +2785,7 @@ function finExpedienteReal(ref){
  const fases={orden_creada:'Orden creada',garantia_sin_orden:'Garantía sin orden',reserva_pendiente_garantia:'Reserva pendiente de garantía',espera_contratacion:'Esperando contratación',pendiente_enlace_o_revision:'Pendiente de enlace o revisión'};
  const acciones={submit:'Solicitud registrada',approve:'Aprobación',assign:'Asignación',accept:'Aceptación',depart:'En camino',start:'Inicio',finish:'Finalización',complete:'Finalización'};
  function fichaFin(f){
-   const sub=el('details'),label='AMJ-'+f.referencia+' · '+(f.expediente_sp||f.canal||'Web directa')+' · '+(estadoF[f.estado_finance]||f.estado_finance);
+   const sub=el('details'),label='AMJ-'+f.referencia+' · '+(f.expediente_sp||f.canal||'Web directa')+' · '+(estadoF[f.estado_finance]||f.estado_finance)+(f.orden_prueba?' · Ensayo con dinero real':'');
    sub.append(el('summary',null,label));
    sub.append(card('Situación económica',['Concepto','Importe / estado'],[
     ['Garantía inicial (no es ingreso)',dinero(f.garantia_inicial_ct)],
@@ -2814,7 +2814,7 @@ function finExpedienteReal(ref){
     if(ref){
      const x=await rpc('amj_admin_expediente_integral',{p_ref:Number(ref)});
      const o=x.ordenes?.[0];
-     if(!o){estado.textContent='No hay expediente operativo real para esta referencia.';return}
+     if(!o){estado.textContent=(x.finance||[]).length?'Ensayo con dinero real: no computa como servicio ordinario.':'No hay expediente operativo real para esta referencia.';(x.finance||[]).forEach(f=>body.append(fichaFin(f)));cargado=true;return}
      estado.textContent='Consulta de servidor · '+(o.canal||'Origen pendiente')+' · revisión '+o.revision;
      body.append(card('Orden y ejecución',['Dato','Estado'],[
         ['Referencia','AMJ-'+o.referencia],['Canal',o.canal],['Cliente contractual',o.cliente_contractual||'No B2B'],
@@ -2828,7 +2828,7 @@ function finExpedienteReal(ref){
     }else{
      const rows=await rpc('amj_admin_finance_expedientes',{p_ref:null});
      if(!Array.isArray(rows))throw new Error('Respuesta inválida');
-     estado.textContent=rows.length+' expedientes con reserva real. Sin cobros de prueba.';
+     estado.textContent=rows.length+' expedientes con dinero real o reserva real; los ensayos con cobros reales se identifican aparte.';
      if(!rows.length)body.append(src('No hay reservas reales.'));
      rows.forEach(f=>body.append(fichaFin(f)));
     }
