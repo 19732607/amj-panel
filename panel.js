@@ -653,6 +653,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
     const sp=el('button','out','Abrir en FINANCE · Spotahome');
     sp.onclick=()=>{closeDr();window.AMJGestion.financeSP(o.id)};c.append(sp)
   }else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
+  if(!o.test&&!LOCAL)c.append(finExpedienteReal(Number(o.ref)));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
 function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null }
 
@@ -2348,6 +2349,7 @@ const SECS={
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
    const CL=finDatos(), out=[finPrevision(CL)];
+   if(!LOCAL)out.push(finExpedienteReal(null));
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');
      sp.onclick=()=>window.AMJGestion.financeSP();
@@ -2766,3 +2768,74 @@ entornoListo.then(()=>{
   session=ENT?loadSession():null; if(session) start() });
 })();
 
+
+
+/* Plan Director · expediente integral y FINANCE real, solo lectura. */
+function finExpedienteReal(ref){
+ const d=el('details','card'), title=ref?'Expediente integral · AMJ-'+ref:'Expedientes web reales · Stripe y FINANCE';
+ d.append(el('summary',null,title));
+ const body=el('div'),estado=el('div','src'),refresh=el('button','out','Actualizar expediente');
+ refresh.type='button';body.append(estado);d.append(refresh,body);
+ let cargado=false,ocupado=false;
+ const dinero=ct=>ct==null?'No verificado':eur(Number(ct)/100);
+ const fecha=v=>v?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'—';
+ const estadoF={sin_captura:'Sin captura',movimientos_finance_verificados:'Movimientos FINANCE verificados',pendiente_vinculacion_finance:'Pendiente de vinculación'};
+ const banco={abono_bancario_identificado:'Abono identificado en Santander',pendiente_abono_bancario_verificable:'Pendiente de abono verificable',remesa_manual_requiere_desglose:'Remesa manual: requiere desglose',referencia_bancaria_ambigua:'Referencia bancaria ambigua',remesa_no_pagada:'Remesa no pagada'};
+ const etapas={scheduled:'Cita confirmada',awaiting_technician:'Pendiente de aceptación',on_way:'En camino',in_progress:'En ejecución',completed:'Terminada',pending_review:'Pendiente de revisión',pending_assignment:'Pendiente de asignación',coordinating:'Coordinando cita',materials_pending_approval:'Materiales pendientes de aprobación',cancelled:'Cancelada',rejected:'Rechazada'};
+ const fases={orden_creada:'Orden creada',garantia_sin_orden:'Garantía sin orden',reserva_pendiente_garantia:'Reserva pendiente de garantía',espera_contratacion:'Esperando contratación',pendiente_enlace_o_revision:'Pendiente de enlace o revisión'};
+ const acciones={submit:'Solicitud registrada',approve:'Aprobación',assign:'Asignación',accept:'Aceptación',depart:'En camino',start:'Inicio',finish:'Finalización',complete:'Finalización'};
+ function fichaFin(f){
+   const sub=el('details'),label='AMJ-'+f.referencia+' · '+(f.expediente_sp||f.canal||'Web directa')+' · '+(estadoF[f.estado_finance]||f.estado_finance);
+   sub.append(el('summary',null,label));
+   sub.append(card('Situación económica',['Concepto','Importe / estado'],[
+    ['Garantía inicial (no es ingreso)',dinero(f.garantia_inicial_ct)],
+    ['Autorizaciones abiertas',String(f.garantias_abiertas??0)],
+    ['Capturado',dinero(f.bruto_ct)],['Devuelto',dinero(f.devuelto_ct)],['Cobro neto del cliente',dinero(f.cobrado_neto_ct)],
+    ['Factura definitiva',f.factura_web?(f.factura_web+' · '+(f.estado_factura_web||'')+(f.pdf_factura_web?' · PDF registrado':'')):'Pendiente / no procede todavía'],
+    ['Vínculo Stripe–FINANCE',estadoF[f.estado_finance]||f.estado_finance],
+    ['Comisión vinculada',dinero(f.comision_vinculada_ct)],['Neto Stripe de movimientos vinculados',dinero(f.neto_stripe_vinculado_ct)]]));
+   const ms=Array.isArray(f.movimientos)?f.movimientos:[];
+   if(ms.length)sub.append(card('Movimientos de saldo Stripe vinculados por ID',['Tipo','Referencia Stripe','Fecha','Importe','Comisión','Neto','Remesa / banco'],ms.map(m=>{
+       const evidencia=el('div');evidencia.append(el('div',null,m.tipo==='captura'?'Captura':'Devolución'),src(m.pi||''),src(m.cargo||''));
+       const remesa=el('div');(m.remesas||[]).forEach(p=>remesa.append(el('div',null,p.payout_id+' · '+p.estado_stripe),src(banco[p.estado_banco]||p.estado_banco),p.movimiento_banco?src(p.movimiento_banco):src('')));
+       if(!(m.remesas||[]).length)remesa.textContent='Sin remesa individual acreditada';
+       return [evidencia,m.txn,fecha(m.fecha),dinero(m.importe_ct),dinero(m.comision_ct),dinero(m.neto_ct),remesa];
+   })));
+   else sub.append(src('Todavía no hay movimientos de saldo vinculables. Una autorización de tarjeta no es un cobro.'));
+   (f.comprobaciones||[]).filter(c=>c.motivo).forEach(c=>sub.append(src('Control pendiente: '+c.motivo)));
+   sub.append(src('Los costes Stripe no vinculados siguen en la cuenta global. Una remesa pagada no confirma por sí sola el abono bancario.'));
+   if(!ref){const abrir=finExpedienteReal(Number(f.referencia));sub.append(abrir)}
+   if(ref)sub.open=true;
+   return sub;
+ }
+ async function cargar(){
+   if(ocupado)return; ocupado=true;refresh.disabled=true;estado.textContent='Consultando datos reales…';body.replaceChildren(estado);
+   try{
+    if(ref){
+     const x=await rpc('amj_admin_expediente_integral',{p_ref:Number(ref)});
+     const o=x.ordenes?.[0];
+     if(!o){estado.textContent='No hay expediente operativo real para esta referencia.';return}
+     estado.textContent='Consulta de servidor · '+(o.canal||'Origen pendiente')+' · revisión '+o.revision;
+     body.append(card('Orden y ejecución',['Dato','Estado'],[
+        ['Referencia','AMJ-'+o.referencia],['Canal',o.canal],['Cliente contractual',o.cliente_contractual||'No B2B'],
+        ['Estado',etapas[o.estado_operativo]||o.estado_operativo],['Cita',fecha(o.cita_confirmada)],['Salida',fecha(o.salida_at)],['Inicio',fecha(o.llegada_at)],['Cierre',fecha(o.cierre_at)],
+        ['Fotos verificadas',String(o.fotos_verificadas||0)],['Parte registrado',o.parte_registrado?'Sí':'No'],['Materiales',String(o.materiales_registrados||0)],
+        ['Próxima etapa',String(o.siguiente_accion||'').replaceAll('_',' ')]]));
+     (x.solicitudes_sp||[]).forEach(s=>body.append(card('Solicitud '+s.expediente,['Hito','Fecha / estado'],[['Recepción',fecha(s.solicitud_at)],['Alta',fecha(s.registrada_at)],['Enlace',fecha(s.enlace_at)],['Contratación',fecha(s.enlace_usado_at)],['Etapa',fases[s.etapa]||s.etapa]])));
+     body.append(card('Eventos de la app',['Revisión','Acción','Fecha Madrid','Actor registrado'],(x.eventos||[]).map(e=>[String(e.revision),acciones[e.accion]||e.accion,fecha(e.fecha),e.actor||'—'])));
+     (x.finance||[]).forEach(f=>body.append(fichaFin(f)));
+     if(!(x.finance||[]).length)body.append(src('Sin reserva de pago web vinculada. Los cierres contractuales continúan en FINANCE por cliente.'));
+    }else{
+     const rows=await rpc('amj_admin_finance_expedientes',{p_ref:null});
+     if(!Array.isArray(rows))throw new Error('Respuesta inválida');
+     estado.textContent=rows.length+' expedientes con reserva real. Sin cobros de prueba.';
+     if(!rows.length)body.append(src('No hay reservas reales.'));
+     rows.forEach(f=>body.append(fichaFin(f)));
+    }
+    cargado=true;
+   }catch(e){estado.textContent='No se pudo consultar el expediente real. '+(e.message==='ACCESS_DENIED'?'Se requiere administración AMJ.':'Vuelve a pulsar Actualizar.');}
+   finally{ocupado=false;refresh.disabled=false;}
+ }
+ refresh.onclick=cargar;d.addEventListener('toggle',()=>{if(d.open&&!cargado)cargar()});
+ return d;
+}
