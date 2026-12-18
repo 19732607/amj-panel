@@ -86,14 +86,14 @@ let CTX, ctxP=null;
 /* El hilo (servidor): por orden, lo que ya se informó en un periodo cerrado y lo que llegó tarde. Regla de Antonio (27/11/2026):
    un periodo cerrado es un periodo cerrado; lo que llega tarde lo asume AMJ y no se cobra después al cliente. */
 let HILO, hiloP=null;
-function repHilo(){ if(HILO!==undefined||hiloP) return; hiloP=rpc('amj_admin_hilo',{p_desde:'2026-01-01',p_hasta:todayStr()}).then(a=>{ HILO={}; ((a&&a.ordenes)||[]).forEach(x=>HILO[x.ref]=x) }).catch(()=>{ HILO=null }).finally(()=>{ hiloP=null; if(sec==='informes'||sec==='ingresos') renderSec() }) }
+function repHilo(){ if(HILO!==undefined||hiloP) return; hiloP=rpc('amj_admin_hilo',{p_desde:'2026-01-01',p_hasta:todayStr()}).then(a=>{ HILO={}; ((a&&a.ordenes)||[]).forEach(x=>HILO[x.ref]=x) }).catch(()=>{ HILO=null }).finally(()=>{ hiloP=null; if(sec==='informes') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
 /* C1 (08/12/2026): estado de la comprobación automática de los informes en curso (lectura; se refresca cada 5 min) */
 let ENS, ensP=null, ensT=0;
 function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes') renderSec() }) }
 function repEnsBox(){ if(!ENS||!ENS.length) return null; const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), malos=ENS.filter(e=>!e.ok);
   const b=el('div','repmsg'+(malos.length?' reppend':'')); b.append(document.createTextNode('Comprobación automática de informes (sin enviar nada): '+ENS.map(e=>(e.ok?'✅ ':'⛔ ')+(e.cliente==='HELPHOUSING'?'HELPHOUSING':e.cliente)+' '+e.tipo+' ('+hm(e.ensayado_at)+')').join(' · ')+'.'));
   malos.forEach(e=>{ const d=el('div',null,'⛔ '+e.cliente+' · informe '+e.tipo+': '+(e.motivo||'sin detalle')); b.append(d) }); return b }
-function repCtx(){ if(CTX!==undefined||ctxP) return; ctxP=rpc('amj_admin_informe_ordenes',{}).then(a=>{ CTX={}; (a||[]).forEach(x=>CTX[x.id]=x) }).catch(()=>{ CTX=null }).finally(()=>{ ctxP=null; if(sec==='informes'||sec==='ingresos') renderSec() }) }
+function repCtx(){ if(CTX!==undefined||ctxP) return; ctxP=rpc('amj_admin_informe_ordenes',{}).then(a=>{ CTX={}; (a||[]).forEach(x=>CTX[x.id]=x) }).catch(()=>{ CTX=null }).finally(()=>{ ctxP=null; if(sec==='informes') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
 /* Misma definición que el servidor (vista v_kpi_ordenes): la orden se cerró sin poder ejecutar el trabajo. */
 const sinEjecTxt=o=>/^\s*VISITA REALIZADA SIN POSIBILIDAD/i.test(o.report||'')||/no eh podido|no he podido|no fue posible|no se pudo|no ha sido posible/i.test(o.report||'');
 /* Fuente: v_kpi_ordenes.sin_ejecucion, que llega con el contexto del servidor; la regla de texto solo se usa mientras ese contexto no ha llegado. */
@@ -586,10 +586,10 @@ async function load(){
       }
     }
     if(sec==='materiales'||RH===null){ try{ RH=await rpc('amj_admin_receipts_history',{p_days:60}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
-    lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; render(changed); fillFilters();
+    lastOk=Date.now(); if(WARN) showErr(WARN); else $('err').hidden=true; if(sec==='ordenes'){render(changed);fillFilters()}
     /* Con el formulario de transferencia abierto no se repinta la sección: el refresco de 15 s
        no debe borrar ni desenfocar lo que Antonio está escribiendo. */
-    if(!payForm&&!ingForm&&!(sec==='gastos'&&gastos.formulario)&&!(sec==='materiales'&&$('obody').querySelector('textarea'))) renderSec();
+    if(!payForm&&!ingForm&&!(sec==='gastos'&&gastos.formulario)&&!(sec==='materiales'&&$('obody').querySelector('textarea'))) renderSec('auto');
   }catch(e){
     if(e.message==='ACCESS_DENIED'){ showErr('Esta cuenta no es de administración. Entra con la cuenta de administrador de AMJ.'); logout(); }
     else if(e.status===400||e.message==='NO_SESSION'){ logout(); }
@@ -816,6 +816,17 @@ function ingCalc(){ const hoyM=todayStr().slice(0,7), desdeM=mesMas(hoyM,-11);
    Cuota = tarifa plana por el periodo de cierre del cliente (día de cierre de la ficha; sin día = mes natural).
    Extras = cuando se facturen, sin atarse al cierre. Estados: pendiente de facturación → facturado → cobrado. */
 let finMes={};
+/* FINANCE: mantener los componentes de detalle y actualizar solo los datos que cambian. */
+let finVistaFirma=null, finExpedientesVista=null, finExternasVista=null;
+function firmaFinance(){ return JSON.stringify([todayStr(),WARN,!!lastOk,ING,P,CTX,HILO,CP,O.map(({tags,...o})=>o)]) }
+function refrescarFinanceDetalles(){
+ if(finExpedientesVista?.isConnected && finExpedientesVista.open) finExpedientesVista.amjActualizar?.();
+ const f=finExternasVista;if(f?.panel.isConnected) facturasExternas(f.cod,f.d0,f.d1,f.panel);
+}
+function panelFacturasExternas(cod,d0,d1){
+ if(!finExternasVista||finExternasVista.cod!==cod||finExternasVista.d0!==d0||finExternasVista.d1!==d1) finExternasVista={cod,d0,d1,panel:el('div')};
+ const f=finExternasVista;facturasExternas(cod,d0,d1,f.panel);return f.panel;
+}
 const borradoresFin=new Map();
 const FIN_TXT={pr:['Se factura en el cierre','s-cancelled'],pf:['Pendiente de facturación','s-pending'],fp:['Facturado · pendiente de cobro','s-active'],fx:['Facturado · cobro parcial','s-active'],co:['Cobrado','ok']};
 function finPer(dia,ym){ if(!dia) return [ym+'-01',mesFin(ym)]; return [mesMas(ym,-1)+'-'+String(dia+1).padStart(2,'0'), ym+'-'+String(dia).padStart(2,'0')] }
@@ -1097,7 +1108,7 @@ function finBloque(C){
   ficha.push(C.dia?'cierre el día '+C.dia:'cierre a fin de mes'); if(fi.contrato_fin) ficha.push('contrato hasta el '+fechaTxt(fi.contrato_fin));
   const cuotaF=delP.filter(i=>i.clase==='fijo').reduce((t,i)=>t+i.base,0);
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
-  if(!ENSAYO&&!LOCAL){const externas=el('div');nodos.push(externas);facturasExternas(C.cod,d0,d1,externas)}
+  if(!ENSAYO&&!LOCAL)nodos.push(panelFacturasExternas(C.cod,d0,d1))
   const ajusteVigente=(ING.meses||[]).some(a=>String(a.mes).slice(0,7)===ym&&delP.some(i=>i.clase==='fijo'&&i.ref===a.fijo_id));
   if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
@@ -1350,32 +1361,40 @@ function clasificarApunte(m,celda){
 }
 let refrescarDetalleBanco=async()=>{};
 async function facturasExternas(cod,d0,d1,panel){
+ if(panel.amjOcupado||panel.amjEscribiendo)return;panel.amjOcupado=true;
  try{
    const lista=await rpc('amj_admin_facturas_externas',{p_cliente:cod,p_desde:d0,p_hasta:d1});
-   if(!session||!lista.length)return;
+   if(!session||!panel.isConnected)return;
+   const firma=JSON.stringify(lista);if(firma===panel.amjFirma){panel.querySelector(':scope > .amj-fin-error')?.remove();return}
+   const abiertos=new Set([...panel.querySelectorAll('details[open] > summary')].map(e=>e.textContent));
+   const salida=document.createDocumentFragment();
    if(lista.length>1&&lista.every(x=>Number.isSafeInteger(x.pendiente_ct))){
      const total=lista.reduce((n,x)=>n+x.pendiente_ct,0);
-     panel.append(src('Pendiente según los documentos externos · '+eur(total/100)+' · Las partidas en revisión se excluyen del margen y del pendiente de gestión.'));
+     salida.append(src('Pendiente según los documentos externos · '+eur(total/100)+' · Las partidas en revisión se excluyen del margen y del pendiente de gestión.'));
    }
    for(const x of lista){
      const estado=x.estado||'Revisar vínculo';
-     panel.append(card('Factura '+x.numero+' · '+fechaTxt(x.fecha)+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
-     panel.append(src([x.razon_cliente,x.nif_cliente,x.forma_pago?'Forma de pago · '+x.forma_pago:null,x.vinculada?'Vinculada al ingreso existente':'Base vinculada a FINANCE · '+eur((x.base_enlazada_ct||0)/100)].filter(Boolean).join(' · ')));
-     if(x.revision)panel.append(src(x.revision));
+     salida.append(card('Factura '+x.numero+' · '+fechaTxt(x.fecha)+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
+     salida.append(src([x.razon_cliente,x.nif_cliente,x.forma_pago?'Forma de pago · '+x.forma_pago:null,x.vinculada?'Vinculada al ingreso existente':'Base vinculada a FINANCE · '+eur((x.base_enlazada_ct||0)/100)].filter(Boolean).join(' · ')));
+     if(x.revision)salida.append(src(x.revision));
      if(x.por_integrar){
        const msg=el('p'), b=ingMini('Integrar partidas verificadas del '+fechaTxt(x.fecha),async()=>{
-         b.disabled=true;
+         b.disabled=true;panel.amjEscribiendo=true;
          try{
            await rpcW('amj_admin_integrar_externa',{p_cliente:cod,p_numero:x.numero,p_fecha:x.fecha,p_total:x.total_ct});
            ING=await rpc('amj_admin_ingresos',{});renderSec();
          }catch(e){msg.textContent='Revisar integración de partidas. '+e.message;b.disabled=false}
-       });panel.append(b,msg)
+         finally{panel.amjEscribiendo=false;facturasExternas(cod,d0,d1,panel)}
+       });salida.append(b,msg)
      }
      if(Array.isArray(x.partidas)&&x.partidas.length){
-       const det=el('details');det.append(el('summary',null,'Ver partidas de '+x.numero+' del '+fechaTxt(x.fecha)),card('Detalle de la factura',['Concepto','Cantidad','Base'],x.partidas.map(p=>[p.concepto+(p.orden?' · AMJ-'+p.orden:'')+(p.revision?' · '+p.revision:''),String(p.cantidad),eur(p.base_ct/100)])));panel.append(det)
-     }else if(x.detalle)panel.append(src(x.detalle))
+       const det=el('details');det.append(el('summary',null,'Ver partidas de '+x.numero+' del '+fechaTxt(x.fecha)),card('Detalle de la factura',['Concepto','Cantidad','Base'],x.partidas.map(p=>[p.concepto+(p.orden?' · AMJ-'+p.orden:'')+(p.revision?' · '+p.revision:''),String(p.cantidad),eur(p.base_ct/100)])));salida.append(det)
+     }else if(x.detalle)salida.append(src(x.detalle))
    }
- }catch{panel.textContent='No se pudo comprobar el registro de facturas externas.'}
+   panel.replaceChildren(salida);panel.amjFirma=firma;
+   for(const e of panel.querySelectorAll('details > summary'))if(abiertos.has(e.textContent))e.parentElement.open=true;
+ }catch{if(session&&panel.isConnected&&!panel.querySelector(':scope > .amj-fin-error'))panel.append(el('p','amj-fin-error','No se pudo actualizar el registro de facturas externas; se mantienen los últimos datos disponibles.'))}
+ finally{panel.amjOcupado=false}
 }
 function resumenCierre(c){
  const n=c.filas.length,abonos=c.filas.reduce((t,m)=>t+Math.max(0,m.ct),0),cargos=c.filas.reduce((t,m)=>t+Math.max(0,-m.ct),0);
@@ -2349,7 +2368,7 @@ const SECS={
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
    const CL=finDatos(), out=[finPrevision(CL)];
-   if(!LOCAL)out.push(finExpedienteReal(null));
+   if(!LOCAL)out.push(finExpedientesVista||(finExpedientesVista=finExpedienteReal(null)));
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');
      sp.onclick=()=>window.AMJGestion.financeSP();
@@ -2583,14 +2602,20 @@ const SECS={
    if(!A.length) out.push(card('Alertas de órdenes',['Orden'],[],'No hay alertas de órdenes ahora mismo.'));
    return out }]
 };
-function renderSec(){
+function renderSec(modo){
   const n=ALBETA?alItems().length:real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):'';
-  const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO; if(isO) return;
+  const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
+  if(sec!=='ingresos') finVistaFirma=null;
+  if(isO){if(modo!=='auto'){fillFilters();render()}return}
+  if(sec==='ingresos'){
+    if(modo==='auto'&&ingForm)return;
+    firma=firmaFinance();
+    if(modo==='auto'&&firma===finVistaFirma){refrescarFinanceDetalles();return}
+  }
   const abiertos=sec==='ingresos'?[...$('obody').querySelectorAll('details[open] > summary')].map(e=>e.textContent):[];
-  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab'; b.innerHTML='';
-  if(!lastOk){ b.append(el('div','empty','Cargando datos del servidor…')); return }
-  if(WARN) b.append(el('div','banner',WARN));
-  fn().forEach(x=>b.append(x));
+  const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab';
+  if(!lastOk){ b.replaceChildren(el('div','empty','Cargando datos del servidor…')); return }
+  const nodos=fn();if(WARN)nodos.unshift(el('div','banner',WARN));b.replaceChildren(...nodos);if(sec==='ingresos'){finVistaFirma=firma;refrescarFinanceDetalles()}
   if(abiertos.length)for(const e of b.querySelectorAll('details > summary'))if(abiertos.includes(e.textContent))e.parentElement.open=true;
   if(focoPestana) b.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});
 }
@@ -2734,7 +2759,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
@@ -2773,7 +2798,7 @@ function finExpedienteReal(ref){
  d.append(el('summary',null,title));
  const body=el('div'),estado=el('div','src'),refresh=el('button','out','Actualizar expediente');
  refresh.type='button';body.append(estado);d.append(refresh,body);
- let cargado=false,ocupado=false;
+ let cargado=false,ocupado=false,firmaDatos=null;
  const dinero=ct=>ct==null?'No verificado':eur(Number(ct)/100);
  const fecha=v=>v?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'—';
  const estadoF={sin_captura:'Sin captura',movimientos_finance_verificados:'Movimientos FINANCE verificados',pendiente_vinculacion_finance:'Pendiente de vinculación'};
@@ -2783,7 +2808,7 @@ function finExpedienteReal(ref){
  const acciones={submit:'Solicitud registrada',approve:'Aprobación',assign:'Asignación',accept:'Aceptación',depart:'En camino',start:'Inicio',finish:'Finalización',complete:'Finalización'};
  function fichaFin(f){
    const sub=el('details'),label='AMJ-'+f.referencia+' · '+(f.expediente_sp||f.canal||'Web directa')+' · '+(estadoF[f.estado_finance]||f.estado_finance)+(f.orden_prueba?' · Ensayo con dinero real':'');
-   sub.append(el('summary',null,label));
+   sub.append(el('summary',null,label));sub.amjRef=String(f.referencia);sub.amjFirma=JSON.stringify(f);
    sub.append(card('Situación económica',['Concepto','Importe / estado'],[
     ['Garantía inicial (no es ingreso)',dinero(f.garantia_inicial_ct)],
     ['Autorizaciones abiertas',String(f.garantias_abiertas??0)],
@@ -2805,8 +2830,9 @@ function finExpedienteReal(ref){
    if(ref)sub.open=true;
    return sub;
  }
- async function cargar(){
-   if(ocupado)return; ocupado=true;refresh.disabled=true;estado.textContent='Consultando datos reales…';body.replaceChildren(estado);
+ async function cargar(silencioso=false){
+   if(ocupado)return; ocupado=true;if(!silencioso||!cargado)refresh.disabled=true;
+   if(ref||!cargado){estado.textContent='Consultando datos reales…';if(ref)body.replaceChildren(estado)}
    try{
     if(ref){
      const x=await rpc('amj_admin_expediente_integral',{p_ref:Number(ref)});
@@ -2838,15 +2864,20 @@ function finExpedienteReal(ref){
     }else{
      const rows=await rpc('amj_admin_finance_expedientes',{p_ref:null});
      if(!Array.isArray(rows))throw new Error('Respuesta inválida');
-     estado.textContent=rows.length+' expedientes con dinero real o reserva real; los ensayos con cobros reales se identifican aparte.';
-     if(!rows.length)body.append(src('No hay reservas reales.'));
-     rows.forEach(f=>body.append(fichaFin(f)));
+     if(!d.isConnected||!session)return;
+     const firma=JSON.stringify(rows), mensaje=rows.length+' expedientes con dinero real o reserva real; los ensayos con cobros reales se identifican aparte.';
+     if(estado.textContent!==mensaje)estado.textContent=mensaje;
+     if(firma!==firmaDatos){
+       const prev=new Map([...body.children].filter(n=>n.amjRef).map(n=>[n.amjRef,n]));
+       const nodos=rows.map(f=>{ const antes=prev.get(String(f.referencia)), key=JSON.stringify(f);if(antes?.amjFirma===key)return antes;const nuevo=fichaFin(f);if(antes?.open)nuevo.open=true;return nuevo });
+       body.replaceChildren(estado,...(nodos.length?nodos:[src('No hay reservas reales.')]));firmaDatos=firma;
+     }
     }
     cargado=true;
-   }catch(e){estado.textContent='No se pudo consultar el expediente real. '+(e.message==='ACCESS_DENIED'?'Se requiere administración AMJ.':'Vuelve a pulsar Actualizar.');}
+   }catch(e){estado.textContent='No se pudo consultar el expediente real. '+(e.message==='ACCESS_DENIED'?'Se requiere administración AMJ.':cargado&&!ref?'Se conservan los últimos datos disponibles.':'Vuelve a pulsar Actualizar.');}
    finally{ocupado=false;refresh.disabled=false;}
  }
- refresh.onclick=cargar;d.addEventListener('toggle',()=>{if(d.open&&!cargado)cargar()});
+ refresh.onclick=()=>cargar(false);d.amjActualizar=()=>{if(d.open)cargar(true)};d.addEventListener('toggle',()=>{if(d.open&&!cargado)cargar(false)});
  return d;
 }
 })();
