@@ -1666,7 +1666,7 @@ function vistaCierresBanco(panel,d){
  finBandeja(panel);
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
  const dinero=v=>v==null?'Sin dato':eur(v);
- panel.append(card('Santander · datos recibidos',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)]))); const origen=d.cuentas.find(a=>a.fin===d.fin)||{};const horaOrigen=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificada';panel.append(src('Origen de movimientos: '+horaOrigen(origen.banco_movimientos_en)+' · Origen del saldo: '+horaOrigen(origen.banco_saldo_en)+' · '+(origen.actualizacion_banco==='confirmada'?'Refresco confirmado':'Sin confirmación de actualización bancaria')));
+ panel.append(card('Santander · datos recibidos',['Cuenta','Fecha contable','Saldo contable','Disponible comunicado (no necesariamente actual)'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)]))); const origen=d.cuentas.find(a=>a.fin===d.fin)||{};const horaOrigen=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificada';panel.append(src('Origen de movimientos: '+horaOrigen(origen.banco_movimientos_en)+' · Origen del saldo contable: '+horaOrigen(origen.banco_saldo_en)+' · Origen del disponible: '+horaOrigen(origen.banco_disponible_en)+' · '+(origen.actualizacion_banco==='confirmada'?'Refresco confirmado':'Sin confirmación de actualización bancaria')));
  const t=d.contraste;
  if(t){
    const alarma=t.cambios||t.duplicados||t.desfase||t.diferencia!==0;
@@ -1695,6 +1695,32 @@ function vistaCierresBanco(panel,d){
      })));panel.append(det);
    }
  }
+}
+function finSaldoDisponibleEstado(c,ahora=Date.now()){
+ const tiene=c?.disponible!==null&&c?.disponible!==undefined&&/^[-]?\d+(\.\d+)?$/.test(String(c.disponible));
+ const origen=c?.banco_disponible_en,ts=Date.parse(origen||'');
+ const vigente=tiene&&Number.isFinite(ts)&&ts<=ahora+60000&&ahora-ts<=5*60000&&c?.estado==='active';
+ return {tiene,vigente,origen:tiene&&Number.isFinite(ts)?origen:null,importe:tiene?Number(c.disponible):null};
+}
+function finSaldoDisponibleKpi(c){
+ const v=finSaldoDisponibleEstado(c);
+ return [v.vigente?eur(v.importe):'No verificado','Saldo disponible actual'];
+}
+function finSaldoDisponibleAviso(c){
+ const v=finSaldoDisponibleEstado(c),h=x=>new Date(x).toLocaleString('es-ES',{timeZone:'Europe/Madrid'});
+ return !v.tiene?'Santander, mediante Igdrasil, no comunica el saldo disponible. El saldo contable NO es el dinero disponible.':!v.vigente?'Saldo disponible actual no verificado. Último disponible comunicado: '+eur(v.importe)+(v.origen?' · '+h(v.origen):' · origen sin verificar')+'. Solicita un refresco.':'Disponible comunicado por el banco: '+h(v.origen)+'.';
+}
+function vistaSaldoSantanderActual(){
+ const c=el('section','card'),contenido=el('div'),b=ingMini('Abrir Santander y actualizar',()=>document.querySelector('.nav[data-sec="banco"]')?.click());
+ c.append(el('h3',null,'Santander · saldo disponible'),contenido,b);
+ contenido.append(src('Consultando el último dato de origen bancario…'));
+ const ses=session;rpc('amj_admin_santander_sync_estado',{}).then(d=>{
+   if(session!==ses)return;
+   const a=d?.cuenta_operativa||{},v=finSaldoDisponibleEstado(a),ts=Date.parse(a.banco_saldo_en||'');
+   contenido.replaceChildren(kpis([finSaldoDisponibleKpi(a)]),el('p',v.vigente?'src':'banner',finSaldoDisponibleAviso(a)),
+     src('Saldo contable (no disponible): '+(a.saldo==null?'No informado':eur(Number(a.saldo)))+' · origen: '+(Number.isFinite(ts)?new Date(ts).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificado')));
+ }).catch(()=>{if(session===ses)contenido.replaceChildren(el('p','banner','Saldo disponible actual no verificado. No se muestran importes de memoria ni del extracto histórico.'));});
+ return c;
 }
 let bancoIg=null, refrescarBancoProgramado=()=>{};
 function finBancoDirecto(){
@@ -1726,16 +1752,17 @@ function finBancoDirecto(){
      if(bancoIg!==caja||!session)return;
      if(!d||typeof d.programado!=='boolean')throw Error('CONTROL_INCOMPLETO');
      const c=d.cuenta_operativa||{},i=d.ultimo_intento||{},hora=d.ultimo_exito,lectura=d.ultima_lectura;
-     const atraso=!c.banco_movimientos_en||!c.banco_saldo_en||Date.now()-Math.min(Date.parse(c.banco_movimientos_en),Date.parse(c.banco_saldo_en))>90*60000,anterior=!!c.fecha&&c.fecha<todayStr();
+     const atraso=!c.banco_movimientos_en||!c.banco_saldo_en||Date.now()-Math.min(Date.parse(c.banco_movimientos_en),Date.parse(c.banco_saldo_en))>5*60000,anterior=!!c.fecha&&c.fecha<todayStr();
      const fresca=c.actualizacion_banco==='confirmada';
      const incid=!d.programado||i.estado==='error'||atraso||!fresca;
      renovacion=i.estado==='error'&&/consentimiento_no_confirmado|sin_enlace|feed_no_activo/.test(i.error||'');alta.hidden=conexionRegistrada&&!renovacion;
-     const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Actualización bancaria no confirmada: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Refresco bancario en curso':!fresca?'Hora de origen no verificada':atraso?'Datos del banco retrasados; solicitar refresco':'Actualización bancaria confirmada';
-     const firma=JSON.stringify([d,atraso,anterior]);if(firma===firmaSync)return d;
+     const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Actualización bancaria no confirmada: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Refresco bancario en curso':!fresca?'Hora de origen no verificada':atraso?'Datos del banco retrasados; solicitar refresco':'Movimientos y saldo contable confirmados';
+     const disponible=finSaldoDisponibleEstado(c);const firma=JSON.stringify([d,atraso,anterior,disponible.vigente]);if(firma===firmaSync)return d;
      const movimientos=el('details','amj-movimientos-banco');movimientos.open=!!estadoSync.querySelector('.amj-movimientos-banco')?.open;
      movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—']),'No hay movimientos registrados.'));
      estadoSync.replaceChildren(
-       kpis([[c.saldo==null?'No informado':eur(Number(c.saldo)),'Último saldo contable del banco'],[c.disponible==null?'No informado':eur(Number(c.disponible)),'Saldo disponible comunicado']]),
+       kpis([finSaldoDisponibleKpi(c),[c.saldo==null?'No informado':eur(Number(c.saldo)),'Saldo contable (no disponible)']]),
+       el('p',disponible.vigente?'src':'banner',finSaldoDisponibleAviso(c)),
        el('p',incid?'banner':'src',msg),
        src('Movimientos informados por el banco: '+fechaSync(c.banco_movimientos_en)+' · Saldo informado por el banco: '+fechaSync(c.banco_saldo_en)+' · Refresco: '+(c.refresco_estado||'No verificado')+' '+(c.refresco_cuenta_estado||'')),
        src('Último intento FINANCE: '+fechaSync(i.inicio)+' · Registro en FINANCE: '+fechaSync(lectura)+' · Fecha contable: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo contable con fecha de hoy.':'')),movimientos
@@ -1764,7 +1791,7 @@ function finBancoDirecto(){
        await new Promise(resolve=>setTimeout(resolve,2000));
        const res=await actualizarPanelBanco(true),d=res?.[1],i=d?.ultimo_intento||{},c=d?.cuenta_operativa||{};
        if((solicitud.estado==='en_curso'||Date.parse(i.inicio)>=inicio-3000)&&['ok','error'].includes(i.estado)&&i.fin){
-         salida.textContent=i.estado==='ok'&&c.actualizacion_banco==='confirmada'?'Actualización bancaria confirmada. Movimientos: '+fechaSync(c.banco_movimientos_en):'No se ha podido confirmar toda la actualización bancaria. Revisa las horas de origen y el estado.';
+         salida.textContent=i.estado==='ok'&&c.actualizacion_banco==='confirmada'?'Movimientos y saldo contable actualizados. Movimientos: '+fechaSync(c.banco_movimientos_en)+' · '+finSaldoDisponibleAviso(c):'No se ha podido confirmar toda la actualización bancaria. Revisa las horas de origen y el estado.';
          const det=estadoSync.querySelector('.amj-movimientos-banco');if(det)det.open=true;return;
        }
      }
@@ -1818,7 +1845,7 @@ function vistaSaldoBanco(){
   const fila=(nombre,valor)=>{const f=el('div');f.append(el('dt',null,nombre),el('dd',null,formato(valor)));return f};
   c.append(el('p','banco-fuente','Último extracto del '+fechaHora(e.emitido_en)+' (Madrid). Actualización por extracto.'));
   const saldos=el('dl','banco-saldos');
-  saldos.append(fila('Saldo contable',e.saldo_contable),fila('Saldo disponible',e.saldo_disponible),fila('Retenciones',e.retenciones)); c.append(saldos);
+  saldos.append(fila('Saldo contable',e.saldo_contable),fila('Saldo disponible histórico (no actual)',e.saldo_disponible),fila('Retenciones',e.retenciones)); c.append(saldos);
   c.append(el('h4',null,'Movimientos del '+fechaTxt(e.desde)+' al '+fechaTxt(e.hasta)));
   const suma=e.saldo_apertura+e.entradas-e.salidas;
   const mov=el('dl','banco-movimientos');
@@ -2067,7 +2094,7 @@ function vistaGastos(){
     const nuevo=ingBoton('Registrar gasto',abrirGasto,true);
     nuevo.disabled=!gastos.listado||todayStr()<gastos.inicio; barra.append(nuevo);
   }
-  const nodos=[vistaSaldoBanco(),barra];
+  const nodos=[...(!ENSAYO&&!LOCAL?[vistaSaldoSantanderActual()]:[]),barra];
   if(gastos.inicio) nodos.push(el('p','muted','FINANCE contabiliza gastos con fecha de operación desde el '+fechaTxt(gastos.inicio)+', inclusive.'));
   if(gastos.mensaje){ const aviso=el('p',null,gastos.mensaje); aviso.setAttribute('role','status'); nodos.push(aviso) }
   if(gastos.formulario&&gastos.vista==='extra') nodos.push(formularioGasto(gastos.formulario));
@@ -2543,11 +2570,11 @@ const SECS={
      return out
    }) }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
- banco:['Saldo bancario',()=>[...(!ENSAYO&&!LOCAL?[finBancoDirecto()]:[]),controlPagos(),vistaSaldoBanco()]],
+ banco:['Saldo bancario',()=>{const h=el('details');h.append(el('summary',null,'Consultar extracto histórico (no es el saldo actual)'),vistaSaldoBanco());return [...(!ENSAYO&&!LOCAL?[finBancoDirecto()]:[]),controlPagos(),h]}],
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
-   const CL=finDatos(), out=[finPrevision(CL)];
+   const CL=finDatos(), out=[...(!ENSAYO&&!LOCAL?[vistaSaldoSantanderActual()]:[]),finPrevision(CL)];
    if(!LOCAL)out.push(finExpedientesVista||(finExpedientesVista=finExpedienteReal(null)));
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');

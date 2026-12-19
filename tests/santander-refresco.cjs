@@ -14,7 +14,7 @@ async function run(mode){
   if(p.endsWith("/bank-connections/"+cn))return response({id:cn,status:"connected"});
   if(p.endsWith("/bank-accounts")){
     const stamp=(mode!=="stale"&&called)?new Date().toISOString():new Date(Date.now()-6*3600000).toISOString();
-    return response({data:[{id,currency:"EUR",bank_name:"Banco Santander",kind:"bank",masked_iban:"••1340",balance:{amount:"1000.00",date:"2026-01-08",as_of:stamp},feed:{status:"active",last_synced_at:stamp,pending_refreshed_at:stamp}}],has_more:false})
+    return response({data:[{id,currency:"EUR",bank_name:"Banco Santander",kind:"bank",masked_iban:"••1340",balance:{amount:"1000.00",available:mode==="nested"?"990.00":null,date:"2026-01-08",as_of:stamp},available_balance:mode==="separate"?{amount:"980.00",as_of:stamp,date:"2026-01-08"}:null,feed:{status:"active",last_synced_at:stamp,pending_refreshed_at:stamp}}],has_more:false})
   }
   if(p.endsWith("/refresh")){
     posts++;called=true;
@@ -30,5 +30,15 @@ async function run(mode){
  const res=await handler(new Request("https://test.invalid",{method:"POST",headers:{"x-amj-sync":"a".repeat(64)}}));
  assert.equal(res.status,200);assert.equal(posts,1);assert.equal(finished.p_movimientos.length,1);assert.equal(finished.p_cuentas[0].pendientes_no_contabilizados.length,1);
  assert.equal(finished.p_cuentas[0].actualizacion_banco,mode==="stale"?"no_verificada":"confirmada");assert.equal(polls,mode==="queued"?1:0);
+ const a=finished.p_cuentas[0];assert.equal(a.disponible,mode==="nested"?"990.00":mode==="separate"?"980.00":null);assert.equal(Boolean(a.banco_disponible_en),["nested","separate"].includes(mode));
 }
-(async()=>{for(const t of ["fresh","stale","queued"]){await run(t);console.log(t,"OK")}})().catch(e=>{console.error(e);process.exit(1)});
+(async()=>{for(const t of ["fresh","stale","queued","nested","separate"]){await run(t);console.log(t,"OK")}})().catch(e=>{console.error(e);process.exit(1)});
+
+const panel=fs.readFileSync(__dirname+"/../panel.js","utf8"),fn=panel.slice(panel.indexOf("function finSaldoDisponibleEstado("),panel.indexOf("function finSaldoDisponibleKpi("));
+const estado=new Function(fn+";return finSaldoDisponibleEstado")(),now=Date.now(),stamp=new Date(now).toISOString();
+assert.deepEqual(estado({saldo:"1000.00",disponible:null,banco_disponible_en:null,estado:"active"},now),{tiene:false,vigente:false,origen:null,importe:null});
+assert.equal(estado({saldo:"1000.00",disponible:"0.00",banco_disponible_en:stamp,estado:"active"},now).vigente,true);
+assert.equal(estado({disponible:"500.00",banco_disponible_en:stamp,estado:"active"},now+6*60000).vigente,false);
+assert.equal(estado({disponible:"500.00",banco_disponible_en:null,estado:"active"},now).vigente,false);
+assert.equal(estado({disponible:"500.00",banco_disponible_en:stamp,estado:"revoked"},now).vigente,false);
+console.log("saldo disponible: nulo, cero, antiguo, sin origen, acceso revocado OK");
