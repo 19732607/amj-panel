@@ -2916,17 +2916,25 @@ function finExpedienteReal(ref){
        ['Derechos registrados',String(o.derechos_tecnico??'No acreditado')],
        ['Facturas del técnico',String(o.facturas_tecnico??'No acreditado')],
        ['Facturas pagadas',String(o.facturas_tecnico_pagadas??'No acreditado')]]));
+     // Mismo control en ambos Paneles. Si falla el detalle, conservar el resumen acreditado del expediente.
+     const nombres={lectura_confirmada:'Lectura acreditada',entrega_servidor_correo:'Entregado al servidor (no lectura)',aceptada_proveedor_no_entrega:'Aceptado por proveedor (no entrega)',intento_o_cola_sin_aceptacion:'En cola / intento',retirada_sin_lectura_confirmada:'Retirada automática (no lectura)',marca_legado_no_acreditada:'Marca anterior no acreditada',sin_prueba_envio_externo:'Sin envío externo acreditado',sin_comunicacion_acreditada:'Sin comunicación acreditada',fallo_comunicacion:'Fallo de comunicación',enrutamiento_incoherente:'Destino incoherente'};
+     const resumenComunicaciones=()=>{
+       if(!Array.isArray(validacion?.comunicaciones)||!validacion.comunicaciones.length)return false;
+       body.append(card('Validación integral de comunicaciones · resumen por actor',['Revisión','Acción','Actor','Estado acreditado'],validacion.comunicaciones.map(h=>['R'+h.revision,acciones[h.accion]||h.accion,h.rol,nombres[h.estado]||h.estado])));
+       return true;
+     };
      try{
        const c=await rpc('amj_admin_comunicaciones',{p_ref:Number(ref)});
-       const nombres={lectura_confirmada:'Lectura acreditada',entrega_servidor_correo:'Entregado al servidor (no lectura)',aceptada_proveedor_no_entrega:'Aceptado por proveedor (no entrega)',intento_o_cola_sin_aceptacion:'En cola / intento',retirada_sin_lectura_confirmada:'Retirada automática (no lectura)',marca_legado_no_acreditada:'Marca anterior no acreditada',sin_prueba_envio_externo:'Sin envío externo acreditado',sin_comunicacion_acreditada:'Sin comunicación acreditada',fallo_comunicacion:'Fallo de comunicación',enrutamiento_incoherente:'Destino incoherente'};
-       body.append(card('Control integral de comunicaciones · por actor',['Revisión','Acción','Actor','Estado acreditado'],(c.hitos||[]).map(h=>['R'+h.revision,acciones[h.accion]||h.accion,h.rol,nombres[h.estado_evidencia]||h.estado_evidencia])));
+       if(!c||!Array.isArray(c.hitos)||!Array.isArray(c.correos)||!Array.isArray(c.evidencias))throw Error('RESPUESTA_COMUNICACIONES_INCOMPLETA');
+       if(c.hitos.length)body.append(card('Control integral de comunicaciones · por actor',['Revisión','Acción','Actor','Estado acreditado'],(c.hitos||[]).map(h=>['R'+h.revision,acciones[h.accion]||h.accion,h.rol,nombres[h.estado_evidencia]||h.estado_evidencia])));
+       else if(!resumenComunicaciones())body.append(src('Sin hitos de comunicación acreditados para esta orden.'));
        if((c.correos||[]).length)body.append(card('Cola de correo y proveedor',['Revisión','Destinatario / roles','Asunto','Estado','Proveedor / fecha'],c.correos.map(q=>['R'+q.revision,q.destino+' · '+(q.roles||[]).join(' / '),q.asunto,q.estado+(q.motivo?' · '+q.motivo:''),(q.proveedor_id||'Sin ID')+' · '+fecha(q.observado_at||q.aceptado_at)])));
        if((c.evidencias||[]).length){
          const ev=el('details');ev.append(el('summary',null,'Evidencias del correo · '+c.evidencias.length));
          (c.evidencias||[]).forEach(v=>{const z=el('details'); z.append(el('summary',null,'R'+v.revision+' · '+v.rol+' · '+v.fase+' · '+fecha(v.fecha)),el('div','src','Referencia proveedor: '+(v.referencia_canal||'—')+' · Observación: '+fecha(v.observada_at))); if(v.fuente?.destino)z.append(el('div','src','Destinatario: '+v.fuente.destino)); if(v.fuente?.asunto)z.append(el('div','src',v.fuente.asunto));if(v.contenido){const pre=el('pre',null,typeof v.contenido==='string'?v.contenido:JSON.stringify(v.contenido,null,2));pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';z.append(pre)}ev.append(z)});body.append(ev);
        }
        body.append(src('Una aceptación de APNs/FCM o del proveedor de correo no equivale a entrega ni lectura. Las confirmaciones se muestran únicamente cuando existen registros verificables.'));
-     }catch(err){body.append(src('No se pudo consultar la evidencia de comunicaciones. No hay confirmación de entrega por este motivo.'));}
+     }catch(err){body.append(src('Detalle de comunicaciones no disponible. El resumen del expediente no sustituye la evidencia del proveedor.'));if(!resumenComunicaciones())body.append(src('Sin comunicación acreditada en esta consulta.'));}
      (x.finance||[]).forEach(f=>body.append(fichaFin(f)));
      if(!(x.finance||[]).length)body.append(src('Sin reserva de pago web vinculada. Los cierres contractuales continúan en FINANCE por cliente.'));
     }else{
