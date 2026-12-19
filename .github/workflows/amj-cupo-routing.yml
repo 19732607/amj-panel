@@ -2,7 +2,7 @@ name: AMJ Panel weekly quota routing
 on:
   push:
     branches: [main, codex/amj-panel-cupo-20261206, 'claude/c1-**', 'claude/beta-materiales-cliente', 'claude/pasar-beta-al-principal', 'claude/alertas-acciones', 'claude/alertas-visto-local']
-    paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml','qa/finance-expedientes.test.cjs','tests/igdrasil-lectura.mjs','tests/santander-refresco.cjs','tests/cierre-santander.mjs','supabase/functions/amj-finance-igdrasil/**','supabase/functions/amj-finance-santander-sync/**','solicitudes/recepcion.js','solicitudes/recepcion.test.cjs']
+    paths: ['panel.js','beta/panel.js','index.html','beta/index.html','.github/workflows/amj-cupo-routing.yml','qa/finance-expedientes.test.cjs','tests/igdrasil-lectura.mjs','tests/santander-refresco.cjs','tests/santander-recuperacion.cjs','tests/cierre-santander.mjs','supabase/functions/amj-finance-igdrasil/**','supabase/functions/amj-finance-santander-sync/**','solicitudes/recepcion.js','solicitudes/recepcion.test.cjs']
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,7 @@ jobs:
           node tests/control-pagos-tecnicos.mjs
           node tests/igdrasil-lectura.mjs
           node tests/santander-refresco.cjs
+          node tests/santander-recuperacion.cjs
           node tests/cierre-santander.mjs
           node --check solicitudes/recepcion.js
           node solicitudes/recepcion.test.cjs

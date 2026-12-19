@@ -4,6 +4,9 @@ const env=k=>Deno.env.get(k)||"";
 const uuid=s=>typeof s==="string"&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const refreshId=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,160}$/.test(s);
 const send=(d,s=200)=>Response.json(d,{status:s,headers:{"Cache-Control":"no-store"}});
+const safeCode=(v,max=45)=>typeof v==="string"&&/^[a-zA-Z0-9_:-]+$/.test(v)?v.slice(0,max):null;
+const retryableFeed=s=>["active","failing","failed","error","syncing","sync_failing","sync_failed"].includes(s);
+const diagnostic=(...parts)=>parts.map(v=>safeCode(v,45)).filter(Boolean).join(":").slice(0,110);
 Deno.serve(async req=>{
  if(req.method!=="POST"||env("SUPABASE_URL")!==root)return send({},403);
  const token=req.headers.get("x-amj-sync")||"";
@@ -33,11 +36,19 @@ Deno.serve(async req=>{
    if(c.status!=="connected")throw Error("consentimiento_no_confirmado");
    const iso=v=>typeof v==="string"&&Number.isFinite(Date.parse(v))?v:null;
    const refreshStart=new Date().toISOString();
-   let refresh={status:"failed"},refreshError=null;
+   let refresh={status:"not_requested"},refreshError=null,requestId=null;
    const refreshPath="/bank-connections/"+cfg.connection;
-   const refreshRequest=async id=>call(companies+"/"+cfg.company+refreshPath+"/refresh",{
-     method:"POST",headers:{...h,"Content-Type":"application/json"},body:JSON.stringify({scope:"all",bank_account_ids:[id],wait_seconds:8})
-   });
+   const refreshRequest=async id=>{
+     const response=await fetch(companies+"/"+cfg.company+refreshPath+"/refresh",{
+       method:"POST",headers:{...h,"Content-Type":"application/json"},body:JSON.stringify({scope:"all",bank_account_ids:[id],wait_seconds:8}),redirect:"error",signal:AbortSignal.timeout(12000)
+     });
+     requestId=safeCode(response.headers.get("x-request-id"),45);
+     if(!response.ok){
+       // Only record HTTP status and a safe request ID, never raw bodies, credentials or banking values.
+       throw Error(diagnostic("http_"+response.status,requestId?"req_"+requestId:null));
+     }
+     return response.json();
+   };
    const acctRows=async()=>{const r=await get("/bank-accounts");if(r.has_more||!Array.isArray(r.data))throw Error("cuentas_incompletas");return r.data};
    const mapAccounts=rows=>rows.filter(a=>uuid(a.id)&&a.currency==="EUR"&&a.bank_name==="Banco Santander"&&a.kind==="bank").map(a=>{
      const numero=[a.iban,a.account_number,a.masked_iban,a.iban_last4,a.last4,a.account_number_last4,a.identifiers?.iban,a.name].find(v=>typeof v==="string"&&/\d{4}$/.test(v.trim()));
@@ -47,8 +58,14 @@ Deno.serve(async req=>{
    const before=pick(await acctRows());
    phase="refresco_banco";
    // Only the operational account; no customer IP or browser is invented. Provider coalesces recent reads and enforces bank limits.
+   const utcSeconds=v=>new Date(Date.parse(v)).toISOString().replace(/\.\d{3}Z$/,"Z");
+   if(Date.parse(before.limite_movimientos_hasta||"")>Date.now()&&Date.parse(before.limite_saldo_hasta||"")>Date.now()){
+     // Store the bank-authoritative retry horizon, not a local guess. No refresh request is made while both limits apply.
+     throw Error(diagnostic("limite_bancario_vigente","mov_"+utcSeconds(before.limite_movimientos_hasta),"saldo_"+utcSeconds(before.limite_saldo_hasta),"feed_"+(safeCode(before.estado)||"desconocido")));
+   }
    try{
-     if(before.estado && before.estado!=="active")throw Error("feed_no_activo");
+     // A failed account on a connected consent can be retried. Never bypass inactive/paused or revoked/expired consent.
+     if(!retryableFeed(before.estado))throw Error(diagnostic("feed_no_reintentable",before.estado||"sin_estado"));
      refresh=await refreshRequest(before.id);
      for(let i=0;i<6&&["queued","running"].includes(refresh?.status);i++){
        if(!refreshId(refresh.id))throw Error("refresco_sin_id");
@@ -56,24 +73,33 @@ Deno.serve(async req=>{
        refresh=await get(refreshPath+"/refreshes/"+encodeURIComponent(refresh.id));
      }
      if(!["succeeded","partial","failed","queued","running"].includes(refresh?.status))throw Error("refresco_respuesta_no_valida");
-   }catch(e){refreshError=/^[a-zA-Z0-9_]{1,60}$/.test(e?.message||"")?e.message:"consulta_fallida"}
+   }catch(e){refreshError=safeCode(e?.message,100)||"consulta_fallida"}
    phase="lectura";
    const principal=pick(await acctRows()),movimientos=[];
    if(principal.id!==before.id)throw Error("cuenta_operativa_cambiada");
    const rs=Array.isArray(refresh?.accounts)?refresh.accounts.find(x=>x.bank_account_id===principal.id||x.id===principal.id):null;
    const recent=v=>v!=null&&Date.parse(v)>=Date.parse(refreshStart)-5*60000&&Date.parse(v)<=Date.now()+60000;
-   const terminated=["succeeded","partial"].includes(refresh?.status)&&!refreshError;
+   const accountResult=safeCode(rs?.status)||"sin_estado_cuenta";
+   const providerReason=safeCode(rs?.error_code)||safeCode(rs?.failure_code)||safeCode(rs?.reason_code)||safeCode(rs?.error?.code)||safeCode(refresh?.error_code)||safeCode(refresh?.error?.code);
+   const detail=diagnostic("feed_"+(safeCode(principal.estado)||"desconocido"),"refresco_"+(safeCode(refresh?.status)||"desconocido"),accountResult,providerReason,refreshError,requestId?"req_"+requestId:null);
+   const terminated=["succeeded","partial"].includes(refresh?.status)&&["fetched","fresh_already"].includes(accountResult)&&!refreshError&&principal.estado==="active";
    const actualMov=terminated&&recent(principal.banco_movimientos_en);
    const actualSaldo=terminated&&recent(principal.banco_saldo_en);
-   Object.assign(principal,{refresco_solicitado_en:refreshStart,refresco_id:refreshId(refresh?.id)?refresh.id:null,refresco_estado:refresh?.status||"desconocido",refresco_cuenta_estado:typeof rs?.status==="string"?rs.status:null,refresco_error:refreshError,actualizacion_movimientos:actualMov?"confirmada":"no_verificada",actualizacion_saldo:actualSaldo?"confirmada":"no_verificada"});
+   Object.assign(principal,{refresco_solicitado_en:refreshStart,refresco_id:refreshId(refresh?.id)?refresh.id:null,refresco_estado:refresh?.status||"desconocido",refresco_cuenta_estado:typeof rs?.status==="string"?rs.status:null,refresco_error:refreshError,actualizacion_movimientos:actualMov?"confirmada":"no_verificada",actualizacion_saldo:actualSaldo?"confirmada":"no_verificada",refresco_request_id:requestId});
    principal.actualizacion_banco=actualMov&&actualSaldo?"confirmada":actualMov||actualSaldo?"parcial":"no_verificada";
+   // Do not advance the last successful snapshot merely because we read the provider cache or a failed feed.
+   // Preserve the last verified historical data and record the precise safe provider diagnosis.
+   if(!actualMov||!actualSaldo){phase="refresco_banco";throw Error(detail);}
+   if(principal.disponible!=null&&(!principal.banco_disponible_en||!recent(principal.banco_disponible_en))){
+     principal.disponible=null;principal.fechaDisponible=null;principal.banco_disponible_en=null;
+   }
    // Pending/held/scheduled are separate diagnostics, never posted as bank debits.
    try{
      const p=await get("/bank-transactions/pending?bank_account_id="+principal.id);
      if(!Array.isArray(p?.data)||p.has_more)throw Error("pendientes_incompletos");
      principal.pendientes_no_contabilizados=p.data.filter(t=>t.bank_account_id===principal.id&&t.currency==="EUR"&&/^[-]?\d+(\.\d+)?$/.test(t.amount)&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)).map(t=>({fecha:t.date,concepto:String(t.description??"").replace(/\d{7,}/g,"…"),importe:t.amount,estado:t.status}));
    }catch(e){principal.pendientes_no_contabilizados=null;principal.pendientes_error="consulta_no_disponible";}
-   if(principal.estado && principal.estado!=="active")throw Error("feed_no_activo");
+   if(principal.estado!=="active")throw Error(detail);
    if(principal.saldo==null||!/^\d{4}-\d{2}-\d{2}$/.test(principal.fecha||""))throw Error("saldo_sin_fecha_o_importe");
    for(const a of [principal]){
    const seen=new Set();
@@ -97,7 +123,7 @@ Deno.serve(async req=>{
    const ok=await finish(null,[principal],movimientos);
    return send({estado:ok?"ok":"error_registro"},ok?200:502);
  }catch(e){
-   const code=/^[a-zA-Z0-9_]{1,60}$/.test(e?.message||"")?e.message:"consulta_fallida";
+   const code=safeCode(e?.message,100)||"consulta_fallida";
    if(run)try{await finish(phase+":"+code)}catch{ /* el control registra timeout si no puede guardarse el resultado */ }
    return send({estado:"error",fase:phase,codigo:code},502);
  }
