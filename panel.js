@@ -1414,7 +1414,7 @@ function finDocImporte(d){
  return d.moneda==='USD'?new Intl.NumberFormat('es-ES',{style:'currency',currency:'USD'}).format(d.total_original_ct/100):eur(d.total_original_ct/100)
 }
 function finDocPagos(d){
- const p=d?.pagos||[],origen={tecnico:'Técnico pagado',extracto:'Extracto',historico:'Tesorería anterior'};
+ const p=d?.pagos||[],origen={tecnico:'Técnico pagado',extracto:'Extracto',historico:'Tesorería anterior',live:'Lectura Santander'};
  return p.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+(origen[x.origen]||x.origen)).join(' / ')
 }
 function finDocListo(d){
@@ -1434,7 +1434,7 @@ function finBandeja(panel){
  let revisiones=new Map(),apiNueva=false;
  try{const vs=await finDocApi('listar',{ids:docs.map(d=>d.id)});if(!session)return;revisiones=new Map(vs.map(v=>[v.id,v]));apiNueva=true}catch{estado.textContent='Vinculación ampliada no disponible. El circuito ordinario sigue accesible.'}
  tabla.replaceChildren(card('Documentos recibidos',['Origen','Factura','Total','Contraste bancario','Acciones'],docs.map(d=>{
- const origen=el('div'),acciones=el('div'),info=el('div'),lista=d.cruces||[],ok=lista.filter(x=>x.apto),revision=revisiones.get(d.id),pagos=revision?.pagos||[];
+ const origen=el('div'),acciones=el('div'),info=el('div'),lista=d.cruces||[],ok=lista.filter(x=>x.apto),revision=revisiones.get(d.id),pagos=revision?.pagos||[],live=revision?.live_pagos||[];
  if(d.mensaje&&/^[a-f0-9]{12,32}$/.test(d.mensaje)){
  const link=el('a',null,'Abrir en Gmail');link.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+d.mensaje;link.target='_blank';link.rel='noopener noreferrer';origen.append(link)
  }else origen.append('Carga manual');
@@ -1466,12 +1466,28 @@ function finBandeja(panel){
    if(!confirm('¿Has cotejado el original con estos pagos? '+finDocPagos(revision)+'. Solo se vincula documentación: no se emite otro pago ni se crea otro gasto.'))return;
    const r=await finDocApi('confirmar',{id:d.id,pagos:pagos.map(x=>x.id),confirmo:true});if(!r.ok)throw Error('REVISAR_EVIDENCIA');await refrescarDetalleBanco()
  }));
+ if(!pagos.length&&!ok.length&&live.length&&revision?.disponible&&!revision.confirmado){
+ const form=el('details');form.append(el('summary',null,'Conciliar movimiento de lectura bancaria'));
+ const select=el('select');select.setAttribute('aria-label','Cargo Santander correspondiente');
+ const vacio=el('option',null,'Seleccionar cargo comprobado');vacio.value='';select.append(vacio);
+ for(const p of live){const opt=el('option',null,fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+p.referencia);opt.value=p.id;select.append(opt)}
+ if(live.length===1)select.value=live[0].id;
+ const nota=el('textarea');nota.setAttribute('aria-label','Evidencia de correspondencia');nota.placeholder='Factura, beneficiario y justificación de la correspondencia';nota.maxLength=1500;nota.rows=3;
+ form.append(src('Comprueba que el PDF es una factura y que el beneficiario corresponde al proveedor. No se crea otro gasto ni se cierra el banco.'),select,nota,accion('Conciliar factura sin cerrar banco',async()=>{
+ const p=live.find(x=>x.id===select.value),evidencia=nota.value.trim();
+ if(!p||evidencia.length<12){estado.textContent='Selecciona el cargo y registra la evidencia comprobada.';return}
+ if(!confirm('¿Confirmas la factura original y su correspondencia con el cargo de '+eur(p.ct/100)+' del '+fechaTxt(p.fecha)+'? No se emitirá ningún pago.'))return;
+ const r=await finDocApi('confirmar_live',{id:d.id,movimiento:p.id,lectura_en:p.lectura_en,evidencia,confirmo:true});
+ if(!r.ok||!r.estado?.confirmado)throw Error('REVISAR_EVIDENCIA');
+ await refrescarDetalleBanco()
+ }));acciones.append(form)
+ }
  if(!pagos.length&&ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
  if(!confirm('¿Adjuntar este PDF a '+ok[0].nota+' del '+fechaTxt(ok[0].fecha)+' por '+eur(ok[0].ct/100)+'? El cotejo queda pendiente.'))return;
  await api('vincular',{id:d.id,clave:ok[0].clave});await refrescarDetalleBanco()
  }));
  const detalle=lista.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+x.nota).join(' / ');
- const contraste=pagos.length?(finDocListo(revision)?'Propuesta documental · ':revision.ambiguo?'Coincidencia ambigua · ':'Pendiente de cuadrar · ')+finDocPagos(revision):revision?.moneda==='USD'?'Pendiente de cargo EUR identificado':null;
+ const contraste=pagos.length?(finDocListo(revision)?'Propuesta documental · ':revision.ambiguo?'Coincidencia ambigua · ':'Pendiente de cuadrar · ')+finDocPagos(revision):live.length?'Coincidencia exacta en lectura Santander · '+live.map(p=>fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+p.referencia).join(' / ')+' · pendiente de cotejo':revision?.moneda==='USD'?'Pendiente de cargo EUR identificado':null;
  return [origen,info,revision?.moneda==='USD'?finDocImporte(revision):d.total_ct?eur(d.total_ct/100):'Revisar',contraste||(d.pagado?'Pago de técnico ya conciliado · '+fechaTxt(d.pagado):!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle),acciones]
  }),'Sin documentos recibidos.'));
  if(desde)tabla.append(accion('Anteriores',async()=>{desde-=100;await cargar()}));
@@ -1484,7 +1500,7 @@ function finBandeja(panel){
  const det=el('details');det.append(el('summary',null,'Archivo de vínculos documentales'+(docs.length?' · '+docs.length:'') ));
  det.append(card('Documentación vinculada',['Factura','Total original','Pagos existentes','Estado','Original'],docs.map(d=>{
    const a=accion('Descargar PDF',()=>finDocDescargar(d.id));
-   return [[d.emisor,d.numero,d.fecha&&fechaTxt(d.fecha)].filter(Boolean).join(' · '),finDocImporte(d.documental),finDocPagos(d.documental),d.documental.vigente?'Vinculado · cotejado':'Revisar cambio en apunte',a]
+   return [[d.emisor,d.numero,d.fecha&&fechaTxt(d.fecha)].filter(Boolean).join(' · '),finDocImporte(d.documental),finDocPagos(d.documental),d.documental.vigente?(d.documental.modo==='live'?(d.documental.cierre_verificado?'Conciliada · cierre validado':'Conciliada · cierre general pendiente'):'Vinculado · cotejado'):'Revisar cambio en apunte',a]
  }),'Aún no hay documentos vinculados por este mecanismo.'));
  if(desdeArchivo)det.append(accion('Anteriores',async()=>{desdeArchivo-=100;await cargarArchivo();archivo.firstElementChild.open=true}));
  if(docs.length===100)det.append(accion('Siguientes',async()=>{desdeArchivo+=100;await cargarArchivo();archivo.firstElementChild.open=true}));
@@ -1503,7 +1519,7 @@ function finBandeja(panel){
  estado.textContent=nuevos+' nuevos · '+duplicados+' duplicados'+(fallos.length?' · Revisar '+fallos.join(', '):'');input.value='';desde=0;await cargar()
  });
  estado.setAttribute('role','status');
- box.append(el('h3',null,'Bandeja automática de facturas'),src('Gmail y carga múltiple de PDF de hasta 5 MB por archivo. El cruce propone pagos pendientes del mismo emisor. Comprueba el original antes de verificarlo en Facturas recibidas.'),input,subir,accion('Actualizar bandeja',async()=>{desde=0;await cargar()}),estado,tabla,archivo);panel.append(box);
+ box.append(el('h3',null,'Bandeja automática de facturas'),src('Gmail y carga múltiple de PDF de hasta 5 MB por archivo. El cruce propone pagos de los extractos cerrados y cargos exactos de la lectura bancaria. Verifica factura y beneficiario antes de confirmar. La conciliación documental no exige cerrar el saldo general.'),input,subir,accion('Actualizar bandeja',async()=>{desde=0;await cargar()}),estado,tabla,archivo);panel.append(box);
  cargar().catch(()=>{estado.textContent='Bandeja no disponible. El cierre bancario se mantiene accesible.'})
 }
 function finSoporte(m){
@@ -1880,6 +1896,7 @@ function vistaPagosConFactura(datos){
   }
   const filas=pagos.map(pago=>{
     const referencia=el('div',null,pago.factura);
+    if(pago.documental_id) referencia.append(ingMini('Descargar PDF',async()=>{try{await finDocDescargar(pago.documental_id)}catch{referencia.append(src('No se pudo recuperar el PDF original.'))}}));
     if(pago.evidencia) referencia.append(el('div','muted',pago.evidencia));
     if(pago.fuente){
       try{
