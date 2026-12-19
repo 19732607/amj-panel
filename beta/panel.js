@@ -289,7 +289,7 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
     if(MS){ /* Trabajos fuera de tarifa plana: de Ingresos (FINANCE, con o sin orden) y de las órdenes con presupuesto aceptado; sin contar dos veces la misma orden */
       const cod=repCodigoCli(CL)||CL, r2=v=>Math.round(v*100)/100, ex=((ING&&ING.extras)||[]).filter(x=>!x.anulado_en&&x.cliente===cod&&x.fecha>=d0&&x.fecha<=d1),
         cob=id=>((ING&&ING.cobros)||[]).filter(c=>!c.anulado_en&&c.extra_id===id).reduce((s,c)=>s+Number(c.importe||0),0), refsIng=new Set(ex.map(x=>Number(x.orden_ref)).filter(Boolean)), R=[];
-      ex.forEach(x=>{ const b=Number(x.importe), iva=r2(b*Number(x.iva_pct)/100), t=r2(b+iva), c=cob(x.id);
+      ex.forEach(x=>{ const b=Number(x.importe), t=ingExtraTotal(x), iva=r2(t-b), c=cob(x.id);
         R.push({f:x.fecha,tr:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:''),b,iva,t,s:!x.numero_factura?'Se factura aparte':c>=t-0.005?'Factura '+x.numero_factura+' · cobrada':'Factura '+x.numero_factura+' · pendiente de cobro'}) });
       L.forEach(o=>{ const x=CTX&&CTX[o.id]; if(!x||x.presupuesto_estado!=='aceptado'||x.presupuesto_importe==null||refsIng.has(o.ref)) return; const b=Number(x.presupuesto_importe), iva=r2(b*0.21);
         R.push({f:dayOf(o.fa),tr:'AMJ-'+o.ref+' · '+(x.urgente?'Urgencia · ':x.fuera_horario?'Fuera de horario · ':'')+(INF_SRV?(o.sv||'Mantenimiento'):(o.work||'').replace(/\.$/,''))+' · '+code(o),b,iva,t:r2(b+iva),s:'Pendiente de facturar'}) });
@@ -846,7 +846,7 @@ function finDatos(){
       const mr=ovr[f.id+'|'+m]||{}, tot=ingR2(r.imp*(1+Number(f.iva_pct)/100)), cob=ingR2(cobF[f.id+'|'+m]||0), fac=mr.numero_factura||null, fin=finPer(dia,m)[1];
       let e=est(tot,fac,cob); if(e==='pf'&&fin>=todayStr()) e='pr';
       items.push({clase:'fijo',ref:f.id,mes:m,orden:fin,cierre:fin,cuando:'Cuota de '+mesTxt(m),tipo:'Tarifa plana',diaFactura:fi.dia_emision_factura,concepto:f.concepto+(fi.materiales_por_sociedad&&fi.pagador_cuota?' · '+fi.pagador_cuota:''),base:r.imp,tot,cob,pend:ingR2(tot-cob),fac,ffac:mr.fecha_factura||null,doc:fac||'—',e,titulo:cod+' · '+f.concepto+' · '+mesTxt(m)}) } });
-    X.filter(x=>x.cliente===cod).forEach(x=>{ const tot=ingR2(Number(x.importe)*(1+Number(x.iva_pct)/100)), cob=ingR2(cobX[x.id]||0), fac=x.numero_factura||null;
+    X.filter(x=>x.cliente===cod).forEach(x=>{ const tot=ingExtraTotal(x), cob=ingR2(cobX[x.id]||0), fac=x.numero_factura||null;
       items.push({clase:'extra',ref:x.id,mes:null,fecha:String(x.fecha),orden:String(x.fecha),cuando:fechaTxt(x.fecha),tipo:'Extra',concepto:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:'')+(fi.materiales_por_sociedad&&x.pagador_nif?' · '+(x.pagador_nombre||x.pagador_nif):''),base:Number(x.importe),tot,cob,pend:ingR2(tot-cob),fac,ffac:x.fecha_factura||null,doc:fac||'—',e:est(tot,fac,cob),titulo:cod+' · '+x.concepto,x}) });
     /* Órdenes con presupuesto aceptado o urgencia (misma regla que el informe mensual): mientras no estén en Ingresos con su orden,
        salen como «pendiente de facturación»; al anotar la factura se crean como ingreso extra con esa orden. */
@@ -1145,6 +1145,8 @@ function finBloque(C){
 /* COBROS (27/11): lo facturado y lo cobrado viven en tablas distintas. Un cobro es dinero que entra, IVA incluido. */
 const ingSuma=a=>(a||[]).reduce((t,c)=>t+Number(c.importe),0);
 const ingR2=v=>Math.round(v*100)/100;
+/* Una factura emitida usa el total documental devuelto por FINANCE; el cálculo de base e IVA es solo el fallback. */
+const ingExtraTotal=x=>x.total_con_iva!=null&&Number.isFinite(Number(x.total_con_iva))?ingR2(Number(x.total_con_iva)):ingR2(Number(x.importe)*(1+Number(x.iva_pct)/100));
 function ingDeuda(R){ const porF={}, porX={}; (ING.cobros||[]).filter(c=>!c.anulado_en).forEach(c=>{
     if(c.tipo==='fijo'){ const k=c.fijo_id+'|'+String(c.mes).slice(0,7); (porF[k]=porF[k]||[]).push(c) } else (porX[c.extra_id]=porX[c.extra_id]||[]).push(c) });
   const ovr={}; (ING.meses||[]).forEach(m=>{ ovr[m.fijo_id+'|'+String(m.mes).slice(0,7)]=m });
@@ -1153,7 +1155,7 @@ function ingDeuda(R){ const porF={}, porX={}; (ING.cobros||[]).filter(c=>!c.anul
     for(;m<=R.hoyM&&(!f.hasta||m<=f.hasta.slice(0,7));m=mesMas(m,1)){ const r=ingFijoMes(f,m,ovr); if(!r) continue;
       const tot=ingR2(r.imp*(1+Number(f.iva_pct)/100)), cob=ingR2(ingSuma(porF[f.id+'|'+m]));
       lista.push({clase:'fijo',orden:m+'-00',cuando:mesTxt(m),cliente:f.cliente,concepto:f.concepto,doc:r.motivo||'—',tot,cob,pend:ingR2(tot-cob),ref:f.id,mes:m,titulo:f.cliente+' · '+f.concepto+' · '+mesTxt(m)}) } });
-  R.X.forEach(x=>{ const tot=ingR2(Number(x.importe)*(1+Number(x.iva_pct)/100)), cob=ingR2(ingSuma(porX[x.id]));
+  R.X.forEach(x=>{ const tot=ingExtraTotal(x), cob=ingR2(ingSuma(porX[x.id]));
     lista.push({clase:'extra',orden:String(x.fecha),cuando:fechaTxt(x.fecha),cliente:x.cliente,concepto:x.concepto,doc:x.numero_factura||'—',tot,cob,pend:ingR2(tot-cob),ref:x.id,mes:null,titulo:x.cliente+' · '+(x.numero_factura?'factura '+x.numero_factura:x.concepto)}) });
   lista.sort((a,b)=>b.orden.localeCompare(a.orden)||a.cliente.localeCompare(b.cliente));
   const sum=cl=>lista.filter(d=>!cl||d.clase===cl).reduce((a,d)=>({tot:a.tot+d.tot,cob:a.cob+d.cob,pend:a.pend+d.pend}),{tot:0,cob:0,pend:0});
