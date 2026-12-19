@@ -1,6 +1,8 @@
 function testDireccion(js){
- const {finEscenario,finTerritorio}=new Function(js.slice(js.indexOf('function finTerritorio('),js.indexOf('function finBloque(C)'))+';return {finEscenario,finTerritorio}')();
+ const {finEscenario,finTerritorio,finLaborSum,finLaborBase}=new Function(js.slice(js.indexOf('function finLaborBaseCents('),js.indexOf('function spPayLabel('))+js.slice(js.indexOf('function finTerritorio('),js.indexOf('function finBloque(C)'))+';return {finEscenario,finTerritorio,finLaborSum,finLaborBase}')();
  const check=(v)=>{if(!v)throw Error('control FINANCE')};
+ const spot=[{labor_base_ct:3750,labor_total:45.38},{labor_base_ct:3750,labor_total:45.37},{labor_base_ct:3750,labor_total:45.38}];
+ check(finLaborSum(spot)===112.5);check(finLaborBase(spot[1])===37.5);check(finLaborBase({labor_base_ct:0,labor_total:10})===0);check(finLaborBase(null)===null);
  const filas=[{ref:1,orden:{loc:'Valencia',piso:'P1'},pagos:[{labor_total:121,materials_total:12.1}],problemas:[]}];
  const base=[{clase:'fijo',concepto:'Contrato · Valencia',base:200},{clase:'extra',concepto:'Obra · Madrid',base:150},{clase:'extra',base:90,x:{orden_ref:1}},{clase:'mat',refs:['AMJ-1'],base:20},{clase:'extra',base:75}];
  const a=finTerritorio({filas},base,()=>null,()=>20),p=a.pisos[0];

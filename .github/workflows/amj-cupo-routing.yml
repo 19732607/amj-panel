@@ -56,6 +56,9 @@ jobs:
           console.log('PASS syntax and single authoritative PDF path in both Panel versions');
           JS
           node qa/finance-expedientes.test.cjs
+          node tests/finance-direccion.cjs
+          node tests/finance-margen.mjs
+          node tests/control-pagos-tecnicos.mjs
           node tests/igdrasil-lectura.mjs
           node tests/santander-refresco.cjs
           node tests/cierre-santander.mjs

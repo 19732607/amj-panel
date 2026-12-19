@@ -528,6 +528,13 @@ function spCompRows(x){
   else if(x.labor_gross!=null)items.push(['Coste de mano de obra (base)',money(x.labor_net)],['Coste de mano de obra (IVA incluido)',money(x.labor_gross)]);
   return items;
 }
+/* FINANCE: exact taxable base in cents for new SPOT orders. Legacy rows keep the previous fallback. */
+function finLaborBaseCents(row){
+  if(row?.labor_base_ct!=null&&Number.isSafeInteger(Number(row.labor_base_ct))) return Number(row.labor_base_ct);
+  return row?.labor_total==null?null:Number(row.labor_total)*100/1.21;
+}
+function finLaborBase(row){const ct=finLaborBaseCents(row);return ct==null?null:ct/100}
+function finLaborSum(rows){return rows.reduce((ct,row)=>ct+(finLaborBaseCents(row)??0),0)/100}
 function spPayLabel(x){
   if(!x||x.origin!=='SPOTAHOME')return 'Otros canales';
   if(x.rate_version_id==null)return 'Spotahome · sin tarifa asignada';
@@ -820,13 +827,13 @@ function ingCalc(){ const hoyM=todayStr().slice(0,7), desdeM=mesMas(hoyM,-11);
   const ovr={}; (ING.meses||[]).forEach(m=>{ ovr[m.fijo_id+'|'+String(m.mes).slice(0,7)]=m });
   const refCl={}; O.forEach(o=>{ refCl[Number(o.ref)]=clName(o.cl) });
   const cells={}, avisos=[];
-  const cell=(m,c)=>{ const k=m+'|'+String(c).toLowerCase(); return cells[k]=cells[k]||{mes:m,cliente:c,fijos:0,extras:0,mo:0,mat:0,ord:0} };
+  const cell=(m,c)=>{ const k=m+'|'+String(c).toLowerCase(); return cells[k]=cells[k]||{mes:m,cliente:c,fijos:0,extras:0,moCt:0,mat:0,ord:0} };
   const dentro=m=>m>=desdeM&&m<=hoyM;
   (P||[]).filter(x=>!/prueba|NO ASIGNAR/i.test(x.technician||'')).forEach(x=>{ if(!x.finished_at) return; const m=dayOf(x.finished_at).slice(0,7); if(!dentro(m)) return;
-    const c=cell(m,refCl[Number(x.reference)]||'Sin cliente'); c.mo+=Number(x.labor_total||0)/1.21; c.mat+=Number(x.materials_total||0); c.ord++ });
+    const c=cell(m,refCl[Number(x.reference)]||'Sin cliente'); c.moCt+=finLaborBaseCents(x)??0; c.mat+=Number(x.materials_total||0); c.ord++ });
   for(let m=desdeM;m<=hoyM;m=mesMas(m,1)) F.forEach(f=>{ const r=ingFijoMes(f,m,ovr); if(!r) return; cell(m,f.cliente).fijos+=r.imp; if(r.parcial) avisos.push({f,m,imp:r.imp}) });
   X.forEach(x=>{ const m=String(x.fecha).slice(0,7); if(dentro(m)) cell(m,x.cliente).extras+=Number(x.importe) });
-  const lista=Object.values(cells).map(c=>({...c,entra:c.fijos+c.extras,queda:c.fijos+c.extras-c.mo}));
+  const lista=Object.values(cells).map(c=>({...c,mo:c.moCt/100,entra:c.fijos+c.extras,queda:c.fijos+c.extras-c.moCt/100}));
   const porMes={}; lista.forEach(c=>{ const g=porMes[c.mes]=porMes[c.mes]||{mes:c.mes,fijos:0,extras:0,mo:0,mat:0,ord:0}; g.fijos+=c.fijos; g.extras+=c.extras; g.mo+=c.mo; g.mat+=c.mat; g.ord+=c.ord });
   const meses=Object.values(porMes).map(g=>({...g,entra:g.fijos+g.extras,queda:g.fijos+g.extras-g.mo})).sort((a,b)=>b.mes.localeCompare(a.mes));
   lista.sort((a,b)=>b.mes.localeCompare(a.mes)||a.cliente.localeCompare(b.cliente));
@@ -993,7 +1000,7 @@ function finDesglose(control){
   const rows=control.filas.map(f=>{
     const o=f.orden||O.find(o=>Number(o.ref)===f.ref),x=f.pagos.length===1?f.pagos[0]:null;
     const boton=o?ingMini('AMJ-'+f.ref,()=>openDr(o)):'AMJ-'+f.ref;
-    return [boton,x&&x.technician||'—',importe(x?.labor_total),importe(x?.materials_total),
+    return [boton,x&&x.technician||'—',finLaborBase(x)==null?'Pendiente':eur(finLaborBase(x)),importe(x?.materials_total),
       f.ingresos.length?eur(f.ingresos.reduce((sum,i)=>sum+Number(i.base),0)):'—',
       f.problemas.join(' · ')||'Costes disponibles'];
   });
@@ -1013,7 +1020,7 @@ function finTerritorio(control,items,localizar,materiales){
    const city=zona(o?.loc), piso=o?.piso||o?.ad||sin;
    const grupos=[toma(zonas,city,city),toma(pisos,city+'|'+piso,city+' · '+piso)];
    indice.set(Number(f.ref),grupos);
-   const coste=f.pagos.reduce((s,p)=>s+(Number(p.labor_total||0)+Number(p.materials_total||0))/1.21,0);
+   const coste=finLaborSum(f.pagos)+f.pagos.reduce((s,p)=>s+Number(p.materials_total||0)/1.21,0);
    for(const g of grupos){g.n++;g.refs.push(f.ref);g.coste+=coste;if(f.problemas.length)g.alertas++}
  }
  for(const i of items){
@@ -1089,7 +1096,7 @@ function finBloque(C){
   const enP=i=>i.clase==='fijo'||i.clase==='mat'?i.mes===ym:(i.fecha>=d0&&i.fecha<=d1);
   const delP=C.items.filter(enP), antes=C.items.filter(i=>!enP(i)&&i.e!=='co'&&(i.clase==='fijo'||i.clase==='mat'?i.mes<ym:i.fecha<d0));
   const cost=C.costes.filter(x=>{ const d=dayOf(x.finished_at); return d>=d0&&d<=d1 });
-  const mo=cost.reduce((t,x)=>t+Number(x.labor_total||0),0)/1.21, mat=cost.reduce((t,x)=>t+Number(x.materials_total||0),0), pt=cost.reduce((t,x)=>t+Number(x.pending_gross||0),0);
+  const mo=finLaborSum(cost), mat=cost.reduce((t,x)=>t+Number(x.materials_total||0),0), pt=cost.reduce((t,x)=>t+Number(x.pending_gross||0),0);
   const entra=delP.reduce((t,i)=>t+i.base,0), vis=delP.concat(antes);
   const pf=vis.filter(i=>i.e==='pf').reduce((t,i)=>t+i.tot,0), pc=vis.filter(i=>i.e==='fp'||i.e==='fx').reduce((t,i)=>t+i.pend,0);
   const heads=['Fecha','Tipo','Concepto','Base','Con IVA','Factura','Estado',''];
@@ -2622,7 +2629,7 @@ const SECS={
    /* Control: ninguna orden con coste puede quedarse fuera de un cliente sin que se vea. */
    const conFicha=new Set(CL.map(C=>C.cod)), refCl={}; O.forEach(o=>{ refCl[Number(o.ref)]=o.test?null:clName(o.cl) });
    const huerf=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]&&!conFicha.has(refCl[Number(x.reference)])&&Number(x.labor_total||0)+Number(x.materials_total||0)>0);
-   if(huerf.length){ const t=el('div','card'), m=el('div',null,'⚠ Hay '+huerf.length+' orden(es) con coste de técnicos de clientes sin ficha ('+[...new Set(huerf.map(x=>refCl[Number(x.reference)]))].join(', ')+'): '+eur(huerf.reduce((a,x)=>a+Number(x.labor_total||0),0)/1.21)+' de mano de obra sin IVA. Da de alta la ficha del cliente para que tenga su bloque.'); m.style.cssText='font-weight:600;color:var(--no,#b4232a)'; t.append(m); out.push(t) }
+   if(huerf.length){ const t=el('div','card'), m=el('div',null,'⚠ Hay '+huerf.length+' orden(es) con coste de técnicos de clientes sin ficha ('+[...new Set(huerf.map(x=>refCl[Number(x.reference)]))].join(', ')+'): '+eur(finLaborSum(huerf))+' de mano de obra sin IVA. Da de alta la ficha del cliente para que tenga su bloque.'); m.style.cssText='font-weight:600;color:var(--no,#b4232a)'; t.append(m); out.push(t) }
    if(!CL.length) out.push(el('div','empty','Todavía no hay ningún cliente con cuota, extras ni órdenes.'));
    return out }],
  pagos:['Pagos a técnicos',()=>{
@@ -2653,7 +2660,7 @@ const SECS={
        payWrap([payInforme(payRep,rt)])] }
    return [kpis([[eur(tot.gen),'generado (IVA incluido)'],[eur(tot.paid),'pagado'],[eur(tot.pend),'pendiente de pagar'],[rows.filter(r=>r.pend>0.004).length,'órdenes con importe pendiente']]),
      ...avisos,
-     src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden, ya con los ajustes de AMJ, por la tarifa del técnico con IVA. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagado = pagos registrados en el servidor (coinciden con las órdenes marcadas como PAGADO en Airtable). Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
+     src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden y tarifa asignada. Para las nuevas órdenes Spotahome, cuando existe factura se utiliza su reparto exacto de céntimos. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagado = pagos registrados en el servidor (coinciden con las órdenes marcadas como PAGADO en Airtable). Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
      card('Por técnico',['Técnico','Órdenes','Generado','Pagado','Pendiente'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
        Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'Sin ciclo (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
