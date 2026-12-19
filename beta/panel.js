@@ -1763,6 +1763,24 @@ function finSaldoDisponibleAviso(c){
  const v=finSaldoDisponibleEstado(c),h=x=>new Date(x).toLocaleString('es-ES',{timeZone:'Europe/Madrid'});
  return !v.tiene?'Santander, mediante Igdrasil, no comunica el saldo disponible. El saldo contable NO es el dinero disponible.':!v.vigente?'Saldo disponible actual no verificado. Último disponible comunicado: '+eur(v.importe)+(v.origen?' · '+h(v.origen):' · origen sin verificar')+'. Solicita un refresco.':'Disponible comunicado por el banco: '+h(v.origen)+'.';
 }
+function finSaldoExtractoOficial(d){
+ const e=d?.extracto_oficial;
+ if(!e||e.verificado_aritmetico!==true||!Number.isFinite(Date.parse(e.emitido_en||'')))return null;
+ const n=x=>x!==null&&x!==undefined&&/^[-]?\d+(\.\d{1,2})?$/.test(String(x))?Math.round(Number(x)*100):null;
+ const valores=[e.saldo_disponible,e.saldo_real,e.retenciones,e.saldo_consolidado,e.apertura,e.abonos,e.cargos].map(n);
+ if(valores.some(x=>x===null)||valores[1]-valores[2]!==valores[0]||valores[4]+valores[5]-valores[6]!==valores[3]||!Number.isInteger(e.numero)||e.numero<=0)return null;
+ return {...e,disponibleCt:valores[0],realCt:valores[1],retencionesCt:valores[2],consolidadoCt:valores[3]};
+}
+function finTarjetaExtractoOficial(d){
+ const e=finSaldoExtractoOficial(d);
+ if(!e)return src('Sin extracto oficial cotejado disponible.');
+ const fecha=new Date(e.emitido_en).toLocaleString('es-ES',{timeZone:'Europe/Madrid'});
+ const c=el('section','card');
+ c.append(el('h3',null,'Santander · último extracto oficial'),src('Emitido: '+fecha+' · Evidencia documental aportada por Dirección, no lectura en directo.'),
+   kpis([[eur(e.disponibleCt/100),'Disponible en el extracto'],[eur(e.realCt/100),'Saldo real en el extracto'],[eur(e.retencionesCt/100),'Retenciones'],[eur(e.consolidadoCt/100),'Saldo consolidado']]),
+   src(e.numero+' movimientos cotejados aritméticamente · '+fechaTxt(e.desde)+' a '+fechaTxt(e.hasta)+' · Último movimiento listado: '+fechaTxt(e.ultimo_movimiento)+'. No acredita por sí solo conciliación individual ni saldo actual.'));
+ return c;
+}
 function vistaSaldoSantanderActual(){
  const c=el('section','card'),contenido=el('div'),b=ingMini('Abrir Santander y actualizar',()=>document.querySelector('.nav[data-sec="banco"]')?.click());
  c.append(el('h3',null,'Santander · saldo disponible'),contenido,b);
@@ -1771,7 +1789,7 @@ function vistaSaldoSantanderActual(){
    if(session!==ses)return;
    const a=finBancoCuentaEfectiva(d),v=finSaldoDisponibleEstado(a),ts=Date.parse(a.banco_saldo_en||'');
    contenido.replaceChildren(kpis([finSaldoDisponibleKpi(a)]),el('p',v.vigente?'src':'banner',finSaldoDisponibleAviso(a)),src(finBancoMensaje(d)),
-     src('Saldo contable (no disponible): '+(a.saldo==null?'No informado':eur(Number(a.saldo)))+' · origen: '+(Number.isFinite(ts)?new Date(ts).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificado')));
+     src('Saldo informado por Igdrasil (no disponible): '+(a.saldo==null?'No informado':eur(Number(a.saldo)))+' · origen: '+(Number.isFinite(ts)?new Date(ts).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificado')),finTarjetaExtractoOficial(d));
  }).catch(()=>{if(session===ses)contenido.replaceChildren(el('p','banner','Saldo disponible actual no verificado. No se muestran importes de memoria ni del extracto histórico.'));});
  return c;
 }
@@ -1812,13 +1830,13 @@ function finBancoDirecto(){
      const msg=finBancoMensaje(d);
      const disponible=finSaldoDisponibleEstado(c);const firma=JSON.stringify([d,atraso,anterior,disponible.vigente]);if(firma===firmaSync)return d;
      const movimientos=el('details','amj-movimientos-banco');movimientos.open=!!estadoSync.querySelector('.amj-movimientos-banco')?.open;
-     movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—']),'No hay movimientos registrados.'));
+     movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.fecha>d.extracto_oficial?.hasta?'Fecha posterior al corte del extracto; no consta consolidado en él':(m.estado||'—')]),'No hay movimientos registrados.'));
      estadoSync.replaceChildren(
-       kpis([finSaldoDisponibleKpi(c),[c.saldo==null?'No informado':eur(Number(c.saldo)),'Saldo contable (no disponible)']]),
+       kpis([finSaldoDisponibleKpi(c),[c.saldo==null?'No informado':eur(Number(c.saldo)),'Saldo informado por Igdrasil (no disponible)']]),
        el('p',disponible.vigente?'src':'banner',finSaldoDisponibleAviso(c)),
        el('p',incid?'banner':'src',msg),
        src('Movimientos informados por el banco: '+fechaSync(c.banco_movimientos_en)+' · Saldo informado por el banco: '+fechaSync(c.banco_saldo_en)+' · Refresco: '+(c.refresco_estado||'No verificado')+' '+(c.refresco_cuenta_estado||'')),
-       src('Último intento FINANCE: '+fechaSync(i.inicio)+' · Registro en FINANCE: '+fechaSync(lectura)+' · Fecha contable: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo contable con fecha de hoy.':'')),movimientos
+       src('Último intento FINANCE: '+fechaSync(i.inicio)+' · Registro en FINANCE: '+fechaSync(lectura)+' · Fecha contable: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo con fecha de hoy.':'')),finTarjetaExtractoOficial(d),movimientos
      );
      if(Array.isArray(c.pendientes_no_contabilizados)&&c.pendientes_no_contabilizados.length){const pend=el('details');pend.append(el('summary',null,'Movimientos pendientes del banco · no contabilizados'),src('Origen: '+fechaSync(c.banco_pendientes_en)+' · No se concilian hasta que el banco los contabilice.'),card('Pendientes',['Fecha','Concepto','Importe','Estado'],c.pendientes_no_contabilizados.map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—'])));estadoSync.append(pend)}
      firmaSync=firma;return d;
