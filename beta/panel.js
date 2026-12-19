@@ -41,7 +41,7 @@ const exigeEntorno=()=>{ if(!ENT) throw new Error(ENT_ERR||'Entorno todavía sin
 const sesionDeEnsayoValida=tok=>{ if(!ENSAYO||(ENT&&ENT.dobles)) return true; try{ return JSON.parse(atob(tok.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).iss==='https://'+REF_PRUEBAS+'.supabase.co/auth/v1' }catch(e){ return false } };
 const TZ='Europe/Madrid', POLL=15000, PAGE=100, MAXPAGES=200, STORE='amj.panel.session'+(ENSAYO?'.ensayo':'');
 const $=id=>document.getElementById(id);
-let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
+let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', payChannel='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
 
 /* ---------- sesión ---------- */
 function storage(){ try{ return localStorage.getItem(STORE)?localStorage:sessionStorage }catch(e){ return null } }
@@ -514,6 +514,25 @@ const dayOf=s=>s?new Date(s).toLocaleDateString('sv-SE',{timeZone:TZ}):'';
 const todayStr=()=>new Date().toLocaleDateString('sv-SE',{timeZone:TZ});
 function catalogCodes(){ return new Set(['HELP','ENSO',...(CP||[]).map(p=>p.client_code)]) }
 function stripCatalogCode(value,client){ return client && value.startsWith(client+'-')?value.slice(client.length+1):value }
+/* Spotahome: remuneration from the assigned server rate, not from customer tariff or client name. */
+function spCompRows(x){
+  if(!x||x.origin!=='SPOTAHOME')return [];
+  const money=n=>n==null?'Sin dato':eur(Number(n));
+  const isNew=x.client_scope==='SPOTAHOME';
+  const items=[['Canal de contratación','Spotahome'],
+    ['Tarifa del técnico',x.rate_version_id==null?'Pendiente de asignación':(isNew?'Específica Spotahome':'Histórica (sin modificación)')+' · '+money(x.hourly_net)+'/h + IVA'],
+    ['Tarifa con IVA',x.hourly_gross==null?'Sin asignar':money(x.hourly_gross)+'/h']];
+  if(isNew)items.push(['Diagnóstico',money(x.diagnostic_net)+' + IVA'],['Mínimo y fracción',x.minimum_minutes+' min / '+x.increment_minutes+' min']);
+  if(x.billable_minutes!=null)items.push(['Tiempo facturable al técnico',x.billable_minutes+' min']);
+  if(x.no_external_technician_cost)items.push(['Coste de mano de obra externa','Sin coste de técnico externo']);
+  else if(x.labor_gross!=null)items.push(['Coste de mano de obra (base)',money(x.labor_net)],['Coste de mano de obra (IVA incluido)',money(x.labor_gross)]);
+  return items;
+}
+function spPayLabel(x){
+  if(!x||x.origin!=='SPOTAHOME')return 'Otros canales';
+  if(x.rate_version_id==null)return 'Spotahome · sin tarifa asignada';
+  return 'Spotahome · '+(x.client_scope==='SPOTAHOME'?'':'histórica · ')+(x.hourly_net==null?'base sin dato':eur(Number(x.hourly_net))+'/h + IVA');
+}
 function normalize(rows){
   const clients=catalogCodes();
   return rows.map(r=>{
@@ -524,7 +543,7 @@ function normalize(rows){
     const min=r.started_at&&r.finished_at?Math.round((new Date(r.finished_at)-new Date(r.started_at))/60000):null;
     const test=TEST.has(r.id)||/PRUEBA|NO EJECUTAR|prueba autom/i.test(ds)||/^calle de prueba/i.test(r.address||'')||/prueba|NO ASIGNAR/i.test(r.technician_name||'');
     return {id:r.id,ref:r.reference,rev:r.revision,st:r.status,sv:r.service||'',piso,work,ad:r.address||'',loc:r.locality||'',ct:r.confirmed_time,appt,
-      ca:r.created_at,sa:r.started_at,fa:r.finished_at,tc:r.technician_name||'',tid:r.technician_id||'',cust:r.customer_name||'',cl,min,test,report:r.report||'',
+      ca:r.created_at,sa:r.started_at,fa:r.finished_at,tc:r.technician_name||'',tid:r.technician_id||'',cust:r.customer_name||'',cl,min,test,report:r.report||'',spotahome:r.spotahome_compensation??null,
       day:dayOf(r.confirmed_time||r.created_at)};
   });
 }
@@ -647,6 +666,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
    .forEach(([k,v])=>{ const r=el('div','row'); r.append(el('span',null,k),el('span',null,v)); c.append(r) });
   if(o.tags.length){ const tg=el('div','tags'); tg.style.marginTop='12px'; o.tags.forEach(([k,l])=>tg.append(el('span','tag tg-'+k,l))); c.append(tg) }
   if(o.report){ const r=el('div','note'); r.style.whiteSpace='pre-wrap'; r.textContent='Informe del técnico:\n'+o.report; c.append(r) }
+  if(o.spotahome?.origin==='SPOTAHOME')c.append(card('Remuneración del técnico · Spotahome',['Concepto','Dato'],spCompRows(o.spotahome)));
   const extra=el('div','dx'); c.append(extra,controlPagos(o));
   if(o.test&&/\[PRUEBA SPOTAHOME /i.test(o.work||'')){
     c.append(el('div','note','Spotahome TEST · Asignación bloqueada. Sin desplazamiento.'));
@@ -2617,7 +2637,11 @@ const SECS={
    const tot=rows.reduce((a,r)=>({gen:a.gen+r.gen,paid:a.paid+r.paid,pend:a.pend+r.pend}),{gen:0,paid:0,pend:0});
    const sel=el('select'); sel.style.cssText='border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;margin-bottom:12px';
    sel.add(new Option('Todos los técnicos','')); Object.keys(byT).sort().forEach(k=>sel.add(new Option(k,k))); sel.value=payT; sel.onchange=()=>{payT=sel.value;renderSec()};
-   const detail=rows.filter(r=>!payT||r.technician===payT);
+   const channel=el('select');channel.setAttribute('aria-label','Canal de contratación');channel.style.cssText=sel.style.cssText;
+   channel.add(new Option('Todos los canales',''));channel.add(new Option('Spotahome','SPOTAHOME'));channel.add(new Option('Otros canales','OTHER'));
+   channel.value=payChannel;channel.onchange=()=>{payChannel=channel.value;renderSec()};
+   const detail=rows.filter(r=>(!payT||r.technician===payT)&&(!payChannel||(r.spotahome_compensation?.origin==='SPOTAHOME'?'SPOTAHOME':'OTHER')===payChannel));
+   const spRows=rows.filter(r=>r.spotahome_compensation?.origin==='SPOTAHOME');
    const avisos=[]; if(payMsg) { const a=el('div','card'); const t=el('div',null,payMsg.txt); t.style.cssText='font-weight:600'; a.append(t); avisos.push(a) }
    const formulario=payPanel(); if(formulario) avisos.push(formulario);
    if(payRep){ const rt=rows.filter(r=>r.technician===payRep);
@@ -2634,9 +2658,10 @@ const SECS={
        Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'Sin ciclo (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
            b.onclick=ev=>{ ev.stopPropagation(); payRep=k; renderSec() }; return b })()]),onclick:()=>{payT=k;renderSec()}}))),
-     sel,
-     card('Detalle por orden'+(payT?' · '+payT:''),['Fecha','Orden','Técnico','Horas','Mano de obra','Materiales','Total','Pagado','Estado','Transferencia'],
-       detail.map(r=>[fmtD(r.finished_at),'AMJ-'+r.reference+(r.adjusted?' · horas ajustadas':'')+(r.ext?' · factura externa':(r.invoiced?' · facturada':'')),r.technician||'—',r.billable_minutes!=null?dur(r.billable_minutes):'—',r.lt===null?'Sin tarifa':eur(r.lt),
+     card('Spotahome · costes ya incluidos en los totales generales',['Órdenes con remuneración','Mano de obra (IVA incluido)','Total pendiente de las órdenes'],[[spRows.length,eur(spRows.reduce((a,r)=>a+Number(r.lt||0),0)),eur(spRows.reduce((a,r)=>a+r.pend,0))]]),
+     sel,channel,
+     card('Detalle por orden'+(payT?' · '+payT:''),['Fecha','Orden','Técnico','Canal / tarifa','Horas','Mano de obra','Materiales','Total','Pagado','Estado','Transferencia'],
+       detail.map(r=>[fmtD(r.finished_at),'AMJ-'+r.reference+(r.adjusted?' · horas ajustadas':'')+(r.ext?' · factura externa':(r.invoiced?' · facturada':'')),r.technician||'—',spPayLabel(r.spotahome_compensation),r.billable_minutes!=null?dur(r.billable_minutes):'—',r.lt===null?'Sin tarifa':eur(r.lt),
          r.mt===null?(r.materials_needs_amj?'Por revisar':'—'):eur(r.mt),eur(r.gen),eur(r.paid),
          payEstado(r),
          (r.ext||r.pend<=0.004)?'—':(()=>{ const b=el('button',null,'Anotar'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer';
@@ -3023,6 +3048,7 @@ function finExpedienteReal(ref){
     ['Factura definitiva',f.factura_web?(f.factura_web+' · '+(f.estado_factura_web||'')+(f.pdf_factura_web?' · PDF registrado':'')):'Pendiente / no procede todavía'],
     ['Vínculo Stripe–FINANCE',estadoF[f.estado_finance]||f.estado_finance],
     ['Comisión vinculada',dinero(f.comision_vinculada_ct)],['Neto Stripe de movimientos vinculados',dinero(f.neto_stripe_vinculado_ct)]]));
+   if(f.spotahome_compensation?.origin==='SPOTAHOME')sub.append(card('Remuneración del técnico · Spotahome',['Concepto','Dato'],spCompRows(f.spotahome_compensation)));
    const ms=Array.isArray(f.movimientos)?f.movimientos:[];
    if(ms.length)sub.append(card('Movimientos de saldo Stripe vinculados por ID',['Tipo','Referencia Stripe','Fecha','Importe','Comisión','Neto','Remesa / banco'],ms.map(m=>{
        const evidencia=el('div');evidencia.append(el('div',null,m.tipo==='captura'?'Captura':'Devolución'),src(m.pi||''),src(m.cargo||''));
