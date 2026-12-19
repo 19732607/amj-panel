@@ -28,8 +28,10 @@ async function run(mode){
  };
  new Function("Deno","fetch",worker)(Deno,fakeFetch);
  const res=await handler(new Request("https://test.invalid",{method:"POST",headers:{"x-amj-sync":"a".repeat(64)}}));
- assert.equal(res.status,200);assert.equal(posts,1);assert.equal(finished.p_movimientos.length,1);assert.equal(finished.p_cuentas[0].pendientes_no_contabilizados.length,1);
- assert.equal(finished.p_cuentas[0].actualizacion_banco,mode==="stale"?"no_verificada":"confirmada");assert.equal(polls,mode==="queued"?1:0);
+ assert.equal(posts,1);
+ if(mode==="stale"){assert.equal(res.status,502);assert.equal(finished.p_cuentas,null);assert.equal(finished.p_movimientos,null);assert.match(finished.p_error,/bank_limited/);return;}
+ assert.equal(res.status,200);assert.equal(finished.p_movimientos.length,1);assert.equal(finished.p_cuentas[0].pendientes_no_contabilizados.length,1);
+ assert.equal(finished.p_cuentas[0].actualizacion_banco,"confirmada");assert.equal(polls,mode==="queued"?1:0);
  const a=finished.p_cuentas[0];assert.equal(a.disponible,mode==="nested"?"990.00":mode==="separate"?"980.00":null);assert.equal(Boolean(a.banco_disponible_en),["nested","separate"].includes(mode));
 }
 (async()=>{for(const t of ["fresh","stale","queued","nested","separate"]){await run(t);console.log(t,"OK")}})().catch(e=>{console.error(e);process.exit(1)});
