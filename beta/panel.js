@@ -1666,7 +1666,7 @@ function vistaCierresBanco(panel,d){
  finBandeja(panel);
  if(!d){panel.append(src('Sin lecturas registradas.'));return}
  const dinero=v=>v==null?'Sin dato':eur(v);
- panel.append(card('Santander · última lectura guardada',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)])));
+ panel.append(card('Santander · datos recibidos',['Cuenta','Fecha contable','Saldo contable','Disponible'],d.cuentas.map(a=>['•• '+(a.fin||'—')+(a.fin===d.fin?' · operativa':''),a.fecha||'—',dinero(a.saldo),dinero(a.disponible)]))); const origen=d.cuentas.find(a=>a.fin===d.fin)||{};const horaOrigen=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificada';panel.append(src('Origen de movimientos: '+horaOrigen(origen.banco_movimientos_en)+' · Origen del saldo: '+horaOrigen(origen.banco_saldo_en)+' · '+(origen.actualizacion_banco==='confirmada'?'Refresco confirmado':'Sin confirmación de actualización bancaria')));
  const t=d.contraste;
  if(t){
    const alarma=t.cambios||t.duplicados||t.desfase||t.diferencia!==0;
@@ -1700,9 +1700,9 @@ let bancoIg=null, refrescarBancoProgramado=()=>{};
 function finBancoDirecto(){
  if(bancoIg){refrescarBancoProgramado();return bancoIg;}
  const caja=el('section','card'),salida=el('div'),acciones=el('div'),estadoSync=el('div');
- const fechaSync=v=>v?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'—';
+ const fechaSync=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificada';
  let firmaCierre=null,firmaSync=null,consultaCierre=null,consultaSync=null,ultimaConsultaPanel=0,renovacion=false,conexionRegistrada=false;
- caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('Consulta automática desde el servidor cada hora. Igdrasil puede recibir datos del banco hasta cuatro veces al día; no es un saldo en tiempo real. Los cierres conciliados y el histórico son independientes.'),salida,acciones);
+ caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('Sincronización automática cada hora y refresco manual desde Igdrasil. La hora de origen del banco es distinta de la consulta de FINANCE. Si el banco limita la actualización, se muestra la incidencia. Los cierres conciliados y el histórico son independientes.'),salida,acciones);
  const cierres=el('div');caja.insertBefore(cierres,salida);
  async function actualizarCierre(){
    if(consultaCierre)return consultaCierre;
@@ -1726,18 +1726,22 @@ function finBancoDirecto(){
      if(bancoIg!==caja||!session)return;
      if(!d||typeof d.programado!=='boolean')throw Error('CONTROL_INCOMPLETO');
      const c=d.cuenta_operativa||{},i=d.ultimo_intento||{},hora=d.ultimo_exito,lectura=d.ultima_lectura;
-     const atraso=!hora||Date.now()-Date.parse(hora)>90*60000,anterior=!!c.fecha&&c.fecha<todayStr();
-     const incid=!d.programado||i.estado==='error'||atraso;
+     const atraso=!c.banco_movimientos_en||!c.banco_saldo_en||Date.now()-Math.min(Date.parse(c.banco_movimientos_en),Date.parse(c.banco_saldo_en))>90*60000,anterior=!!c.fecha&&c.fecha<todayStr();
+     const fresca=c.actualizacion_banco==='confirmada';
+     const incid=!d.programado||i.estado==='error'||atraso||!fresca;
      renovacion=i.estado==='error'&&/consentimiento_no_confirmado|sin_enlace|feed_no_activo/.test(i.error||'');alta.hidden=conexionRegistrada&&!renovacion;
-     const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Incidencia de sincronización: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Consulta del servidor en curso':atraso?'Sincronización retrasada; revisar':'Sincronización automática activa';
-     const firma=JSON.stringify([d,atraso,anterior]);if(firma===firmaSync)return;
+     const msg=!d.programado?'Sincronización automática no programada':i.estado==='error'?'Actualización bancaria no confirmada: '+(i.error||'revisar control'):i.estado==='ejecutando'?'Refresco bancario en curso':!fresca?'Hora de origen no verificada':atraso?'Datos del banco retrasados; solicitar refresco':'Actualización bancaria confirmada';
+     const firma=JSON.stringify([d,atraso,anterior]);if(firma===firmaSync)return d;
      const movimientos=el('details','amj-movimientos-banco');movimientos.open=!!estadoSync.querySelector('.amj-movimientos-banco')?.open;
      movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—']),'No hay movimientos registrados.'));
      estadoSync.replaceChildren(
        kpis([[c.saldo==null?'No informado':eur(Number(c.saldo)),'Último saldo contable del banco'],[c.disponible==null?'No informado':eur(Number(c.disponible)),'Saldo disponible comunicado']]),
-       el('p',incid?'banner':'src',msg+' · Último éxito: '+fechaSync(hora)),
-       src('Último intento: '+fechaSync(i.inicio)+' · Lectura guardada: '+fechaSync(lectura)+' · Fecha contable del saldo: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo con fecha de hoy.':'')),movimientos
-     );firmaSync=firma;
+       el('p',incid?'banner':'src',msg),
+       src('Movimientos informados por el banco: '+fechaSync(c.banco_movimientos_en)+' · Saldo informado por el banco: '+fechaSync(c.banco_saldo_en)+' · Refresco: '+(c.refresco_estado||'No verificado')+' '+(c.refresco_cuenta_estado||'')),
+       src('Último intento FINANCE: '+fechaSync(i.inicio)+' · Registro en FINANCE: '+fechaSync(lectura)+' · Fecha contable: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo contable con fecha de hoy.':'')),movimientos
+     );
+     if(Array.isArray(c.pendientes_no_contabilizados)&&c.pendientes_no_contabilizados.length){const pend=el('details');pend.append(el('summary',null,'Movimientos pendientes del banco · no contabilizados'),src('Origen: '+fechaSync(c.banco_pendientes_en)+' · No se concilian hasta que el banco los contabilice.'),card('Pendientes',['Fecha','Concepto','Importe','Estado'],c.pendientes_no_contabilizados.map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.estado||'—'])));estadoSync.append(pend)}
+     firmaSync=firma;return d;
    }catch{if(bancoIg===caja&&session){firmaSync=null;if(!estadoSync.querySelector(':scope > .amj-banco-error'))estadoSync.append(el('p','amj-banco-error','No se pudo verificar el control de sincronización; los datos anteriores no se consideran actualizados.'))}}})();
    try{return await consultaSync}finally{consultaSync=null}
  }
@@ -1751,7 +1755,23 @@ function finBancoDirecto(){
  }
  caja.append(aviso);
  const alta=ingMini('Preparar enlace de Santander',()=>consultar('enlazar'));
- const leer=ingMini('Consultar movimientos',async()=>{await actualizarPanelBanco(true);const d=estadoSync.querySelector('.amj-movimientos-banco');if(d)d.open=true});
+ const leer=ingMini('Actualizar desde Santander',async()=>{
+   leer.disabled=true;salida.textContent='Solicitando actualización bancaria a Igdrasil…';
+   try{
+     const inicio=Date.now(),solicitud=await rpcW('amj_admin_santander_refrescar',{});
+     if(!solicitud||!['solicitado','en_curso'].includes(solicitud.estado))throw Error('SOLICITUD_NO_CONFIRMADA');
+     for(let k=0;k<15&&session&&bancoIg===caja;k++){
+       await new Promise(resolve=>setTimeout(resolve,2000));
+       const res=await actualizarPanelBanco(true),d=res?.[1],i=d?.ultimo_intento||{},c=d?.cuenta_operativa||{};
+       if((solicitud.estado==='en_curso'||Date.parse(i.inicio)>=inicio-3000)&&['ok','error'].includes(i.estado)&&i.fin){
+         salida.textContent=i.estado==='ok'&&c.actualizacion_banco==='confirmada'?'Actualización bancaria confirmada. Movimientos: '+fechaSync(c.banco_movimientos_en):'No se ha podido confirmar toda la actualización bancaria. Revisa las horas de origen y el estado.';
+         const det=estadoSync.querySelector('.amj-movimientos-banco');if(det)det.open=true;return;
+       }
+     }
+     salida.textContent='Solicitud en curso. El panel mostrará el resultado cuando finalice; no damos por actualizados los movimientos.';
+   }catch(e){salida.textContent='No se pudo confirmar la solicitud de actualización bancaria. Los datos guardados no se consideran una nueva lectura.'}
+   finally{leer.disabled=false}
+ });
  const actualizarVista=ingMini('Actualizar vista bancaria',()=>actualizarPanelBanco(true));
  acciones.append(actualizarVista,leer,alta);
  async function consultar(action){
@@ -1763,7 +1783,7 @@ function finBancoDirecto(){
      const d=await r.json();
      if(bancoIg!==caja||!session)return;
      if(!r.ok){salida.textContent='No se pudo completar la operación. Revisa '+(d.error||'el acceso')+(d.codigo?' ('+d.codigo+')':'')+'.';return}
-     if(action==='estado'){salida.textContent=d.enlace?'Conexión registrada. La lectura automática se ejecuta en el servidor. «Consultar movimientos» muestra los datos guardados más recientes.':'Sin conexión bancaria registrada.';conexionRegistrada=!!d.enlace;leer.hidden=!d.enlace;alta.hidden=conexionRegistrada&&!renovacion;return !!d.enlace}
+     if(action==='estado'){salida.textContent=d.enlace?'Conexión registrada. La lectura automática se ejecuta en el servidor. «Actualizar desde Santander» solicita un refresco bancario y muestra su resultado.':'Sin conexión bancaria registrada.';conexionRegistrada=!!d.enlace;leer.hidden=!d.enlace;alta.hidden=conexionRegistrada&&!renovacion;return !!d.enlace}
      if(action==='enlazar'){
        if(!urlBancoValida(d.url))throw Error();
        leer.hidden=false;

@@ -22,6 +22,13 @@ Deno.serve(async req=>{
    if(!cfg?.razon||!cfg.nif)return send({},403);
    const {action}=await req.json();
    if(action==="estado")return send({enlace:!!cfg.connection});
+   if(action==="leer"){
+     if(!uuid(cfg.company)||!uuid(cfg.connection))return send({estado:"sin_enlace"});
+     phase="refresco";
+     // Legacy manual reads now dispatch the same server-side refresh; never overwrite fresh evidence with a cached snapshot.
+     const r=await call(root+"/rest/v1/rpc/amj_admin_santander_refrescar",{method:"POST",headers:{apikey:env("SUPABASE_ANON_KEY"),Authorization:auth,"Content-Type":"application/json"},body:"{}"});
+     return send(r);
+   }
    if(!["enlazar","leer"].includes(action))return send({},400);
    const alta=action==="enlazar";
    if(!alta&&(!uuid(cfg.company)||!uuid(cfg.connection)))return send({estado:"sin_enlace"});
@@ -65,11 +72,11 @@ Deno.serve(async req=>{
    const guardar=async movimientos=>{
      phase="lectura";
      const key=env("SUPABASE_SERVICE_ROLE_KEY");
-     await call(root+"/rest/v1/rpc/amj_finance_santander_lectura",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conexion_id:cfg.connection,cuentas_json:cuentas,movimientos_json:movimientos})});
+     await call(root+"/rest/v1/rpc/amj_finance_santander_lectura",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conexion_id:cfg.connection,cuentas_json:[objetivo[0]],movimientos_json:movimientos})});
    };
-   if(objetivo.length!==1){return send({estado:"revisar_cuentas",cuentas})}
+   if(objetivo.length!==1){return send({estado:"revisar_cuentas"})}
    const principal=objetivo[0],movimientos=[];
-   for(const a of cuentas){
+   for(const a of [principal]){
    const seen=new Set();
    let cursor="",mas=false;
    for(let n=0;n<10;n++){
@@ -88,6 +95,6 @@ Deno.serve(async req=>{
    }
    await guardar(movimientos);
    const a=principal;
-   return send({estado:"conectado",cuentas,fin:a.fin,saldo:a.saldo,fecha:a.fecha,disponible:a.disponible,movimientos:movimientos.filter(m=>m.cuenta===a.id).sort((a,b)=>b.fecha.localeCompare(a.fecha)),mas:false});
+   return send({estado:"conectado",cuentas:[a],fin:a.fin,saldo:a.saldo,fecha:a.fecha,disponible:a.disponible,movimientos:movimientos.filter(m=>m.cuenta===a.id).sort((a,b)=>b.fecha.localeCompare(a.fecha)),mas:false});
  }catch(e){return send({error:phase,codigo:/^\d{3}$/.test(e.message)?e.message:null},phase==="admin"?403:502)}
 });
