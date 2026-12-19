@@ -1479,7 +1479,9 @@ function finBandeja(panel){
  if(!confirm('¿Confirmas la factura original y su correspondencia con el cargo de '+eur(p.ct/100)+' del '+fechaTxt(p.fecha)+'? No se emitirá ningún pago.'))return;
  const r=await finDocApi('confirmar_live',{id:d.id,movimiento:p.id,lectura_en:p.lectura_en,evidencia,confirmo:true});
  if(!r.ok||!r.estado?.confirmado)throw Error('REVISAR_EVIDENCIA');
- await refrescarDetalleBanco()
+ await cargar();if(archivo.firstElementChild)archivo.firstElementChild.open=true;
+ estado.textContent='Factura conciliada. El cierre general conserva su estado.';
+ await cargarGastos()
  }));acciones.append(form)
  }
  if(!pagos.length&&ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
