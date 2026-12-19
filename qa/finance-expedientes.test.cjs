@@ -51,5 +51,16 @@ vm.runInContext(panel.slice(inicio,fin),ctx);
  }
  calls=[];modo='normal';d=ctx.finExpedienteReal(null);await d.children[1].onclick();s=flatten(d);
  assert(s.includes('AMJ-628'));assert.strictEqual(calls.length,1);assert.strictEqual(calls[0][0],'amj_admin_finance_expedientes');assert.strictEqual(calls[0][1].p_ref,null);
- console.log('OK: ficha, garantía, actor, honorarios, comunicación detallada, respaldo verificable, FINANCE y RPC correcto');
+ // Los anticipos tienen su propio total; no cuentan como una segunda factura.
+ const inicioAnt=panel.indexOf('function vistaAnticiposPagados(datos,idsFacturas){'),finAnt=panel.indexOf('function vistaPagosConFactura(datos){',inicioAnt);
+ assert(inicioAnt>=0&&finAnt>inicioAnt);
+ const ctxAnt={el,src,eur,card:(...args)=>{const a=card(...args);a.classList={add(){}};return a},kpis:rows=>card('KPI',[],rows),ingMini:(label,fn)=>el('button',null,label),finDocDescargar:async()=>{},centimosBanco:n=>Math.round(Number(n)*100),fechaTxt:f=>f,gastos:{mes:'2026-12'}};
+ vm.createContext(ctxAnt);vm.runInContext(panel.slice(inicioAnt,finAnt),ctxAnt);
+ const ant={id:'rec-qa',fecha:'2026-12-16',proveedor:'Proveedor QA',recibo:'REC-QA',factura_id:'fact-qa',factura_relacionada:'FACT-QA',importe:217.80,vigente:true,cierre_verificado:false,nota:'Mismo trabajo'};
+ const datosAnt={inicio_contable:'2026-11-10',anticipos_pagados:[ant],importe_anticipos_pagados:217.80};
+ let salida=ctxAnt.vistaAnticiposPagados(datosAnt,new Set(['fact-qa'])).map(flatten).join(' ');
+ assert(salida.includes('217.80 €')&&salida.includes('FACT-QA')&&salida.includes('no computa como segunda factura'));
+ assert(ctxAnt.vistaAnticiposPagados(datosAnt,new Set(['rec-qa'])).map(flatten).join(' ').includes('incoherente'),'No reutilizar el identificador de una factura');
+ assert(ctxAnt.vistaAnticiposPagados({...datosAnt,importe_anticipos_pagados:300},new Set()).map(flatten).join(' ').includes('incoherente'),'No aceptar un total distinto al de los recibos');
+ console.log('OK: ficha, garantía, actor, honorarios, comunicaciones, FINANCE, anticipos independientes y RPC correcto');
 })().catch(e=>{console.error(e);process.exit(1)});
