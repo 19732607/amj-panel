@@ -1420,13 +1420,13 @@ function finDocPagos(d){
  return p.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+(origen[x.origen]||x.origen)).join(' / ')
 }
 function finDocSaldo(d){
- if(!d||Number(d.anticipo_descontado_ct)<=0)return '';
+ if(!d||(!d.pago_fraccionado&&Number(d.anticipo_descontado_ct)<=0))return '';
  const total=Number(d.total_original_ct),pagado=Number(d.pagado_ct),saldo=Number(d.saldo_pendiente_ct);
  if(![total,pagado,saldo].every(Number.isSafeInteger)||total<=0||pagado<0||saldo<0||pagado+saldo!==total)return 'Revisar saldo documental';
  return 'Total '+eur(total/100)+' · Pagado '+eur(pagado/100)+' · Pendiente '+eur(saldo/100)
 }
 function finDocListo(d){
- if(!d||d.tipo_documento==='anticipo'||Number(d.anticipo_descontado_ct)>0||!d.disponible||d.confirmado||d.ambiguo||!d.pagos?.length)return false;
+ if(!d||d.tipo_documento==='anticipo'||d.pago_fraccionado||Number(d.anticipo_descontado_ct)>0||!d.disponible||d.confirmado||d.ambiguo||!d.pagos?.length)return false;
  const suma=d.pagos.reduce((n,x)=>n+Number(x.ct),0);
  return d.moneda==='EUR'?suma===Number(d.total_original_ct):d.moneda==='USD'&&d.pagos.length===1&&Number(d.total_original_ct)>0
 }
@@ -1451,18 +1451,19 @@ function finBandeja(panel){
  if(anticipo)info.append(src('Recibo de anticipo · factura '+(revision?.numero_factura_relacionada||'relacionada')));
  if(d.base_ct!=null&&d.iva_ct!=null)info.append(src('Base '+eur(d.base_ct/100)+' · IVA '+eur(d.iva_ct/100)));
  if(revision?.anticipo_descontado_ct>0){info.append(src('Anticipo descontado según PDF: '+eur(revision.anticipo_descontado_ct/100)),src(finDocSaldo(revision)));}
+ if(revision?.pago_fraccionado)info.append(src('Factura única · pagos fraccionados'),src(finDocSaldo(revision)));
  if(d.archivo)acciones.append(accion('Descargar original',async()=>{
  const r=await api('descargar',{id:d.id});if(!session)return;
  const a=el('a'),url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0))],{type:'application/pdf'}));a.href=url;a.download='Factura-'+d.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
  }));
- if(!d.mensaje&&!anticipo&&!revision?.anticipo_descontado_ct){
+ if(!d.mensaje&&!anticipo&&!revision?.anticipo_descontado_ct&&!revision?.pago_fraccionado){
  const form=el('details');form.append(el('summary',null,'Datos del PDF'));
  const campo=(titulo,v,tipo='text')=>{const x=el('input');x.type=tipo;x.placeholder=titulo;x.setAttribute('aria-label',titulo);x.value=v||'';form.append(x);return x};
  const e=campo('Emisor tal como aparece en el gasto',d.emisor),n=campo('N.º factura',d.numero),f=campo('Fecha',d.fecha,'date'),t=campo('Total con IVA',d.total_ct?d.total_ct/100:'');
  form.append(accion('Buscar pago',async()=>{if(!e.value.trim()||!n.value.trim()||!f.value||!/^\d+([.,]\d{1,2})?$/.test(t.value.trim())){estado.textContent='Revisa emisor, número, fecha e importe.';return}
  await api('datos',{id:d.id,emisor:e.value,numero:n.value,fecha:f.value,total_ct:Math.round(Number(t.value.replace(',','.'))*100)});await cargar()}));acciones.append(form)
  }
- if(apiNueva&&revision?.disponible&&d.archivo&&!anticipo&&!revision.confirmado&&!revision.anticipo_descontado_ct){
+ if(apiNueva&&revision?.disponible&&d.archivo&&!anticipo&&!revision.confirmado&&!revision.anticipo_descontado_ct&&!revision.pago_fraccionado){
  const form=el('details');form.append(el('summary',null,'Validar factura con anticipo descontado'));
  const campo=(titulo,v,tipo='text')=>{const x=el('input');x.type=tipo;x.placeholder=titulo;x.setAttribute('aria-label',titulo);x.value=v??'';form.append(x);return x};
  form.append(src('Recoge la base e IVA completos, el anticipo indicado expresamente en el PDF y el importe restante. El pago se acreditará solo con el movimiento bancario.'));
@@ -1477,7 +1478,7 @@ function finBandeja(panel){
  if(!v.ok||Number(v.estado?.anticipo_descontado_ct)!==a)throw Error('REVISAR_EVIDENCIA');await cargar();estado.textContent='Factura validada. Falta acreditar el anticipo mediante el cargo correspondiente.';
  }));acciones.append(form);
  }
- if(apiNueva&&revision?.disponible&&d.archivo&&!anticipo&&!revision.confirmado&&!revision.anticipo_descontado_ct){
+ if(apiNueva&&revision?.disponible&&d.archivo&&!anticipo&&!revision.confirmado&&!revision.anticipo_descontado_ct&&!revision.pago_fraccionado){
  const form=el('details');form.append(el('summary',null,'Clasificar recibo de anticipo'));
  const fac=el('select');fac.setAttribute('aria-label','Factura del mismo trabajo');const placeholder=el('option',null,'Seleccionar factura conciliada');placeholder.value='';fac.append(placeholder);
  let desdeFac=0,cargandoFac=false,hayMasFac=true;
@@ -1496,6 +1497,15 @@ function finBandeja(panel){
  if(!r.ok||r.estado?.tipo_documento!=='anticipo')throw Error('REVISAR_EVIDENCIA');await cargar();estado.textContent='Recibo clasificado como anticipo. Verifica el cargo Santander para conciliarlo.';
  }));acciones.append(form)
  }
+ if(apiNueva&&revision?.disponible&&d.archivo&&!anticipo&&!revision.confirmado&&!revision.anticipo_descontado_ct&&!revision.pago_fraccionado&&revision.moneda==='EUR'&&d.emisor&&d.numero&&d.fecha&&Number(d.total_ct)>0){
+  const form=el('details');form.append(el('summary',null,'Habilitar pagos fraccionados'));
+  const nota=el('textarea');nota.setAttribute('aria-label','Evidencia de financiación o pagos fraccionados');nota.placeholder='Confirma que los cargos corresponden a esta única factura';nota.maxLength=1500;nota.rows=3;
+  form.append(src('Una única factura por '+eur(d.total_ct/100)+'. Los cargos se vinculan de uno en uno desde Santander o el histórico; no se registra otro gasto.'),nota,accion('Habilitar fraccionamiento',async()=>{
+   const evidencia=nota.value.trim();if(evidencia.length<12){estado.textContent='Indica la evidencia comprobada del fraccionamiento.';return}
+   if(!confirm('¿Confirmas que el PDF original recoge la factura completa y que los cargos son cuotas de esa misma compra?'))return;
+   const r=await finDocApi('habilitar_fraccionado',{id:d.id,evidencia,confirmo:true});if(!r.ok||!r.estado?.pago_fraccionado)throw Error('REVISAR_EVIDENCIA');await cargar();estado.textContent='Factura habilitada para pagos fraccionados; aún no se ha registrado otro cargo.';
+  }));acciones.append(form);
+ }
  if(apiNueva&&!anticipo&&revision?.disponible&&d.total_ct==null&&d.mensaje&&d.numero&&d.archivo){
  const detalles=el('details');detalles.append(el('summary',null,'Factura en USD (importe del PDF)'));
  const campo=el('input');campo.type='text';campo.inputMode='decimal';campo.setAttribute('aria-label','Total original en dólares');campo.placeholder='Total USD';campo.value=revision.moneda==='USD'?String(revision.total_original_ct/100):'';
@@ -1510,15 +1520,18 @@ function finBandeja(panel){
    if(!confirm('¿Has cotejado el original con estos pagos? '+finDocPagos(revision)+'. Solo se vincula documentación: no se emite otro pago ni se crea otro gasto.'))return;
    const r=await finDocApi('confirmar',{id:d.id,pagos:pagos.map(x=>x.id),confirmo:true});if(!r.ok)throw Error('REVISAR_EVIDENCIA');await refrescarDetalleBanco()
  }));
- if(!pagos.length&&!ok.length&&live.length&&revision?.disponible&&!revision.confirmado){
+ if(revision?.pago_fraccionado&&revision.disponible&&!revision.confirmado){
+  if(revision.cuotas_pendientes?.length)acciones.append(formCuotaAnterior(d,revision));
+  if(live.length)acciones.append(formPagoLive(d,revision,false));
+ }else if(!pagos.length&&!ok.length&&live.length&&revision?.disponible&&!revision.confirmado){
  acciones.append(formPagoLive(d,revision,anticipo));
  }
- if(!anticipo&&!revision?.anticipo_descontado_ct&&!pagos.length&&ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
+ if(!anticipo&&!revision?.pago_fraccionado&&!revision?.anticipo_descontado_ct&&!pagos.length&&ok.length===1)acciones.append(accion('Adjuntar al pago sin verificar',async()=>{
  if(!confirm('¿Adjuntar este PDF a '+ok[0].nota+' del '+fechaTxt(ok[0].fecha)+' por '+eur(ok[0].ct/100)+'? El cotejo queda pendiente.'))return;
  await api('vincular',{id:d.id,clave:ok[0].clave});await refrescarDetalleBanco()
  }));
  const detalle=lista.map(x=>fechaTxt(x.fecha)+' · '+eur(x.ct/100)+' · '+x.nota).join(' / ');
- const contraste=pagos.length?(finDocListo(revision)?'Propuesta documental · ':revision.ambiguo?'Coincidencia ambigua · ':'Pendiente de cuadrar · ')+finDocPagos(revision):live.length?(revision?.anticipo_descontado_ct>0?'Coincidencia del anticipo en lectura Santander · ':'Coincidencia exacta en lectura Santander · ')+live.map(p=>fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+p.referencia).join(' / ')+' · pendiente de cotejo':revision?.moneda==='USD'?'Pendiente de cargo EUR identificado':null;
+ const contraste=revision?.pago_fraccionado?finDocSaldo(revision)+' · '+(live.length+(revision.cuotas_pendientes?.length||0))+' cargos posibles pendientes de cotejo':pagos.length?(finDocListo(revision)?'Propuesta documental · ':revision.ambiguo?'Coincidencia ambigua · ':'Pendiente de cuadrar · ')+finDocPagos(revision):live.length?(revision?.anticipo_descontado_ct>0?'Coincidencia del anticipo en lectura Santander · ':'Coincidencia exacta en lectura Santander · ')+live.map(p=>fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+p.referencia).join(' / ')+' · pendiente de cotejo':revision?.moneda==='USD'?'Pendiente de cargo EUR identificado':null;
  return [origen,info,revision?.moneda==='USD'?finDocImporte(revision):d.total_ct?eur(d.total_ct/100):'Revisar',contraste||(d.pagado?'Pago de técnico ya conciliado · '+fechaTxt(d.pagado):!lista.length?'Sin pago pendiente del mismo emisor':(ok.length===1?'Propuesta · ':ok.length>1?'Varios pagos · ':lista.every(x=>x.ct!==d.total_ct)?'Importe distinto · ':'Revisar fecha, original o duplicado · ')+detalle),acciones]
  }),'Sin documentos recibidos.'));
  if(desde)tabla.append(accion('Anteriores',async()=>{desde-=100;await cargar()}));
@@ -1526,14 +1539,14 @@ function finBandeja(panel){
  if(apiNueva)await cargarArchivo()
  }
  function formPagoLive(d,revision,anticipo){
- const live=revision.live_pagos||[],parcial=Number(revision.anticipo_descontado_ct)>0;
- const form=el('details');form.append(el('summary',null,parcial?(revision.confirmado?'Conciliar segundo pago de la factura':'Conciliar anticipo descontado en factura'):'Conciliar movimiento de lectura bancaria'));
+ const live=revision.live_pagos||[],parcial=!!revision.pago_fraccionado||Number(revision.anticipo_descontado_ct)>0;
+ const form=el('details');form.append(el('summary',null,revision.pago_fraccionado?'Conciliar cuota de Santander':parcial?(revision.confirmado?'Conciliar segundo pago de la factura':'Conciliar anticipo descontado en factura'):'Conciliar movimiento de lectura bancaria'));
  const select=el('select');select.setAttribute('aria-label','Cargo Santander correspondiente');
  const vacio=el('option',null,'Seleccionar cargo comprobado');vacio.value='';select.append(vacio);
  for(const p of live){const opt=el('option',null,fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+p.referencia);opt.value=p.id;select.append(opt)}
  if(live.length===1)select.value=live[0].id;
  const nota=el('textarea');nota.setAttribute('aria-label','Evidencia de correspondencia');nota.placeholder=anticipo?'Recibo, beneficiario y justificación de la correspondencia':'Factura, beneficiario y justificación de la correspondencia';nota.maxLength=1500;nota.rows=3;
- form.append(src(anticipo?'Comprueba el recibo, su vínculo con la factura y el beneficiario del cargo. No se suma como factura ni se crea otro gasto.':'Comprueba que el PDF es una factura y que el beneficiario corresponde al proveedor. No se crea otro gasto ni se cierra el banco.'),select,nota,accion(parcial?(revision.confirmado?'Conciliar importe restante':'Registrar pago parcial acreditado'):anticipo?'Conciliar anticipo sin cerrar banco':'Conciliar factura sin cerrar banco',async()=>{
+ form.append(src(anticipo?'Comprueba el recibo, su vínculo con la factura y el beneficiario del cargo. No se suma como factura ni se crea otro gasto.':'Comprueba el PDF y que el beneficiario corresponde al proveedor o al financiador acreditado. No se crea otro gasto ni se cierra el banco.'),select,nota,accion(revision.pago_fraccionado?'Conciliar cuota seleccionada':parcial?(revision.confirmado?'Conciliar importe restante':'Registrar pago parcial acreditado'):anticipo?'Conciliar anticipo sin cerrar banco':'Conciliar factura sin cerrar banco',async()=>{
  const p=live.find(x=>x.id===select.value),evidencia=nota.value.trim();
  if(!p||evidencia.length<12){estado.textContent='Selecciona el cargo y registra la evidencia comprobada.';return}
  if(!confirm('¿Confirmas '+(anticipo?'el recibo de anticipo':'la factura original')+' y su correspondencia con el cargo de '+eur(p.ct/100)+' del '+fechaTxt(p.fecha)+'? No se emitirá ningún pago.'))return;
@@ -1544,17 +1557,33 @@ function finBandeja(panel){
  await cargarGastos()
  }));return form
  }
+ function formCuotaAnterior(d,revision){
+  const candidatos=revision.cuotas_pendientes||[],form=el('details');form.append(el('summary',null,'Conciliar cuota del histórico o extracto cerrado'));
+  const select=el('select');select.setAttribute('aria-label','Apunte anterior correspondiente');
+  const vacio=el('option',null,'Seleccionar apunte comprobado');vacio.value='';select.append(vacio);
+  for(const p of candidatos){const opt=el('option',null,fechaTxt(p.fecha)+' · '+eur(p.ct/100)+' · '+(p.origen==='historico'?'Histórico':'Extracto cerrado')+' · '+p.referencia);opt.value=p.id;select.append(opt)}
+  const nota=el('textarea');nota.setAttribute('aria-label','Evidencia de cuota anterior');nota.placeholder='Confirma factura, cargo y beneficiario';nota.maxLength=1500;nota.rows=3;
+  form.append(src('Reutiliza el apunte real; no crea otra salida ni otra factura.'),select,nota,accion('Vincular cuota comprobada',async()=>{
+   const p=candidatos.find(x=>x.id===select.value),evidencia=nota.value.trim();
+   if(!p||evidencia.length<12){estado.textContent='Elige un apunte y justifica su correspondencia con el PDF.';return}
+   if(!confirm('¿Confirmas que '+eur(p.ct/100)+' del '+fechaTxt(p.fecha)+' corresponden a la factura original?'))return;
+   const r=await finDocApi('confirmar_cuota',{id:d.id,fuente_id:p.id,origen:p.origen,evidencia,confirmo:true});if(!r.ok||!r.estado?.confirmado)throw Error('REVISAR_EVIDENCIA');
+   await cargar();if(archivo.firstElementChild)archivo.firstElementChild.open=true;
+   estado.textContent=(Number(r.estado.saldo_pendiente_ct)>0?'Cuota conciliada. ':'Factura liquidada. ')+finDocSaldo(r.estado);await cargarGastos();
+  }));return form;
+ }
  async function cargarArchivo(){
  try{
  const docs=await finDocApi('archivo',{desde:desdeArchivo});if(!session)return;
  const det=el('details');det.append(el('summary',null,'Archivo de vínculos documentales'+(docs.length?' · '+docs.length:'') ));
  det.append(card('Documentación vinculada',['Documento','Total original','Pagos existentes','Estado','Original'],docs.map(d=>{
    const a=el('div');a.append(accion('Descargar PDF',()=>finDocDescargar(d.id)));
-   const parcial=Number(d.documental.anticipo_descontado_ct)>0;
+   const parcial=!!d.documental.pago_fraccionado||Number(d.documental.anticipo_descontado_ct)>0;
    const pendiente=parcial&&Number(d.documental.saldo_pendiente_ct)>0;
    if(pendiente&&d.documental.live_pagos?.length)a.append(formPagoLive(d,d.documental,false));
-   const control=el('div',null,!d.documental.vigente?'Revisar cambio en apunte':pendiente?'Pago parcial conciliado · saldo pendiente':d.documental.modo==='live'?(d.documental.cierre_verificado?'Conciliada · cierre validado':d.documental.tipo_documento==='anticipo'?'Anticipo conciliado · cierre general pendiente':'Conciliada · cierre general pendiente'):'Vinculado · cotejado');
-   if(parcial){control.append(src(finDocSaldo(d.documental)));if(d.documental.validacion_factura_nota)control.append(src(d.documental.validacion_factura_nota));if(pendiente&&!d.documental.live_pagos?.length)control.append(src('Sin siguiente cargo exacto acreditado en Santander.'))}
+    if(pendiente&&d.documental.pago_fraccionado&&d.documental.cuotas_pendientes?.length)a.append(formCuotaAnterior(d,d.documental));
+   const control=el('div',null,!d.documental.vigente?'Revisar cambio en apunte':pendiente?'Pago parcial conciliado · saldo pendiente':['live','mixto'].includes(d.documental.modo)?(d.documental.cierre_verificado?'Conciliada · cierre validado':d.documental.tipo_documento==='anticipo'?'Anticipo conciliado · cierre general pendiente':'Conciliada · cierre general pendiente'):'Vinculado · cotejado');
+   if(parcial){control.append(src(finDocSaldo(d.documental)));if(d.documental.pago_fraccionado)control.append(src('Factura única · pagos fraccionados'),src(d.documental.fraccionamiento_nota||''));if(d.documental.validacion_factura_nota)control.append(src(d.documental.validacion_factura_nota));if(pendiente&&!d.documental.live_pagos?.length&&!d.documental.cuotas_pendientes?.length)control.append(src('Sin otro cargo acreditado para esta factura.'))}
    return [[d.emisor,(d.documental.tipo_documento==='anticipo'?'Recibo anticipo ':'')+d.numero,d.fecha&&fechaTxt(d.fecha),d.documental.tipo_documento==='anticipo'?'Factura relacionada '+d.documental.numero_factura_relacionada:null].filter(Boolean).join(' · '),finDocImporte(d.documental),finDocPagos(d.documental),control,a]
  }),'Aún no hay documentos vinculados por este mecanismo.'));
  if(desdeArchivo)det.append(accion('Anteriores',async()=>{desdeArchivo-=100;await cargarArchivo();archivo.firstElementChild.open=true}));

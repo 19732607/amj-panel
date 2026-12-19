@@ -70,6 +70,12 @@ vm.runInContext(panel.slice(inicio,fin),ctx);
  assert(ctxAnt.finDocSaldo({...parcial,pagado_ct:54329,saldo_pendiente_ct:0}).includes('Pendiente 0.00 €'));
  assert(ctxAnt.finDocSaldo({...parcial,saldo_pendiente_ct:0}).includes('Revisar saldo'));
  assert(!ctxAnt.finDocListo({...parcial,disponible:true,moneda:'EUR',pagos:[{ct:54329}]}),'Una factura con anticipo exige el circuito parcial');
+ const financiada={pago_fraccionado:true,anticipo_descontado_ct:0,total_original_ct:100000,pagado_ct:30000,saldo_pendiente_ct:70000,modo:'mixto',moneda:'EUR',disponible:true,pagos:[{ct:10000,origen:'historico'},{ct:20000,origen:'live'}]};
+ assert(ctxAnt.finDocSaldo(financiada).includes('Pendiente 700.00 €'),'Una factura financiada tiene saldo aunque no indique anticipo descontado');
+ assert(!ctxAnt.finDocListo({...financiada,pagos:[{ct:100000}]}),'El fraccionamiento no debe entrar en el circuito de confirmación única');
+ assert(ctxAnt.finDocSaldo({...financiada,pagado_ct:100000,saldo_pendiente_ct:0}).includes('Pendiente 0.00 €'));
+ assert(ctxAnt.finDocSaldo({...financiada,pagado_ct:101000,saldo_pendiente_ct:-1000}).includes('Revisar saldo'));
+
  const iniPagos=panel.indexOf('function vistaPagosConFactura(datos){'),finPagos=panel.indexOf('function vistaGastos(){',iniPagos);
  vm.runInContext(panel.slice(iniPagos,finPagos),ctxAnt);
  const pago={id:'fac-parcial:mov-1',proveedor:'Proveedor QA',factura:'QA-306',fecha_operacion:'2026-12-16',importe:300,importe_bancario:300,comision_extra:0,documental_id:'fac-parcial',factura_total_ct:54329,pagado_ct:30000,saldo_pendiente_ct:24329,motivo:'Pago parcial conciliado'};
