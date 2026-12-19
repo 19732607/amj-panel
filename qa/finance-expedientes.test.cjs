@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-class E {constructor(tag,s=''){this.tag=tag;this.textContent=s;this.children=[];this.handlers={};this.style={};this.isConnected=true} append(...c){this.children.push(...c)} replaceChildren(...c){this.children=c} addEventListener(k,v){this.handlers[k]=v} }
+class E {constructor(tag,s=''){this.tag=tag;this.textContent=s;this.children=[];this.handlers={};this.style={};this.isConnected=true} append(...c){this.children.push(...c)} replaceChildren(...c){this.children=c} addEventListener(k,v){this.handlers[k]=v} setAttribute(k,v){this[k]=v} }
 const el=(tag,c,t)=>new E(tag,t||''), src=t=>el('div',null,t), eur=n=>Number(n).toFixed(2)+' €';
 const card=(title,head,rows)=>{const a=el('div',null,title);rows.forEach(row=>row.forEach(v=>a.append(v instanceof E?v:el('span',null,String(v??'')))));return a};
 const flatten=n=>[n.textContent,...n.children.flatMap(x=>x instanceof E?flatten(x):[String(x)])].join(' ');
@@ -62,5 +62,23 @@ vm.runInContext(panel.slice(inicio,fin),ctx);
  assert(salida.includes('217.80 €')&&salida.includes('FACT-QA')&&salida.includes('no computa como segunda factura'));
  assert(ctxAnt.vistaAnticiposPagados(datosAnt,new Set(['rec-qa'])).map(flatten).join(' ').includes('incoherente'),'No reutilizar el identificador de una factura');
  assert(ctxAnt.vistaAnticiposPagados({...datosAnt,importe_anticipos_pagados:300},new Set()).map(flatten).join(' ').includes('incoherente'),'No aceptar un total distinto al de los recibos');
- console.log('OK: ficha, garantía, actor, honorarios, comunicaciones, FINANCE, anticipos independientes y RPC correcto');
+ // Validación de saldo parcial, sin confundir el importe restante con el total original.
+ const inicioSaldo=panel.indexOf('function finDocSaldo(d){'), finSaldo=panel.indexOf('function finBandeja(panel){',inicioSaldo);
+ vm.runInContext(panel.slice(inicioSaldo,finSaldo),ctxAnt);
+ const parcial={anticipo_descontado_ct:30000,total_original_ct:54329,pagado_ct:30000,saldo_pendiente_ct:24329};
+ assert(ctxAnt.finDocSaldo(parcial).includes('Pendiente 243.29 €'));
+ assert(ctxAnt.finDocSaldo({...parcial,pagado_ct:54329,saldo_pendiente_ct:0}).includes('Pendiente 0.00 €'));
+ assert(ctxAnt.finDocSaldo({...parcial,saldo_pendiente_ct:0}).includes('Revisar saldo'));
+ assert(!ctxAnt.finDocListo({...parcial,disponible:true,moneda:'EUR',pagos:[{ct:54329}]}),'Una factura con anticipo exige el circuito parcial');
+ const iniPagos=panel.indexOf('function vistaPagosConFactura(datos){'),finPagos=panel.indexOf('function vistaGastos(){',iniPagos);
+ vm.runInContext(panel.slice(iniPagos,finPagos),ctxAnt);
+ const pago={id:'fac-parcial:mov-1',proveedor:'Proveedor QA',factura:'QA-306',fecha_operacion:'2026-12-16',importe:300,importe_bancario:300,comision_extra:0,documental_id:'fac-parcial',factura_total_ct:54329,pagado_ct:30000,saldo_pendiente_ct:24329,motivo:'Pago parcial conciliado'};
+ const parcialVista={inicio_contable:'2026-11-10',pagos_con_factura:[pago],importe_con_factura:300,anticipos_pagados:[],importe_anticipos_pagados:0};
+ let resultado=ctxAnt.vistaPagosConFactura(parcialVista).map(flatten).join(' ');
+ assert(resultado.includes('300.00 €')&&resultado.includes('Pendiente 243.29 €')&&resultado.includes('543.29 €'));
+ assert(ctxAnt.vistaPagosConFactura({...parcialVista,pagos_con_factura:[pago,pago],importe_con_factura:600}).map(flatten).join(' ').includes('diferencia'));
+ const segundo={...pago,id:'fac-parcial:mov-2',importe:243.29,importe_bancario:243.29,pagado_ct:54329,saldo_pendiente_ct:0};
+ resultado=ctxAnt.vistaPagosConFactura({...parcialVista,pagos_con_factura:[{...pago,pagado_ct:54329,saldo_pendiente_ct:0},segundo],importe_con_factura:543.29}).map(flatten).join(' ');
+ assert(resultado.includes('Pendiente 0.00 €')&&!resultado.includes('diferencia'));
+ console.log('OK: ficha, garantía, actor, honorarios, comunicaciones, FINANCE, anticipos independientes y pagos parciales');
 })().catch(e=>{console.error(e);process.exit(1)});
