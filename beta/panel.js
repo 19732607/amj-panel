@@ -1379,7 +1379,8 @@ function clasificarApunte(m,celda){
    const nombre=m.concepto.match(/A FAVOR DE (.+?) CONCEPTO/i)?.[1];
    proveedor.value=nombre||'';proveedor.maxLength=120;concepto.maxLength=300;
    const cat=seleccionGasto([['','Categoría'],...categoriasGasto.map(c=>[c,c])],'',()=>{});
-   const personal=ingMini('Personal de Antonio',()=>{cat.value='Otros';concepto.value='Gasto personal de Antonio';if(!proveedor.value)proveedor.value='Antonio'});
+   const personal=ingMini('Personal de Antonio',()=>{if(!cat.value)cat.value='Otros';concepto.value=gastoMarcarConcepto(concepto.value,'personal');if(!proveedor.value)proveedor.value='Antonio'});
+   const empresa=ingMini('Gasto de AMJ',()=>{concepto.value=gastoMarcarConcepto(concepto.value,'empresa')});
    const guardar=ingMini('Guardar gasto',async()=>{
      if(!proveedor.value.trim()||!concepto.value.trim()||!cat.value){aviso.textContent='Completa categoría, beneficiario y concepto.';return}
      guardar.disabled=true;
@@ -1390,7 +1391,7 @@ function clasificarApunte(m,celda){
        await refrescarDetalleBanco();
      }catch(e){aviso.textContent=/DUPLICADO/.test(e.message)?'Revisa el posible gasto duplicado.':'No se pudo confirmar. Actualiza antes de repetir.';guardar.disabled=false}
    });
-   detalle.append(el('strong',null,fechaTxt(m.fecha)+' · '+eur(-m.ct/100)),cat,proveedor,concepto,personal,guardar,ingMini('Cancelar',()=>celda.replaceChildren(b)),aviso);
+   detalle.append(el('strong',null,fechaTxt(m.fecha)+' · '+eur(-m.ct/100)),cat,proveedor,concepto,personal,empresa,guardar,ingMini('Cancelar',()=>celda.replaceChildren(b)),aviso);
    celda.replaceChildren(detalle);
  });
  celda.append(b)
@@ -1962,10 +1963,30 @@ function vistaSaldoBanco(){
 const categoriasGasto=['Banco y comisiones','Seguros','Tributos y tasas','Servicios profesionales',
   'Tecnología y software','Publicidad','Telefonía e internet','Suministros','Transporte','Otros'];
 function nuevoEstadoGastos(){
-  return {mes:todayStr().slice(0,7),inicio:'',vista:'extra',categoria:'',listado:null,peticion:0,cargando:false,
+  return {mes:todayStr().slice(0,7),inicio:'',vista:'extra',categoria:'',naturaleza:'',listado:null,peticion:0,cargando:false,
     errorLectura:'',mensaje:'',formulario:null,enviando:false};
 }
 let gastos=nuevoEstadoGastos();
+const naturalezasGasto=[['empresa','Salidas identificadas de AMJ'],['personal','Movimientos personales'],['sin_clasificar','Naturaleza pendiente de confirmar']];
+function gastoClasificacionValida(datos){
+  if(datos?.clasificacion_version!=='p0.2-v1'||!Array.isArray(datos.gastos))return false;
+  const sumas={empresa:0,personal:0,sin_clasificar:0}, numeros={empresa:0,personal:0,sin_clasificar:0};
+  const ids=new Set();
+  for(const g of datos.gastos){
+    if(!g?.id||ids.has(g.id)||!Object.hasOwn(sumas,g.naturaleza))return false;
+    const ct=Math.round(Number(g.importe)*100);
+    if(!Number.isSafeInteger(ct)||ct<=0)return false;
+    ids.add(g.id);sumas[g.naturaleza]+=ct;numeros[g.naturaleza]++;
+  }
+  return naturalezasGasto.every(([k])=>datos['total_'+k]!=null&&datos['numero_'+k]!=null&&
+    Math.round(Number(datos['total_'+k])*100)===sumas[k]&&Number(datos['numero_'+k])===numeros[k])&&
+    Object.values(sumas).reduce((a,b)=>a+b,0)===Math.round(Number(datos.total)*100);
+}
+function gastoMarcarConcepto(texto,naturaleza){
+  const previo=String(texto||'').trim().replace(/^(?:Gasto personal de Antonio|Gasto de AMJ)(?:\s*·\s*|$)/i,'');
+  const marca=naturaleza==='personal'?'Gasto personal de Antonio':'Gasto de AMJ';
+  return previo?marca+' · '+previo:marca;
+}
 function actualizarVistaGastos(){ if(sec==='gastos'&&session) renderSec() }
 async function cargarGastos(){
   const estado=gastos, peticion=++estado.peticion;
@@ -1977,7 +1998,7 @@ async function cargarGastos(){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(datos?.inicio_contable)||!Array.isArray(datos.gastos)||
        datos.gastos.some(g=>!g?.fecha_operacion||g.fecha_operacion<datos.inicio_contable)||
        Number(datos.numero)!==datos.gastos.length||!Number.isFinite(Number(datos.total))||
-       Math.round(Number(datos.total)*100)!==datos.gastos.reduce((c,g)=>c+Math.round(Number(g.importe)*100),0))
+       Math.round(Number(datos.total)*100)!==datos.gastos.reduce((c,g)=>c+Math.round(Number(g.importe)*100),0)||!gastoClasificacionValida(datos))
       throw new Error('LISTADO_INCOMPLETO');
     if(estado!==gastos||estado.peticion!==peticion) return;
     estado.inicio=datos.inicio_contable;
@@ -2071,7 +2092,12 @@ function formularioGasto(f){
     campoGasto('Concepto',entrada('concepto','text',{required:true,maxLength:300})),
     campoGasto('Importe en euros',entrada('importe','text',{required:true,inputMode:'decimal',placeholder:'0,00'})),
     campoGasto('Referencia del movimiento',referencia));
-  formulario.append(campos);
+  const marcas=el('div','gasto-acciones');
+  for(const [k,etiqueta] of [['personal','Personal de Antonio'],['empresa','Gasto de AMJ']]){
+    const b=ingMini(etiqueta,()=>{f.concepto=gastoMarcarConcepto(f.concepto,k);if(k==='personal'&&!f.categoria)f.categoria='Otros';actualizarVistaGastos()});
+    b.type='button'; b.disabled=gastos.enviando||f.verificar; marcas.append(b);
+  }
+  formulario.append(campos,marcas);
   if(f.error){ const error=el('p','gasto-error',f.error); error.setAttribute('role','alert'); formulario.append(error) }
   const acciones=el('div','gasto-acciones');
   const guardar=el('button','gasto-primario',gastos.enviando?'Guardando…':f.verificar?'Reintentar':'Guardar gasto');
@@ -2166,7 +2192,12 @@ function vistaGastos(){
     gastos.vista=v; actualizarVistaGastos();
   });
   barra.append(campoGasto('Mes',mes),campoGasto('Vista',vista));
-  if(gastos.vista==='extra') barra.append(campoGasto('Filtrar por categoría',categoria));
+  if(gastos.vista==='extra'){
+    const naturaleza=seleccionGasto([['','Todas las naturalezas'],...naturalezasGasto],gastos.naturaleza,v=>{
+      gastos.naturaleza=v; actualizarVistaGastos();
+    });
+    barra.append(campoGasto('Naturaleza',naturaleza),campoGasto('Filtrar por categoría',categoria));
+  }
   barra.append(actualizar);
   if(gastos.vista==='extra'&&!gastos.formulario){
     const nuevo=ingBoton('Registrar gasto',abrirGasto,true);
@@ -2181,17 +2212,27 @@ function vistaGastos(){
     aviso.setAttribute('role',gastos.errorLectura?'alert':'status'); nodos.push(aviso); return nodos;
   }
   if(gastos.vista==='factura') return nodos.concat(vistaPagosConFactura(gastos.listado));
-  const {gastos:registros,total}=gastos.listado;
-  const visibles=gastos.categoria?registros.filter(g=>g.categoria===gastos.categoria):registros;
-  const cifras=[[eur(Number(total)),'Total de gastos extra del mes']];
-  if(gastos.categoria){ const centimos=visibles.reduce((s,g)=>s+Math.round(Number(g.importe)*100),0);
-    cifras.push([eur(centimos/100),gastos.categoria]); }
-  nodos.push(kpis(cifras));
-  const tabla=card('Gastos extra registrados',['Operación','Fecha valor','Categoría','Proveedor','Concepto','Importe','Referencia','Origen'],
-    visibles.map(g=>[fechaTxt(g.fecha_operacion),g.fecha_valor?fechaTxt(g.fecha_valor):'—',g.categoria,g.proveedor,
-      g.concepto,eur(Number(g.importe)),g.referencia||'—',g.origen==='extracto'?'Extracto bancario':'Manual']),
-    gastos.categoria?'No hay gastos de esta categoría en el mes.':'No hay gastos registrados en el mes.');
-  tabla.classList.add('gasto-lista'); nodos.push(tabla); return nodos;
+  const datos=gastos.listado,{gastos:registros,total}=datos;
+  const visibles=registros.filter(g=>(!gastos.categoria||g.categoria===gastos.categoria)&&(!gastos.naturaleza||g.naturaleza===gastos.naturaleza));
+  const cifras=[[eur(Number(total)),'Total de gastos extra y movimientos del mes'],
+    [eur(Number(datos.total_empresa)),'Salidas identificadas de AMJ'],
+    [eur(Number(datos.total_personal)),'Personales (excluidos del gasto empresarial)'],
+    [eur(Number(datos.total_sin_clasificar)),'Pendientes de clasificación']];
+  if(gastos.categoria||gastos.naturaleza){
+    const centimos=visibles.reduce((sum,g)=>sum+Math.round(Number(g.importe)*100),0);
+    cifras.push([eur(centimos/100),'Total del filtro']);
+  }
+  nodos.push(kpis(cifras),src('Los movimientos personales permanecen en el historial de salidas, pero se muestran separados de AMJ. Los importes sin naturaleza acreditada quedan pendientes; no se presumen gastos empresariales. Este desglose no es una cuenta de resultados ni acredita el saldo bancario.'));
+  for(const [k,titulo] of naturalezasGasto){
+    if(gastos.naturaleza&&gastos.naturaleza!==k)continue;
+    const filas=visibles.filter(g=>g.naturaleza===k);
+    const tabla=card(titulo,['Operación','Fecha valor','Categoría','Proveedor','Concepto','Importe','Referencia','Origen'],
+      filas.map(g=>[fechaTxt(g.fecha_operacion),g.fecha_valor?fechaTxt(g.fecha_valor):'—',g.categoria,g.proveedor,
+        g.concepto,eur(Number(g.importe)),g.referencia||'—',g.origen==='extracto'?'Extracto bancario':'Manual']),
+      'No hay movimientos de esta naturaleza con el filtro seleccionado.');
+    tabla.classList.add('gasto-lista'); nodos.push(tabla);
+  }
+  return nodos;
 }
 
 function ingFallo(t){ ingForm.error=t; renderSec() }
