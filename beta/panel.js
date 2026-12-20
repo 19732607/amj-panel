@@ -715,7 +715,14 @@ const hoyISO=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISO
    cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». De momento solo en beta/. */
 const ALBETA=location.pathname.includes('/beta/');
 const CICLOS=ALBETA;
-function payEstado(r){ if(r.ext) return badge('Factura externa','ok'); if(r.gen<=0.004) return badge('Sin importe','no'); if(r.pend<=0.004) return badge('Pagado','ok');
+// AMJ: un apunte de transferencia no es una acreditación bancaria.
+function payBankUnverified(r){ const a=r.labor_accounting; return !!a?.bank_status && a.bank_status!=='acreditado' && (Number(a.registrado_ct||0)>0 || a.bank_status==='parcial_acreditado_anticipos_sin_verificar'); }
+function payBankLabel(r){ const a=r.labor_accounting; if(!a?.bank_status) return '—';
+  if(a.bank_status==='acreditado') return 'Mano de obra acreditada: '+eur(Number(a.bank_verified_labor_ct||0)/100);
+  if(a.bank_status==='parcial_acreditado_anticipos_sin_verificar') return 'Factura acreditada; anticipos sin verificar';
+  if(payBankUnverified(r)) return 'Registrado · banco no verificable';
+  return 'Sin acreditación bancaria'; }
+function payEstado(r){ if(r.ext) return badge('Factura externa','ok'); if(r.gen<=0.004) return badge('Sin importe','no'); if(payBankUnverified(r)) return badge('Registrado · banco no verificable','s-pending'); if(r.pend<=0.004) return badge(r.labor_accounting?.bank_status?'Saldo registrado · '+(r.labor_accounting.bank_status==='acreditado'?'mano de obra acreditada':'banco no verificable'):'Saldo registrado',r.labor_accounting?.bank_status&&r.labor_accounting.bank_status!=='acreditado'?'s-pending':'ok');
   if(CICLOS&&r.tech_left_at) return badge('Técnico de baja desde '+fmtD(r.tech_left_at),'no');
   if(CICLOS&&r.cycle_due) return r.cycle_due<todayStr()?badge('Vencido '+fmtD(r.cycle_due),'no'):badge('En ciclo · vence '+fmtD(r.cycle_due),'s-pending');
   return badge(r.paid>0?'Pago parcial':'Pendiente','s-pending') }
@@ -768,7 +775,7 @@ async function payEnviar(f){ const v=payValida(f); if(v.error){ f.error=v.error;
 function payPanel(){ const f=payForm; if(!f) return null;
   const c=el('div','card');
   c.append(el('h3',null,'Anotar transferencia · AMJ-'+f.ref+(f.tecnico?' · '+f.tecnico:'')));
-  c.append(src('Esto NO paga nada: anota en la app una transferencia que ya has hecho en el banco, para que la orden quede como pagada. El servidor comprueba el tope de la orden y no admite pagar dos veces la misma referencia.'));
+  c.append(src('Esto NO paga nada: anota una transferencia que ya has hecho en el banco. Un registro no acredita la liquidación; en nuevas órdenes Spotahome se exige evidencia bancaria antes de darla por liquidada.'));
   const l=payLinea(f,'labor'), m=payLinea(f,'materials'); if(l) c.append(l); if(m) c.append(m);
   c.append(payCampo('Fecha de la transferencia',payEntrada(f.fecha,v=>{f.fecha=v},'date',{max:hoyISO()})));
   c.append(payCampo('Referencia del banco',payEntrada(f.banco,v=>{f.banco=v},'text',{placeholder:'La que figura en el movimiento',maxLength:500}),'Si repites una referencia ya anotada en esta orden, el servidor no la duplica.'));
@@ -2274,9 +2281,10 @@ function drExtra(o,c){ c.textContent='';
       drFila(bp,'Mano de obra, IVA incluido',lt===null?'Sin tarifa':eur(lt));
       drFila(bp,'Materiales, IVA incluido',mt===null?(r.materials_needs_amj?'Por revisar':'—'):eur(mt));
       drFila(bp,'Total de la orden',eur(gen),'tot');
-      drFila(bp,'Pagado',eur(paid)+(r.last_paid_at?' · '+fmtD(r.last_paid_at):''));
+      drFila(bp,'Pago registrado',eur(paid)+(r.last_paid_at?' · '+fmtD(r.last_paid_at):''));
+      if(r.labor_accounting?.bank_status) drFila(bp,'Acreditación bancaria',payBankLabel(r));
       drFila(bp,'Pendiente de pagar',eur(pend),'tot');
-      drFila(bp,'Estado',r.external_invoice===true?badge('Factura externa','ok'):(gen<=0.004?badge('Sin importe','no'):badge(pend<=0.004?'Pagado':(paid>0?'Pago parcial':'Pendiente'),pend<=0.004?'ok':'s-pending')));
+      drFila(bp,'Estado',payEstado({...r,ext:r.external_invoice===true,gen,paid,pend}));
       if(r.external_invoice===true) bp.append(el('div','dsn','El técnico la facturó fuera de la app: no genera pendiente en la app y no se vuelve a pagar por aquí.'));
       else if(r.invoiced) bp.append(el('div','dsn','Incluida en una factura del técnico.')) } }
 }
@@ -2351,14 +2359,14 @@ function payInforme(tec,rt){
   const mins=sum(L,r=>r.billable_minutes||0), mo=r2(sum(L,r=>r.lt||0)), mat=r2(sum(L,r=>r.mt||0));
   const penMin=sum(pen,r=>r.billable_minutes||0), penMo=r2(sum(pen,r=>Math.max((r.lt||0)-r.lp,0))), penMat=r2(sum(pen,r=>Math.max((r.mt||0)-r.mp,0)));
   const pagMo=r2(mo-penMo), pagMat=r2(mat-penMat), pagMin=mins-penMin;
-  const total=r2(mo+mat), pagado=r2(pagMo+pagMat), pendiente=r2(penMo+penMat), fin=!pen.length;
+  const total=r2(mo+mat), pagado=r2(pagMo+pagMat), pendiente=r2(penMo+penMat), sinAcreditar=L.filter(payBankUnverified), fin=!pen.length&&!sinAcreditar.length;
   const d0=iso(L[0].finished_at), d1=iso(L[L.length-1].finished_at);
   const periodo=d0.slice(0,7)===d1.slice(0,7)?'Del '+(+d0.slice(8))+' al '+dLargo(d1):'Del '+(+d0.slice(8))+' de '+MESL[+d0.slice(5,7)-1]+' al '+dLargo(d1);
   const doc=el('div','rf');
   doc.append(documentosAMJ.cabecera('Informe de trabajos'+(fin?' · finalizado':''),tec,periodo));
   doc.append(el('div','rf-sub','Emitido el '+dLargo(iso(Date.now()))));
   const kp=el('div','rf-kp rf-kpi');
-  [[eur(pagado),'pagado'],[eur(pendiente),fin?'pendiente: todo liquidado':'pendiente de pago'],[eur(total),'generado en el periodo'],[String(L.length),'órdenes cerradas']]
+  [[eur(pagado),'sin saldo contable pendiente'],[eur(pendiente),'pendiente contable'],[eur(total),'generado en el periodo'],[String(L.length),'órdenes cerradas']]
     .forEach(([v,t])=>{ const k=el('div'); k.append(el('b',null,v),el('span',null,t)); kp.append(k) });
   doc.append(kp);
   doc.append(H('Horas, materiales y total'));
@@ -2366,16 +2374,17 @@ function payInforme(tec,rt){
     ['Mano de obra',hrs(mins),eur(bs(mo)),eur(r2(mo-bs(mo))),eur(mo)],
     ['Materiales','—',eur(bs(mat)),eur(r2(mat-bs(mat))),eur(mat)],
     {cells:['Total generado',hrs(mins),eur(bs(total)),eur(r2(total-bs(total))),eur(total)],tot:1},
-    ['Ya pagado',hrs(pagMin),eur(bs(pagado)),eur(r2(pagado-bs(pagado))),eur(pagado)],
+    ['Sin saldo contable pendiente',hrs(pagMin),eur(bs(pagado)),eur(r2(pagado-bs(pagado))),eur(pagado)],
     {cells:['Pendiente de pago',hrs(penMin),eur(bs(pendiente)),eur(r2(pendiente-bs(pendiente))),eur(pendiente)],tot:1}]));
   doc.append(el('p','rf-nt','La mano de obra se paga por las horas registradas en cada orden a la tarifa del técnico. Los materiales, por la base del ticket más su IVA, sin recargo.'));
   if(pag.length){ const fp=pag.map(r=>r.last_paid_at).filter(Boolean).sort();
-    doc.append(H('Órdenes ya pagadas'));
+    doc.append(H('Órdenes sin saldo contable pendiente'));
     doc.append(tabla(['Orden','Fecha','Horas','Mano de obra','Materiales','Total'],
       pag.map(r=>['AMJ-'+r.reference,dCorto(iso(r.finished_at)),hrs(r.billable_minutes||0),eur(r2(r.lt||0)),(r.mt||0)>0.004?eur(r2(r.mt||0)):'—',eur(r2(r.gen))])
         .concat([{cells:['Total',pag.length+' órdenes',hrs(pagMin),eur(pagMo),eur(pagMat),eur(pagado)],tot:1}])));
-    if(fp.length) doc.append(el('p','rf-nt','Liquidadas por transferencia'+(fp[0]===fp[fp.length-1]?' el '+dLargo(iso(fp[0])):' entre el '+dLargo(iso(fp[0]))+' y el '+dLargo(iso(fp[fp.length-1])))+'.')) }
-  if(pen.length){ doc.append(H('Órdenes pendientes de pago'));
+    if(fp.length) doc.append(el('p','rf-nt','Fechas de transferencias registradas'+(fp[0]===fp[fp.length-1]?' el '+dLargo(iso(fp[0])):' entre el '+dLargo(iso(fp[0]))+' y el '+dLargo(iso(fp[fp.length-1])))+'.')) }
+  if(sinAcreditar.length){ doc.append(H('Registros sin acreditación bancaria completa')); doc.append(tabla(['Orden','Importe registrado','Evidencia'],sinAcreditar.map(r=>['AMJ-'+r.reference,eur(Number(r.labor_accounting?.registrado_ct||0)/100),payBankLabel(r)]))); doc.append(el('p','rf-nt','No se certifica liquidación ni ausencia de pago: falta evidencia bancaria completa. No se debe repetir una transferencia por este motivo.')); }
+  if(pen.length){ doc.append(H('Órdenes con saldo contable pendiente'));
     doc.append(tabla(['Orden','Fecha','Horas','Mano de obra','Materiales','Total'],
       pen.map(r=>['AMJ-'+r.reference,dCorto(iso(r.finished_at)),hrs(r.billable_minutes||0),eur(r2(Math.max((r.lt||0)-r.lp,0))),(r.mt||0)-r.mp>0.004?eur(r2((r.mt||0)-r.mp)):'—',eur(r2(r.pend))])
         .concat([{cells:['Total',pen.length+' órdenes',hrs(penMin),eur(penMo),eur(penMat),eur(pendiente)],tot:1}]))) }
@@ -2402,7 +2411,7 @@ function payInforme(tec,rt){
     doc.append(el('p','rf-vl','★'.repeat(Math.round(media))+'☆'.repeat(5-Math.round(media))+'  '+media.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' de 5 · '+rv.length+' valoraciones registradas')) }
   const nombre=String(tec).split(' ')[0];
   doc.append(el('p','rf-mg',fin
-    ? nombre+', en este periodo has cerrado '+L.length+' órdenes y queda todo liquidado: no tienes ningún importe pendiente de cobro. Gracias por tu trabajo; contamos contigo para los próximos encargos.'
+    ? nombre+', en este periodo has cerrado '+L.length+' órdenes y no figura saldo contable pendiente; consulta la acreditación bancaria cuando corresponda. Gracias por tu trabajo; contamos contigo para los próximos encargos.'
     : nombre+', en este periodo has cerrado '+L.length+' órdenes. Tu trabajo nos permite responder con la rapidez que se nos pide. Esperamos que recibas más encargos y que tus ingresos con AMJ sigan creciendo en los próximos meses.'));
   const ft=el('div','rf-ft'); ft.append(el('span',null,'A.M.J. MAINTENANCE SERVICES CORP. S.L. · ASSET MAINTENANCE JUST IN TIME'),el('span',null,'Datos del sistema de AMJ en el momento de emitir el informe'));
   doc.append(ft);
@@ -2702,19 +2711,19 @@ const SECS={
      if(!rt.length) return [barra, el('div','empty','Este técnico no tiene órdenes terminadas.')];
      return [barra, src('Informe del técnico, armado en el momento con los datos del servidor. Nada se guarda ni se duplica: cada vez que se abre, sale al día.'),
        payWrap([payInforme(payRep,rt)])] }
-   return [kpis([[eur(tot.gen),'generado (IVA incluido)'],[eur(tot.paid),'pagado'],[eur(tot.pend),'pendiente de pagar'],[rows.filter(r=>r.pend>0.004).length,'órdenes con importe pendiente']]),
+   return [kpis([[eur(tot.gen),'generado (IVA incluido)'],[eur(tot.paid),'pagos registrados'],[eur(tot.pend),'pendiente de pagar'],[rows.filter(r=>r.pend>0.004).length,'órdenes con importe pendiente']]),
      ...avisos,
-     src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden y tarifa asignada. Para las nuevas órdenes Spotahome, cuando existe factura se utiliza su reparto exacto de céntimos. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagado = pagos registrados en el servidor (coinciden con las órdenes marcadas como PAGADO en Airtable). Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
-     card('Por técnico',['Técnico','Órdenes','Generado','Pagado','Pendiente'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
+     src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden y tarifa asignada. Para las nuevas órdenes Spotahome, cuando existe factura se utiliza su reparto exacto de céntimos. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagos registrados = anotaciones del servidor, no prueba de ingreso o salida bancaria. En las nuevas órdenes Spotahome se indica aparte la evidencia bancaria de mano de obra. Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
+     card('Por técnico',['Técnico','Órdenes','Generado','Registrado','Pendiente contable'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
        Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'Sin ciclo (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
            b.onclick=ev=>{ ev.stopPropagation(); payRep=k; renderSec() }; return b })()]),onclick:()=>{payT=k;renderSec()}}))),
      card('Spotahome · costes ya incluidos en los totales generales',['Órdenes con remuneración','Mano de obra (IVA incluido)','Total pendiente de las órdenes'],[[spRows.length,eur(spRows.reduce((a,r)=>a+Number(r.lt||0),0)),eur(spRows.reduce((a,r)=>a+r.pend,0))]]),
      sel,channel,
-     card('Detalle por orden'+(payT?' · '+payT:''),['Fecha','Orden','Técnico','Canal / tarifa','Horas','Mano de obra','Materiales','Total','Pagado','Estado','Transferencia'],
+     card('Detalle por orden'+(payT?' · '+payT:''),['Fecha','Orden','Técnico','Canal / tarifa','Horas','Mano de obra','Materiales','Total','Registrado','Estado','Evidencia bancaria','Transferencia'],
        detail.map(r=>[fmtD(r.finished_at),'AMJ-'+r.reference+(r.adjusted?' · horas ajustadas':'')+(r.ext?' · factura externa':(r.invoiced?' · facturada':'')),r.technician||'—',spPayLabel(r.spotahome_compensation),r.billable_minutes!=null?dur(r.billable_minutes):'—',r.lt===null?'Sin tarifa':eur(r.lt),
          r.mt===null?(r.materials_needs_amj?'Por revisar':'—'):eur(r.mt),eur(r.gen),eur(r.paid),
-         payEstado(r),
+         payEstado(r),payBankLabel(r),
          (r.ext||r.pend<=0.004)?'—':(()=>{ const b=el('button',null,'Anotar'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer';
            b.onclick=ev=>{ ev.stopPropagation(); payAbrir(r) }; return b })()]),'No hay órdenes.')] }],
  materiales:['Materiales y tickets',()=>{ const rc=((M&&M.receipts)||[]).filter(r=>!TEST.has(r.order_id)), od=((M&&M.orders)||[]).filter(x=>!TEST.has(x.id));
