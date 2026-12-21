@@ -600,7 +600,7 @@ async function load(){
     if(ALBETA){ try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ P=null; if(e.message==='ACCESS_DENIED') throw e } }
-    if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null}; if(e.message==='ACCESS_DENIED') throw e } }
+    if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null,posicion_economica:null}; if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'&&!ingForm){
       try{
         const orders=await rpc('amj_admin_informe_ordenes',{});
@@ -982,6 +982,102 @@ function finPanelCobros(){
 const FIN_TXT={pr:['Se factura en el cierre','s-cancelled'],pf:['Pendiente de facturación','s-pending'],fp:['Facturado · pendiente de cobro','s-active'],fx:['Registro parcial','s-active'],co:['Cobro registrado','s-active']};
 function finPer(dia,ym){ if(!dia) return [ym+'-01',mesFin(ym)]; return [mesMas(ym,-1)+'-'+String(dia+1).padStart(2,'0'), ym+'-'+String(dia).padStart(2,'0')] }
 function finMesHoy(dia){ const t=todayStr(), ym=t.slice(0,7); return dia&&Number(t.slice(8))>dia?mesMas(ym,1):ym }
+/* Posición económica. La fecha del banco y la de las órdenes son independientes. */
+function finReglaMaterial(cod,desde,hasta,fm){
+ const reglas=ING?.posicion_economica?.sustituciones;
+ if(!Array.isArray(reglas))return null;
+ const r=reglas.find(x=>x.cliente===cod&&x.desde===desde&&x.hasta===hasta);
+ if(!r)return null;
+ const refs=fm.refs.map(t=>Number(String(t).replace(/^AMJ-/,''))).sort((a,b)=>a-b);
+ const emitida=ING.extras.filter(x=>!x.anulado_en&&x.cliente===cod&&Number(x.orden_ref)===r.orden&&x.numero_factura===r.factura);
+ const acreditado=emitida.length===1&&finAcreditacion(emitida[0].id);
+ const ok=r.vigente&&acreditado&&acreditado.ct===Math.round(ingExtraTotal(emitida[0])*100)&&
+   Math.round(fm.base*100)===r.base_ct&&Math.round((fm.base+fm.iva)*100)===r.total_ct&&
+   JSON.stringify(refs)===JSON.stringify(r.referencias);
+ return {...r,ok:!!ok};
+}
+function finPosicionBanco(datos){
+ const e=datos?.posicion_economica,cruce=finCotejo(datos),corte=finSaldoExtractoOficial(e);
+ if(!cruce||!corte||e.version!==5||!e.banco_ok||!e.desglose_ok||!Array.isArray(e.meses)||!e.meses.length||!Array.isArray(e.clases)||
+    !Number.isSafeInteger(e.antes?.neto)||!Number.isSafeInteger(e.antes?.n)||e.antes.ingresos!==0||
+    Date.parse(corte.emitido_en)!==Date.parse(e.emitido)||Date.parse(e.emitido)!==Date.parse(cruce.e.emitido_en)||
+    corte.desde!==cruce.e.desde||corte.hasta!==cruce.e.hasta||corte.disponibleCt!==cruce.e.disponible_ct||
+    Math.round(corte.abonos*100)!==cruce.e.abonos_ct||!e.inicio||e.inicio<corte.desde||e.inicio>corte.hasta)return null;
+ const sum=a=>a.reduce((n,x)=>n+x.ct,0);
+ const claves=new Set(),meses=new Set(),conceptos=new Map(),resumen=[];
+ for(const fila of e.clases){
+   const clave=fila.mes+'|'+fila.tipo;
+   if(!Number.isSafeInteger(fila.ct)||fila.ct<=0||!fila.tipo||claves.has(clave))return null;
+   claves.add(clave);conceptos.set(fila.tipo,(conceptos.get(fila.tipo)||0)+fila.ct);
+ }
+ const apertura=Math.round(corte.apertura*100)+e.antes.neto;
+ let anterior=apertura,cargos=0,abonos=0,salidas=0,entradas=0,clientes=0;
+ for(const m of e.meses){
+   if(meses.has(m.mes)||!/^\d{4}-\d{2}$/.test(m.mes)||![m.apertura,m.cierre,m.salidas,m.entradas,m.cargos,m.abonos].every(Number.isSafeInteger)||
+       m.apertura!==anterior||m.cierre!==m.apertura+m.entradas-m.salidas||sum(e.clases.filter(x=>x.mes===m.mes))!==m.salidas)return null;
+   const a=finCotejoMes(cruce,m.mes);
+   if(m.entradas!==a.total||m.abonos!==a.abonos.length)return null;
+   meses.add(m.mes);anterior=m.cierre;cargos+=m.cargos;abonos+=m.abonos;salidas+=m.salidas;entradas+=m.entradas;clientes+=a.acreditado;
+   resumen.push({...m,clientes:a.acreditado,otros:a.total-a.acreditado});
+ }
+ if(anterior!==(corte.cierre_movimientos==='real'?corte.realCt:corte.consolidadoCt)||abonos+cargos+e.antes.n!==corte.numero||
+    entradas!==cruce.e.abonos_ct||salidas-e.antes.neto!==Math.round(corte.cargos*100)||sum(e.clases)!==salidas)return null;
+ const sinCruce=cruce.activos.size!==cruce.porCobro.size||cruce.e.abonos.some(a=>a.tipo==='pendiente');
+ return {e,corte,apertura,cargos,abonos,salidas,entradas,clientes,conceptos,resumen,sinCruce};
+}
+function finPosicionPagos(e,pagos,clientes){
+ if(!e||!Array.isArray(pagos)||!Array.isArray(e.anticipos)||!Array.isArray(e.documentos))return null;
+ const incluidos=new Set(clientes.flatMap(c=>c.costes.map(p=>Number(p.reference)))),refs=new Set(),saldos=new Map();
+ const v={app:0,regular:0,vencido:0,baja:0,revision:0,sustituido:0,documental:0,condicionado:0,plazos:0,posterior:0,
+    faltan:[],fuera:[],ciclos:new Map(),detalles:[],n:0};
+ for(const a of e.anticipos){
+   if(!a.vigente||!a.mismo_corte||!a.expediente||saldos.has(a.expediente)||!Number.isSafeInteger(a.pagado_ct)||a.pagado_ct<0)return null;
+   if(a.total_ct==null){if(a.saldo_ct!=null||a.ref)return null}
+   else if(!Number.isSafeInteger(a.total_ct)||a.total_ct-a.pagado_ct!==a.saldo_ct||a.saldo_ct<0)return null;
+   saldos.set(a.expediente,a);
+   if(!a.ref&&a.saldo_ct!=null)v.condicionado+=a.saldo_ct;
+ }
+ const documentos=new Set();
+ for(const d of e.documentos){
+   const clave=JSON.stringify([d.emisor,d.numero,d.fecha]);
+   if(!d.vigente||documentos.has(clave)||!Number.isSafeInteger(d.total_ct)||!Number.isSafeInteger(d.pagado_ct)||d.pagado_ct<0||d.total_ct<d.pagado_ct)return null;
+   documentos.add(clave);
+   if(d.expediente){
+     const a=saldos.get(d.expediente);if(!a||!a.ref||a.total_ct!==d.total_ct||a.pagado_ct!==d.pagado_ct)return null;
+   }else if(d.fraccionado) v.plazos+=d.total_ct-d.pagado_ct;
+   else return null;
+ }
+ const usadas=new Set();
+ for(const r of pagos){
+   if(/prueba|NO ASIGNAR/i.test(r.technician||''))continue;
+   const ref=Number(r.reference),importe=Number(r.pending_gross),ct=Math.round(importe*100),c=r.cotejo_pago;
+   if(!ref||refs.has(ref)||r.pending_gross==null||!Number.isSafeInteger(ct)||ct<0||Math.abs(importe*100-ct)>0.0001||!Number.isFinite(Date.parse(r.finished_at)))return null;
+   refs.add(ref);
+   if(c&&(!c.ok||pagoContraste(r)==='revisar'))return null;
+   if(c?.expediente){
+     const a=saldos.get(c.expediente);
+     if(!c.revisar||!a||a.ref!==ref||usadas.has(c.expediente)||pagoRegistradoCt(r)>0||ct===0||
+        !e.documentos.some(d=>d.expediente===c.expediente))return null;
+     usadas.add(c.expediente);v.documental+=a.saldo_ct;v.sustituido+=ct;
+   }
+   if(r.materials_needs_amj||r.labor_total==null)v.faltan.push(ref);
+   if(!ct)continue;
+   v.n++;v.app+=ct;
+   if(Date.parse(r.finished_at)>Date.parse(e.emitido))v.posterior+=ct;
+   if(!incluidos.has(ref))v.fuera.push(ref);
+   if(c?.expediente)continue;
+   if(c?.revisar){v.revision+=ct;v.detalles.push([ref,ct,c.nota]);continue}
+   if(r.tech_left_at){v.baja+=ct;continue}
+   v.regular+=ct;
+   const dia=r.cycle_due||'';
+   v.ciclos.set(dia,(v.ciclos.get(dia)||0)+ct);
+   if(dia&&dia<todayStr())v.vencido+=ct;
+ }
+ if([...saldos.values()].some(a=>a.ref&&!usadas.has(a.expediente))||v.regular+v.revision+v.baja+v.sustituido!==v.app)return null;
+ v.ajustado=v.app-v.sustituido+v.documental;
+ v.reserva=v.ajustado+v.condicionado+v.plazos;
+ return v;
+}
 function finDatos(){
   const F=(ING.fijos||[]).filter(f=>!f.anulado_en), X=(ING.extras||[]).filter(x=>!x.anulado_en);
   const ovr={}; (ING.meses||[]).forEach(m=>{ ovr[m.fijo_id+'|'+String(m.mes).slice(0,7)]=m });
@@ -992,7 +1088,7 @@ function finDatos(){
   const codes=new Set([...F.map(f=>f.cliente),...X.map(x=>x.cliente)]); (ING.fichas||[]).forEach(f=>{ if(Number(f.cuota_mensual)>0||conOrd.has(f.codigo)) codes.add(f.codigo) });
   const est=(tot,fac,cob)=>tot>0&&cob>=tot-0.004?'co':fac?(cob>0.004?'fx':'fp'):'pf';
   return [...codes].sort((a,b)=>a.localeCompare(b)).map(cod=>{
-    const fi=fichas[cod]||{codigo:cod,nombre:cod}, dia=fi.dia_cierre?Number(fi.dia_cierre):null, hoyM=finMesHoy(dia), items=[];
+    const fi=fichas[cod]||{codigo:cod,nombre:cod}, dia=fi.dia_cierre?Number(fi.dia_cierre):null, hoyM=finMesHoy(dia), items=[],sustituciones=[];
     F.filter(f=>f.cliente===cod).forEach(f=>{ for(let m=f.desde.slice(0,7); m<=hoyM&&(!f.hasta||m<=f.hasta.slice(0,7)); m=mesMas(m,1)){ const r=ingFijoMes(f,m,ovr); if(!r) continue;
       const mr=ovr[f.id+'|'+m]||{}, tot=ingR2(r.imp*(1+Number(f.iva_pct)/100)), cob=ingR2(cobF[f.id+'|'+m]||0), fac=mr.numero_factura||null, fin=finPer(dia,m)[1];
       let e=est(tot,fac,cob); if(e==='pf'&&fin>=todayStr()) e='pr';
@@ -1014,6 +1110,8 @@ function finDatos(){
       for(const fm of finMat(cod,p0,p1,fi.materiales_por_sociedad)){
         const ref=fm.nif?tag+':'+fm.nif:tag;
         if(!fm.base||anotados.has(ref)) continue;
+        const cambio=finReglaMaterial(cod,p0,p1,fm);
+        if(cambio){sustituciones.push(cambio);continue}
         const destinatario=fm.nombre||fm.nif||(fi.materiales_por_sociedad?'Sociedad pendiente de identificar':'');
         const concepto='Materiales a precio de compra · '+fm.refs.join(', ')+(destinatario?' · '+destinatario:'');
         items.push({clase:'mat',ref,mes:m,orden:p1,cierre:p1,cuando:'Materiales '+fechaTxt(p0).slice(0,5)+'–'+fechaTxt(p1).slice(0,5),tipo:'Materiales',
@@ -1024,7 +1122,7 @@ function finDatos(){
     }
     items.sort((a,b)=>b.orden.localeCompare(a.orden));
     const costes=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]===cod);
-    return {cod,fi,dia,hoyM,items,costes} }) }
+    return {cod,fi,dia,hoyM,items,costes,sustituciones} }) }
 /* 28/11/2026 (Antonio: «¿dónde están los materiales que me tienen que pagar?»): los materiales de las órdenes del cliente
    en su periodo se le facturan a precio de compra (base del ticket) + 21 % de IVA. Mismo cálculo que el informe del Panel (repMat):
    lo que llegó tarde a un periodo cerrado lo asume AMJ y no sale; lo ya informado sale por el importe informado. */
@@ -1113,6 +1211,7 @@ function finCobertura(costes,ordenes,items){
       if(!valido(x.labor_total)) f.problemas.push('Mano de obra sin determinar');
       if(!valido(x.materials_total)||x.materials_needs_amj) f.problemas.push('Materiales por revisar');
       if(x.external_invoice) f.problemas.push('Contrastar factura externa');
+      if(x.cotejo_pago?.revisar) f.problemas.push('Verificar importe de liquidación');
     }
     if(f.problemas.length) incompleto=true;
   }
@@ -1198,19 +1297,91 @@ function finEscenario(clientes){
      if(!['pf','pr','fp','fx'].includes(i.e))continue;
      row[i.e==='pf'?1:i.e==='pr'?2:0]+=Math.round(i.pend*100);
    }
-   for(const p of c.costes){if(p.pending_gross==null||p.materials_needs_amj)faltan=true;else row[3]+=Math.round(Number(p.pending_gross)*100)}
+   for(const p of c.costes){if(p.pending_gross==null||p.materials_needs_amj||p.cotejo_pago?.revisar)faltan=true;if(p.pending_gross!=null)row[3]+=Math.round(Number(p.pending_gross)*100)}
    if(row.some(x=>x!==0)){filas.push([c.cod,...row]);row.forEach((v,j)=>sum[j]+=v)}
  }
  return {filas,sum,faltan}
 }
+function finPosicionVista(clientes){
+ const panel=el('section','card'),espacio=el('div'),b=finPosicionBanco(ING),esc=finEscenario(clientes);
+ panel.append(el('h3',null,'Posición económica · AMJ'),espacio);
+ espacio.style.cssText='padding:12px 14px;font-size:13px;line-height:1.55';
+ const texto=t=>{const p=el('p',null,t);p.style.margin='6px 0 12px';return p};
+ const euros=ct=>eur(ct/100),hora=x=>new Date(x).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:TZ});
+ const bloque=(titulo,...contenido)=>{
+   const d=el('details'),s=el('summary',null,titulo);s.style.cssText='padding:10px 0;font-weight:600;cursor:pointer';
+   d.style.cssText='border-top:1px solid var(--line);overflow-wrap:anywhere';d.append(s,...contenido);espacio.append(d);
+ };
+ if(!b){espacio.append(texto('No se puede validar la posición con las fuentes recibidas. Consulta el último extracto y comprueba la conciliación antes de proyectar saldos.'));return panel}
+ const {e,corte,clientes:ingresados}=b,v=finPosicionPagos(e,P,clientes),tr=clientes.flatMap(c=>c.sustituciones||[]);
+ const vigente=!!CTX&&!!HILO&&tr.every(x=>x.ok)&&!clientes.some(c=>c.items.some(i=>i.faltaPagador));
+ const titulos={tecnico:'Técnicos y colaboradores',proveedor:'Proveedores especializados',empresa:'Otros cargos de AMJ y comisiones',facturas:'Otras compras y servicios con factura',
+   devuelto:'Cargos íntegramente reintegrados',fraccionado:'Cuotas de financiación pagadas',prestamo:'Préstamos entregados',anticipo:'Anticipos recuperables',
+   personal:'Movimientos personales',tributos:'Impuestos cargados',revision:'Operaciones en revisión',sin_clasificar:'Naturaleza por confirmar'};
+ const porCobrar=b.sinCruce?null:esc.sum[0];
+ espacio.append(texto('Santander · '+e.origen+' · '+hora(e.emitido)+' (Madrid). El saldo actual no está verificado. Los cobros acreditados y las retenciones ya están incluidos en el disponible.'),
+ kpis([[euros(corte.disponibleCt),'disponible al corte'],[porCobrar==null?'Por verificar':euros(porCobrar),'facturas de clientes por cobrar'],
+   [v?euros(v.ajustado):'Por verificar','previsión de pagos a técnicos con ajustes'],['Sin cerrar','beneficio neto']]));
+ if(v)espacio.append(texto('La previsión de técnicos incluye '+euros(v.baja)+' de bajas y '+euros(v.revision)+' en revisión. No implica autorización para pagar.'));
+ if(b.sinCruce)espacio.append(texto('Hay abonos o cobros sin verificar. No se calcula un saldo futuro con ellos.'));
+ const pendiente=(b.conceptos.get('revision')||0)+(b.conceptos.get('sin_clasificar')||0);
+ if(pendiente)espacio.append(texto(euros(pendiente)+' en cargos ya descontados del saldo que necesitan una clasificación definitiva.'));
+ const caja=b.resumen.map(m=>[mesTxt(m.mes),euros(m.apertura),euros(m.clientes),euros(m.otros),euros(m.salidas),euros(m.cierre)]);
+ const desglose=[...b.conceptos.entries()].sort((a,b)=>b[1]-a[1]).map(([tipo,ct])=>[titulos[tipo]||tipo,...b.resumen.map(m=>euros(e.clases.find(c=>c.mes===m.mes&&c.tipo===tipo)?.ct||0)),euros(ct)]);
+ desglose.push(['Total de salidas',...b.resumen.map(m=>euros(m.salidas)),euros(b.salidas)]);
+ bloque('Caja · '+b.abonos+' abonos y '+b.cargos+' cargos desde el '+fechaTxt(e.inicio),
+   texto('Saldo de apertura '+euros(b.apertura)+' + entradas '+euros(b.entradas)+' − salidas '+euros(b.salidas)+' = '+euros(corte.realCt)+'. Restando '+euros(corte.retencionesCt)+' de retenciones quedan '+euros(corte.disponibleCt)+' disponibles.'),
+   card('Movimientos de la cuenta',['Mes','Apertura','Clientes','Otros abonos','Cargos','Cierre'],caja),
+   texto('El saldo real varió en '+euros(b.entradas-b.salidas)+'. De los abonos, '+euros(ingresados)+' corresponden a clientes y '+euros(b.entradas-ingresados)+' a otros conceptos. '+(e.antes.n?'Los '+e.antes.n+' movimientos anteriores al inicio contable ya están en la apertura.':'')),
+   card('Salidas sin duplicar',['Concepto',...b.resumen.map(m=>mesTxt(m.mes)),'Total'],desglose),
+   texto('Los cargos de técnicos que figuran también en gastos extra se incluyen una sola vez. Las compras mixtas se reparten por importe.'),
+   ...e.notas.map(n=>texto(fechaTxt(n.dia)+' · '+euros(n.ct)+' · '+n.motivo)));
+ if(v){
+   const cuota=[...v.ciclos.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([dia,ct])=>[dia?fechaTxt(dia):'Sin fecha',euros(ct),dia&&dia<todayStr()?'Ciclo vencido':'Previsión según ciclo']);
+   const pagos=[
+   ['Órdenes activas con importe conocido',euros(v.regular),'Incluye '+euros(v.vencido)+' con ciclo vencido.'],
+   ['Técnicos de baja',euros(v.baja),'Pendiente de revisar. La baja no cancela el saldo.'],
+   ...v.detalles.map(([ref,ct,nota])=>['AMJ-'+ref,euros(ct),nota]),
+   ...e.anticipos.map(a=>[a.operacion,a.saldo_ct==null?'En revisión':euros(a.saldo_ct),euros(a.pagado_ct)+' ya transferidos. '+(a.ref?'El saldo de factura sustituye a la estimación de la orden.':a.saldo_ct==null?'Falta confirmar cómo se aplica el anticipo. Sin deuda adicional supuesta.':'Condicionado a la finalización del trabajo.')]),
+   ...e.documentos.filter(d=>d.fraccionado&&!d.expediente).map(d=>[d.emisor+' · '+d.numero,euros(d.total_ct-d.pagado_ct),'Cuotas aplicadas por '+euros(d.pagado_ct)+' de '+euros(d.total_ct)+'. Sin calendario confirmado.'])];
+   bloque('Obligaciones y vencimientos · '+euros(v.reserva)+' si se reserva todo lo identificado',
+     texto('La app registra '+euros(v.app)+' pendientes en '+v.n+' órdenes. En la previsión se sustituyen '+euros(v.sustituido)+' estimados por '+euros(v.documental)+' pendientes según factura.'),
+     card('Importes conocidos y saldos en revisión',['Origen','Importe','Alcance'],pagos),
+     card('Fechas de las órdenes activas',['Vencimiento','Importe conocido','Situación'],cuota),
+     texto('Se incluyen '+euros(v.posterior)+' de órdenes terminadas después del corte bancario.'+(v.fuera.length?' Órdenes sin ficha de cliente incluidas en el total · '+v.fuera.map(n=>'AMJ-'+n).join(', ')+'.':'')+
+       (v.faltan.length?' Faltan costes por validar en '+v.faltan.map(n=>'AMJ-'+n).join(', ')+'. El importe conocido de esas órdenes sí está incluido.':'')),
+     ingMini('Ver pagos a técnicos',()=>document.querySelector('.nav[data-sec="pagos"]')?.click()));
+   bloque('Simulación de tesorería · '+euros(corte.disponibleCt-v.reserva)+' tras reservar los importes conocidos',
+     card('Escenarios sin añadir ingresos futuros',['Hipótesis','Reserva acumulada','Resto del saldo al corte'],[
+       ['Órdenes activas y saldos de factura que sustituyen estimaciones',euros(v.regular+v.documental),euros(corte.disponibleCt-v.regular-v.documental)],
+       ['También bajas y órdenes en revisión',euros(v.ajustado),euros(corte.disponibleCt-v.ajustado)],
+       ['También trabajos condicionados y financiación completa',euros(v.reserva),euros(corte.disponibleCt-v.reserva)]]),
+     texto('La última fila supone que todos los importes se pagan, incluso los que no han vencido. Quedan fuera futuros impuestos, gastos recurrentes sin vencimiento, costes sin validar y movimientos bancarios posteriores al corte. No se ha apartado dinero en la cuenta.'));
+ }else espacio.append(texto('Pagos y previsión por verificar. No hay suficientes datos coincidentes para calcular una reserva.'));
+ const tarifas=clientes.flatMap(c=>c.items).filter(i=>i.e==='pr'&&i.clase==='fijo').reduce((n,i)=>n+Math.round(i.pend*100),0);
+ bloque('Facturación y resultado · '+(vigente?euros(esc.sum[1])+' por facturar y '+euros(esc.sum[2])+' en curso':'datos parciales'),
+   texto('Solo las facturas emitidas con saldo pendiente cuentan como derechos de cobro. Los periodos en curso incluyen '+euros(tarifas)+' en cuotas y '+euros(esc.sum[2]-tarifas)+' en otras partidas. Son importes previstos con IVA.'),
+   ...tr.map(r=>texto(r.ok?r.cliente+' · '+euros(r.total_ct)+' en materiales excluidos de la previsión. El extra AMJ-'+r.orden+' ya se cobró en la factura '+r.factura+'.':'Revisar el cierre de materiales de '+r.cliente+' antes de volver a facturar.')),
+   texto('La variación del banco incluye IVA, operaciones personales, financiación y devoluciones. El margen por cliente descuenta los costes directos registrados. Falta cerrar gastos generales, costes externos, impuestos y ajustes del periodo para determinar el beneficio neto.'));
+ const s=e.stripe;
+ if(s&&[s.cobros,s.devoluciones,s.costes,s.neto,s.abonado].every(Number.isSafeInteger)&&s.cobros-s.devoluciones-s.costes===s.neto&&!s.incidencias&&!s.pendientes){
+   bloque('Stripe · '+euros(s.neto)+' netos en el periodo',
+   texto('Desde el '+fechaTxt(s.desde)+' hasta el '+hora(s.instante)+' (Madrid) · '+euros(s.cobros)+' cobrados − '+euros(s.devoluciones)+' devueltos − '+euros(s.costes)+' de costes. Abonos cotejados con el banco · '+euros(s.abonado)+'. No se suma Stripe al disponible de Santander.'));
+ }else espacio.append(texto('Stripe pendiente de verificación. No se añade al saldo bancario.'));
+ return panel;
+}
 function finPrevision(clientes){
  const det=el('details'),a=finEscenario(clientes);
  det.append(el('summary',null,'Tesorería · cobros, facturación y pagos a técnicos por cliente'));
- det.append(src('Importes con IVA de los periodos abiertos y anteriores. Solo la primera columna monetaria recoge facturas pendientes de cobro. Se excluyen partidas en revisión. Las cuotas en curso son previsiones.'));
+ det.append(src('Importes con IVA de los periodos abiertos y anteriores. Las cuotas en curso son previsiones. La última columna muestra la estimación original de las órdenes, incluidas las que siguen en revisión. Consulta los ajustes en Posición económica.'));
+ const refAsignadas=new Set(clientes.flatMap(c=>c.costes.map(r=>Number(r.reference))));
+ const sinFicha=(P||[]).filter(r=>!/prueba|NO ASIGNAR/i.test(r.technician||'')&&!refAsignadas.has(Number(r.reference)));
+ const pendienteFuera=sinFicha.reduce((n,r)=>n+Math.round(Number(r.pending_gross||0)*100),0);
+ if(pendienteFuera){a.filas.push(['Órdenes sin ficha',0,0,0,pendienteFuera]);a.sum[3]+=pendienteFuera}
  const rows=[...a.filas,['Total',...a.sum]].map(([c,...v])=>[c,...v.map(x=>eur(x/100))]);
- det.append(card('Previsión de tesorería',['Cliente','Por cobrar','Por facturar','En curso','Pendiente a técnicos'],rows));
+ det.append(card('Previsión de tesorería',['Cliente','Por cobrar','Por facturar','En curso','Estimación original de la app'],rows));
  if(!P||!CTX||!HILO||a.faltan)det.append(src('Datos parciales. Hay costes o materiales sin confirmar.'))
- else det.append(src('Si se cobran las facturas abiertas y se pagan los importes pendientes a técnicos, la variación estimada sería de '+eur((a.sum[0]-a.sum[3])/100)+'. Excluye gastos generales, impuestos, proveedores y facturas externas de técnicos.'));
+ else det.append(src('El total excluye los proveedores externos. No sumar esta tabla a las reservas.'));
  return det;
 }
 function finBloque(C){
@@ -1262,6 +1433,7 @@ function finBloque(C){
   ficha.push(C.dia?'cierre el día '+C.dia:'cierre a fin de mes'); if(fi.contrato_fin) ficha.push('contrato hasta el '+fechaTxt(fi.contrato_fin));
   const cuotaF=delP.filter(i=>i.clase==='fijo').reduce((t,i)=>t+i.base,0);
   const nodos=[top,src('Ficha del cliente: '+ficha.join(' · ')+'.')];
+  for(const r of C.sustituciones||[])if(r.hasta===d1)nodos.push(el('p',r.ok?'muted':'banner',r.ok?'Materiales del cierre incluidos en el extra AMJ-'+r.orden+' · factura '+r.factura+'. Se conservan los costes.':'Revisar el cruce de materiales antes de facturar este periodo.'));
   if(!ENSAYO&&!LOCAL)nodos.push(panelFacturasExternas(C.cod,d0,d1))
   const ajusteVigente=(ING.meses||[]).some(a=>String(a.mes).slice(0,7)===ym&&delP.some(i=>i.clase==='fijo'&&i.ref===a.fijo_id));
   if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
@@ -1291,7 +1463,7 @@ function finBloque(C){
       return [k.fecha?fechaTxt(k.fecha):'Sin fecha',eur(k.importe),de,k.referencia||'—',estado,acciones] }));
     c.append(kc.querySelector('h3'),kc.querySelector('table')) }
   const ptAntes=C.costes.filter(x=>dayOf(x.finished_at)<d0).reduce((t,x)=>t+Number(x.pending_gross||0),0);
-  const cc=card('Lo que cuesta en el periodo',['Órdenes hechas por técnicos','Mano de obra sin IVA','Materiales','Pendiente de pagar a técnicos (este periodo)','Pendiente de pagar a técnicos (periodos anteriores)'],[[cost.length,eur(mo),eur(mat),eur(pt),eur(ptAntes)]]);
+  const cc=card('Lo que cuesta en el periodo',['Órdenes hechas por técnicos','Mano de obra sin IVA','Materiales','Estimación de la app (este periodo)','Estimación de la app (periodos anteriores)'],[[cost.length,eur(mo),eur(mat),eur(pt),eur(ptAntes)]]);
   c.append(cc.querySelector('h3'),cc.querySelector('table'));
   if(CTX&&HILO){
     const porFacturar=C.items.filter(i=>i.e==='pf').reduce((s,i)=>s+i.tot,0);
@@ -2929,7 +3101,7 @@ const SECS={
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
-   const CL=finDatos(), out=[...(!ENSAYO&&!LOCAL?[finPanelCobros(),vistaSaldoSantanderActual()]:[]),finPrevision(CL)];
+   const CL=finDatos(), out=[...(!ENSAYO&&!LOCAL?[finPosicionVista(CL),finPanelCobros(),vistaSaldoSantanderActual()]:[]),finPrevision(CL)];
    if(!LOCAL)out.push(finExpedientesVista||(finExpedientesVista=finExpedienteReal(null)));
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');
