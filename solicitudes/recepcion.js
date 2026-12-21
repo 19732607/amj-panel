@@ -89,11 +89,39 @@ function simulate(a){
  };
  return box;
 }
+function aceptacion(a,box,actions){
+ const ap=a.aceptacion_amj;
+ if(!ap||a.orden||a.reserva_real||!a.entrada||!/^SP-[0-9a-f]{16}$/.test(a.ref))return;
+ const fases={pendiente:'en cola',reintento:'reintento pendiente',aceptado:'aceptado por el proveedor',enviado:'enviado',entregado:'entregado al buzón',fallido:'fallo de envío',retenido:'retenido',cancelado:'cancelado'};
+ if(ap.aceptada_en){
+   box.append(make('div','Aceptada por AMJ el '+date(ap.aceptada_en)+' · Correo al propietario '+(fases[ap.correo]||'pendiente de comprobar')+(ap.copia?' · Copia a Spotahome '+(fases[ap.copia]||'pendiente de comprobar'):''),'sp-detail'));
+   if(ap.coordinada)box.append(make('div',ap.confirmada_en?'Recepción confirmada por correo el '+date(ap.confirmada_en):'Pendiente de respuesta del destinatario. Contratación en pausa.','sp-work'));
+   return;
+ }
+ if(front)return;
+ const btn=make('button','Aceptar solicitud'),out=make('div','','sp-detail');
+ btn.type='button';out.setAttribute('role','status');
+ const info='El panel generará y enviará el correo de presentación y contratación a '+ap.destino+'. '+(ap.coordinada?'Se solicitará confirmación de recepción. La contratación seguirá en pausa.':'Se enviará una copia a Spotahome sin el enlace privado.');
+ box.append(make('div',info,'sp-detail'),out);
+ btn.onclick=async()=>{
+  if(btn.disabled||!confirm('¿Aceptar en nombre de AMJ la solicitud '+a.ref+'?\\n\\n'+info+'\\n\\nEsta acción no crea una orden de trabajo, confirma una cita ni realiza un cobro.'))return;
+  const auth=token();if(!auth){out.textContent='Vuelve a iniciar sesión como administrador.';return}
+  btn.disabled=true;out.textContent='Registrando la aceptación de AMJ…';
+  try{
+   const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_aceptar_solicitud',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p_ref:a.ref}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+   const result=await res.json();
+   if(!res.ok||result.ref!==a.ref||result.estado!=='aceptada')throw Error();
+   out.textContent=result.repetida?'La aceptación ya constaba. Se conserva el envío original.':'Solicitud aceptada. El panel ha puesto el correo en la cola de envío.';
+   previous='';await refresh();
+  }catch{out.textContent='No se pudo confirmar la aceptación. Actualiza la bandeja para comprobar el estado antes de reintentar.';btn.disabled=false}
+ };
+ actions.append(btn);
+}
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
  const real=!!a.reserva_real,realStates={awaiting_technician:'Pendiente de técnico',scheduled:'Cita confirmada',on_way:'En camino',in_progress:'En ejecución',pending_review:'Pendiente de revisión',completed:'Orden terminada',cancelled:'Orden cancelada'};
- const st=real?(a.orden?(realStates[a.estado_operativo_real]||'Orden real · '+(a.estado_operativo_real||'Estado pendiente de comprobar')):'Reserva real · '+(a.estado_reserva_real||'Estado pendiente de comprobar')):a.conciliada?'Prueba conciliada':a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
+ const st=a.entrada&&!real&&a.aceptacion_amj?(a.aceptacion_amj.aceptada_en?'Aceptada por AMJ':'Pendiente de aceptación de AMJ'):real?(a.orden?(realStates[a.estado_operativo_real]||'Orden real · '+(a.estado_operativo_real||'Estado pendiente de comprobar')):'Reserva real · '+(a.estado_reserva_real||'Estado pendiente de comprobar')):a.conciliada?'Prueba conciliada':a.asignacion?'Prueba '+a.asignacion.estado:a.entrada?(a.piloto?'Nueva solicitud de prueba':'Nueva solicitud de visita'):a.devuelto?'Devolución en pruebas':a.orden?['Orden creada','Presupuesto pendiente','Presupuesto aceptado','Ejecución simulada','Proforma pendiente','Conciliada en pruebas'][a.fase||0]:!active?'Enlace caducado':a.revision?'Pendiente de autorización TEST':'Pendiente de revisión';
  c.id='aviso-'+a.ref;
  const title=make('strong',a.nombre+(a.gmail?(a.tipo_cliente==='individual'?' · Particular':''):' · Prueba interna'));
  bar.append(title,make('span',st,'sp-status'));
@@ -105,7 +133,8 @@ function card(a){
  const dateLabel=!a.datos.fecha?'Fecha por confirmar':new Date(a.datos.fecha+'T12:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Madrid'});
  if(real)c.append(make('div',[a.direccion,a.cita_real?'Cita confirmada · '+new Date(a.cita_real).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Cita por confirmar'].filter(Boolean).join(' · ')));else c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
- c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',real?'Expediente real · consultar órdenes y FINANCE':a.conciliada?'':a.entrada?'Pendiente de gestión':a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',real?'Expediente real · consultar órdenes y FINANCE':a.conciliada?'':a.entrada?(a.aceptacion_amj?'':'Pendiente de gestión'):a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
+ aceptacion(a,c,buttons);
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
