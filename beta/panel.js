@@ -395,14 +395,25 @@ function repSendOpen(previsualizar=false){
     const fld=(lab,inp)=>{ const l=el('label','rpml'); l.append(el('span',null,lab),inp); card.append(l); return inp };
     const to=fld('Para (correo del cliente; varios separados por coma)',el('input')); to.type='text'; to.value=saved; to.placeholder='nombre@cliente.com'; to.autocomplete='off';
     const su=fld('Asunto',el('input')); su.type='text'; su.value=(R.tipo==='diario'&&R.refs.length===1?'Informe de la orden AMJ-'+R.refs[0]+' · ':'')+nombre+' · '+(R.tipo==='diario'?fdl(R.d0):R.per);
-    const tx=fld('Texto del correo',el('textarea')); tx.rows=9; tx.value='Buenas tardes,\n\nAdjuntamos el informe '+R.tipo+' de servicio de '+R.cname+' '+perTxt+'.\n\nEn el PDF encontrará el detalle de las intervenciones por inmueble, con '+(INF_SRV?'el trabajo realizado, los trabajos pendientes':'el informe del técnico')+' y las fotografías de cada trabajo'+(R.mat?', y la relación de materiales':'')+'.\n\nQuedamos a su disposición para cualquier aclaración.\n\nUn saludo,\nAntonio Martins Junior\nAMJ Maintenance · Asset maintenance, just in time';
-    const cc=el('input'); cc.type='checkbox'; cc.checked=false; /* la copia a AMJ se marca sola al comprobar el PDF, salvo en la versión de pruebas (solo destinatarios ficticios) */ const ccl=el('label','rpmk'), cct=el('span',null,' Enviarme una copia a '+REP_COPIA); ccl.append(cc,cct); card.append(ccl); card.append(el('div','rpmh2','Al final del correo se añade siempre: «Este correo se envía automáticamente y no admite respuesta. Para cualquier consulta, contacte con AMJ por los canales habituales.»'));
+    const tx=fld('Texto del correo',el('textarea')); tx.rows=9; tx.value='Buenas tardes,\n\nAdjuntamos el informe '+R.tipo+' de servicio de '+R.cname+' '+perTxt+'.\n\nEn el PDF encontrará el detalle de las intervenciones por inmueble, con '+(INF_SRV?'el trabajo realizado, los trabajos pendientes':'el informe del técnico')+' y las fotografías de cada trabajo'+(R.mat?', y la relación de materiales':'')+'.\n\nQuedamos a su disposición para cualquier aclaración.\n\nUn saludo,';
+    const cc=el('input'); cc.type='checkbox'; cc.checked=false; /* la copia a AMJ se marca sola al comprobar el PDF, salvo en la versión de pruebas (solo destinatarios ficticios) */ const ccl=el('label','rpmk'), cct=el('span',null,' Enviarme una copia a '+REP_COPIA); ccl.append(cc,cct); card.append(ccl); card.append(el('div','rpmh2','El informe saldrá de amjfacility@gmail.com con la firma corporativa de Gmail de AMJ.'));
     const st=el('div','rpms'), bar=el('div','rpma'), bv=el('button','out','📄 Ver el PDF que se enviará'), bs=el('button','go','✉ Enviar ahora'); bar.append(bv,bs); card.append(bar,st);
     const base=()=>({...(v2?{formato:'cliente-v2',...vistaGraficos}:{}),docs:[model],logo,archivo,informe:{cliente:R.cl,tipo:R.tipo,desde:R.d0,hasta:R.d1,corte:R.dc,refs:R.refs}}), say=(t,k)=>{ st.textContent=t; st.className='rpms'+(k?' '+k:'') }, busy=b=>{ bv.disabled=b; bs.disabled=b||!gate.ok };
     /* ENSAYO: antes de poder pulsar «Enviar» se lee de la función desplegada (lectura sin efectos) si el envío real está apagado.
        Fase A: solo se sigue con envío real = no y solo ficticios = sí. Sin respuesta, o con un valor inesperado, no se puede enviar. */
-    const conPuerta=!!(ENSAYO&&ENT&&ENT.fase), gate={ok:!conPuerta}, gl=el('div','rpmg'); if(conPuerta) card.insertBefore(gl,bar);
-    const compruebaApagado=async()=>{ if(!conPuerta) return true; gate.ok=false; bs.disabled=true; gl.className='rpmg'; gl.textContent='Comprobando en la función desplegada si el envío real está apagado…';
+    const conPuerta=!!(ENSAYO&&ENT&&ENT.fase), gate={ok:false}, gl=el('div','rpmg'); if(!previsualizar) card.insertBefore(gl,bar);
+    const compruebaApagado=async()=>{
+      if(!conPuerta){
+        if(previsualizar)return true;
+        gate.ok=false; bs.disabled=true; gl.className='rpmg';gl.textContent='Comprobando Gmail y la firma de AMJ…';
+        try{
+          const j=await repCall({accion:'estado'});
+          gate.ok=j.envio_real===true&&j.solo_ficticios===false&&j.gmail?.diagnostico==='LISTO';
+          gl.textContent=gate.ok?'Gmail de AMJ disponible.':j.gmail?.diagnostico==='PERMISO_ENVIO_PENDIENTE'?'Envío en pausa. Google aún no ha autorizado el envío desde amjfacility@gmail.com.':'Envío en pausa. No se ha podido validar la cuenta y la firma de Gmail de AMJ.';
+        }catch{gl.textContent='Envío en pausa. No se pudo comprobar Gmail. Vuelve a abrir el informe.'}
+        gl.classList.add(gate.ok?'ok':'alto');bs.disabled=bv.disabled||!gate.ok;return gate.ok;
+      }
+      gate.ok=false; bs.disabled=true; gl.className='rpmg'; gl.textContent='Comprobando en la función desplegada si el envío real está apagado…';
       try{ const j=await repCall({accion:'estado'}); if(typeof j.envio_real!=='boolean'||typeof j.solo_ficticios!=='boolean') throw new Error('la función no ha dicho con claridad si el envío está apagado');
         const bien=ENT.fase==='A'?(j.envio_real===false&&j.solo_ficticios===true):j.solo_ficticios===true;
         gl.textContent='Función desplegada · envío real: '+(j.envio_real?'ENCENDIDO':'apagado')+' · solo destinatarios ficticios: '+(j.solo_ficticios?'sí':'NO')+(bien?'':' · FASE '+ENT.fase+' DETENIDA: '+(ENT.fase==='A'?'el envío debe estar apagado y admitir solo destinatarios ficticios.':'solo se admiten destinatarios ficticios.')+' No se puede pulsar «Enviar».');
@@ -457,12 +468,12 @@ function repSendOpen(previsualizar=false){
         if(fuera.length){ say(prev.dest.solo_ficticios?'Versión de pruebas: solo destinatarios ficticios (nombre@prueba.example). No vale: '+fuera.join(', ')+'.':A.length?'No están autorizados para este cliente: '+fuera.join(', ')+'. Autorizados: '+prev.dest.autorizados.join(', ')+'.':'Este cliente no tiene destinatarios autorizados.','err'); return } }
       if(Date.now()>prev.caduca&&!incierto){ prev=null; pintaFotos(); const v=card.querySelector('.rpmv'); if(v) v.remove(); say('La vista previa ha caducado (30 minutos). Pulsa otra vez «Ver el PDF que se enviará», revísalo y vuelve a enviar.','err'); return }
       if(bs.dataset.ok!=='1'&&!incierto){ bs.dataset.ok='1'; bs.textContent='✉ Confirmar: enviar a '+para.join(', '); say('Pulsa otra vez para confirmar el envío a '+para.join(', ')+(prev.fotos.faltan?'. Atención: en el PDF faltan '+prev.fotos.faltan+' fotos.':'.')); return }
-      busy(true); say('Enviando…'); if(!(await compruebaApagado())){ busy(false); say('Envío detenido: la función desplegada no confirma el estado exigido para este ensayo.','err'); return }
+      busy(true); say('Enviando…'); if(!(await compruebaApagado())){ busy(false); say(conPuerta?'Envío detenido. No se ha confirmado el estado exigido para este ensayo.':gl.textContent,'err'); return }
       try{ const j=await repCall({accion:'enviar',sello:prev.sello,pdf_b64:prev.b64,para,copia:cc.checked?REP_COPIA:'',asunto:su.value.trim(),texto:tx.value.trim()}); try{ localStorage.setItem(KEY2,para.join(', ')) }catch(e){}
         if(j.registro_pendiente){ incierto=true; repPend(true); busy(false); bs.dataset.ok='1'; bs.textContent='↻ Reintentar el mismo envío'; say(j.aviso||'El correo ha salido, pero no ha quedado anotado. Pulsa «Reintentar el mismo envío»: no se enviará otra vez.','err'); return }
         incierto=false; repPend(true); say('Enviado a '+j.para.join(', ')+(cc.checked?' · copia a '+REP_COPIA:'')+' · adjunto '+j.archivo+' (huella '+j.sha256.slice(0,12)+'…).','ok'); bs.textContent='✓ Enviado'; bv.disabled=false; [to,su,tx,cc].forEach(i=>i.disabled=true) }
       catch(e){ busy(false);
-        if(e.codigo==='RESULTADO_INCIERTO'||(!e.http&&!e.codigo)){ incierto=true; repPend(true); bs.dataset.ok='1'; bs.textContent='↻ Reintentar el mismo envío'; say('No se sabe si el correo ha salido: no llegó la respuesta. Pulsa «Reintentar el mismo envío» sin cambiar nada; si ya había salido, no se duplicará.','err') }
+        if(e.codigo==='RESULTADO_INCIERTO'||(!e.http&&!e.codigo)){ incierto=true; repPend(true); bs.dataset.ok='1'; bs.textContent='↻ Reintentar el mismo envío'; say('Gmail no ha confirmado el envío. El reintento comprueba la carpeta Enviados sin duplicar el correo.','err') }
         else if(e.codigo==='ENVIO_DESHABILITADO'){ bs.dataset.ok=''; bs.textContent='✉ Enviar ahora'; say('Versión de pruebas: el envío real está deshabilitado. El PDF y los datos del envío se han comprobado y son correctos (huella '+(e.j.sha256||'').slice(0,12)+'…).') }
         else if(e.codigo==='EN_CURSO'){ incierto=true; repPend(true); bs.dataset.ok='1'; bs.textContent='↻ Reintentar el mismo envío'; say(e.message,'err') }
         else if(['ENVIO_PENDIENTE_OTRO_PDF','YA_ENVIADO_OTRO_PDF','ENVIO_INCIERTO_ANTIGUO'].includes(e.codigo)){ bs.dataset.ok=''; bs.textContent='✉ Enviar ahora'; say('No se envió: '+e.message,'err') }

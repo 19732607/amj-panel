@@ -101,7 +101,12 @@ function aceptacion(a,box,actions){
  if(front)return;
  const btn=make('button','Aceptar solicitud'),out=make('div','','sp-detail');
  btn.type='button';out.setAttribute('role','status');
- const info='El panel generará y enviará el correo de presentación y contratación a '+ap.destino+'. '+(ap.coordinada?'Se solicitará confirmación de recepción. La contratación seguirá en pausa.':'Se enviará una copia a Spotahome sin el enlace privado.');
+ if(ap.estado_gmail!=='LISTO'){
+  btn.disabled=true;
+  out.textContent=ap.estado_gmail==='PERMISO_ENVIO_PENDIENTE'?'Aceptación en pausa. Google aún no ha autorizado el envío desde amjfacility@gmail.com.':'Aceptación en pausa hasta comprobar la conexión y la firma de Gmail de AMJ.';
+  box.append(out);actions.append(btn);return;
+ }
+ const info='El panel enviará desde amjfacility@gmail.com, con la firma corporativa de Gmail, el correo de presentación y contratación a '+ap.destino+'. '+(ap.coordinada?'Se solicitará confirmación de recepción. La contratación seguirá en pausa.':'Se enviará una copia a Spotahome sin el enlace privado.');
  box.append(make('div',info,'sp-detail'),out);
  btn.onclick=async()=>{
   if(btn.disabled||!confirm('¿Aceptar en nombre de AMJ la solicitud '+a.ref+'?\\n\\n'+info+'\\n\\nEsta acción no crea una orden de trabajo, confirma una cita ni realiza un cobro.'))return;
@@ -110,6 +115,7 @@ function aceptacion(a,box,actions){
   try{
    const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_aceptar_solicitud',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p_ref:a.ref}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
    const result=await res.json();
+   if(result?.message==='AMJ_GMAIL_EN_PAUSA'){out.textContent='Gmail no está disponible. La solicitud sigue pendiente de aceptación.';previous='';return}
    if(!res.ok||result.ref!==a.ref||result.estado!=='aceptada')throw Error();
    out.textContent=result.repetida?'La aceptación ya constaba. Se conserva el envío original.':'Solicitud aceptada. El panel ha puesto el correo en la cola de envío.';
    previous='';await refresh();
