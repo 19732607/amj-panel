@@ -2140,10 +2140,10 @@ function vistaPagosConFactura(datos){
     total=centimosBanco(datos.importe_con_factura);
     let suma=0;
     for(const pago of pagos){
-      const importe=centimosBanco(pago.importe), banco=centimosBanco(pago.importe_bancario), comision=centimosBanco(pago.comision_extra);
+      const importe=centimosBanco(pago.importe), banco=centimosBanco(pago.importe_bancario), comision=centimosBanco(pago.comision_extra), tienda=centimosBanco(pago.compra_tienda??0);
       if(!pago.id||ids.has(pago.id)||!pago.factura||!pago.proveedor||!/^\d{4}-\d{2}-\d{2}$/.test(pago.fecha_operacion)||
           pago.fecha_operacion<datos.inicio_contable||pago.fecha_operacion.slice(0,7)!==gastos.mes||
-          importe<=0||comision<0||importe+comision!==banco) throw new Error('PAGO_INVALIDO');
+          importe<=0||comision<0||tienda<0||importe+comision+tienda!==banco) throw new Error('PAGO_INVALIDO');
       ids.add(pago.id); suma+=importe;
     }
     if(suma!==total) throw new Error('TOTAL_INVALIDO');
@@ -2169,9 +2169,13 @@ function vistaPagosConFactura(datos){
     if(posicion) operacion.append(el('small','muted','Extracto pág. '+posicion[1]+', fila '+Number(posicion[2])));
     const banco=el('div',null,pago.proveedor);
     if(pago.concepto&&pago.concepto!==pago.proveedor) banco.append(el('div','muted',pago.concepto));
-    return [operacion,banco,referencia,pago.motivo||'—',eur(pago.importe),eur(pago.comision_extra),eur(pago.importe_bancario)];
+    const extra=el('div');
+    if(Number(pago.comision_extra)>0) extra.append(el('div',null,'Comisión · '+eur(pago.comision_extra)));
+    if(Number(pago.compra_tienda)>0) extra.append(el('div',null,'Tienda · '+eur(pago.compra_tienda)));
+    if(!extra.childElementCount) extra.textContent='—';
+    return [operacion,banco,referencia,pago.motivo||'—',eur(pago.importe),extra,eur(pago.importe_bancario)];
   });
-  const tabla=card('Pagos con factura',['Apunte bancario','Proveedor y concepto','Factura y soporte','Motivo anotado','Importe con factura','Comisión extra','Cargo bancario'],filas,
+  const tabla=card('Pagos con factura',['Apunte bancario','Proveedor y concepto','Factura y soporte','Motivo anotado','Importe con factura','Otros importes del cargo','Cargo bancario'],filas,
     'No hay pagos con factura en este mes.');
   tabla.classList.add('gasto-lista');
   return [kpis([[eur(total/100),'Importe con factura del mes'],[pagos.length,'Pagos con factura']]),tabla,...vistaAnticiposPagados(datos,ids)];
