@@ -311,20 +311,6 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   return doc }
 /* ---------- envío de informes por email (función amj-informes-enviar: PDF adjunto) ---------- */
 const REP_COPIA='amjfacility@gmail.com';
-function mostrarRespuestasAMJ(z,lista){
- if(!Array.isArray(lista)||!lista.length)return;
- const box=el('details','rpmh2');box.open=true;
- box.append(el('summary',null,'Respuestas de correo · '+lista.length));
- for(const m of lista){
-  if(!/^[a-f0-9]{12,32}$/.test(m.gmail))continue;
-  const fecha=new Date(m.fecha).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Madrid'});
-  const linea=el('div',null,[m.tema,m.rol,m.de,fecha,m.vinculo==='referencia'?'Por referencia':'En respuesta al envío'].filter(Boolean).join(' · '));
-  const txt=el('p',null,m.texto||'Sin texto visible. Consulta el original.');txt.style.whiteSpace='pre-wrap';txt.style.overflowWrap='anywhere';
-  const enlace=el('a',null,'Ver respuesta completa en Gmail');enlace.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+m.gmail;enlace.target='_blank';enlace.rel='noopener noreferrer';
-  linea.append(txt,enlace);box.append(linea);
- }
- z.append(box);
-}
 
 function repModel(d){
   const tx=e=>(e?e.textContent:'').replace(/(\d) ★/g,'$1 / 5').replace(/(★+)(☆*)/g,(m,a,b)=>a.length+' / '+(a.length+b.length)).trim(), B=[], out={r1:d._modeloCabecera.r1,r2:d._modeloCabecera.r2,foot:tx(d.querySelector('.rf-ft span')),blocks:B};
@@ -3561,6 +3547,21 @@ entornoListo.then(()=>{
   session=ENT?loadSession():null; if(session) start() });
 
 /* Plan Director · expediente integral y FINANCE real, solo lectura. */
+function mostrarRespuestasAMJ(z,lista){
+ if(!Array.isArray(lista)||!lista.length)return;
+ const box=el('details','rpmh2');box.open=true;
+ box.append(el('summary',null,'Respuestas de correo · '+lista.length));
+ for(const m of lista){
+  if(!/^[a-f0-9]{12,32}$/.test(m.gmail))continue;
+  const fecha=new Date(m.fecha).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Madrid'});
+  const linea=el('div',null,[m.tema,m.rol,m.de,fecha,m.vinculo==='referencia'?'Por referencia':'En respuesta al envío'].filter(Boolean).join(' · '));
+  const txt=el('p',null,m.texto||'Sin texto visible. Consulta el original.');txt.style.whiteSpace='pre-wrap';txt.style.overflowWrap='anywhere';
+  const enlace=el('a',null,'Ver respuesta completa en Gmail');enlace.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+m.gmail;enlace.target='_blank';enlace.rel='noopener noreferrer';
+  linea.append(txt,enlace);box.append(linea);
+ }
+ z.append(box);
+}
+
 function finExpedienteReal(ref){
  const d=el('details','card'), title=ref?'Expediente integral · AMJ-'+ref:'Expedientes web reales · Stripe y FINANCE';
  d.append(el('summary',null,title));
