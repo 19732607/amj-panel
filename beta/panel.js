@@ -289,14 +289,14 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
     if(MS){ /* Trabajos fuera de tarifa plana: de Ingresos (FINANCE, con o sin orden) y de las órdenes con presupuesto aceptado; sin contar dos veces la misma orden */
       const cod=repCodigoCli(CL)||CL, r2=v=>Math.round(v*100)/100, ex=((ING&&ING.extras)||[]).filter(x=>!x.anulado_en&&x.cliente===cod&&x.fecha>=d0&&x.fecha<=d1),
         cob=id=>((ING&&ING.cobros)||[]).filter(c=>!c.anulado_en&&c.extra_id===id).reduce((s,c)=>s+Number(c.importe||0),0), refsIng=new Set(ex.map(x=>Number(x.orden_ref)).filter(Boolean)), R=[];
-      ex.forEach(x=>{ const b=Number(x.importe), t=ingExtraTotal(x), iva=r2(t-b), c=cob(x.id);
-        R.push({f:x.fecha,tr:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:''),b,iva,t,s:!x.numero_factura?'Se factura aparte':c>=t-0.005?'Factura '+x.numero_factura+' · cobrada':'Factura '+x.numero_factura+' · pendiente de cobro'}) });
+      ex.forEach(x=>{ const b=Number(x.importe), t=ingExtraTotal(x), iva=r2(t-b), c=cob(x.id), ac=finAcreditacion(x.id);
+        R.push({f:x.fecha,tr:x.concepto+(x.orden_ref?' · AMJ-'+x.orden_ref:''),b,iva,t,s:!x.numero_factura?'Se factura aparte':'Factura '+(ac?.documento||x.numero_factura)+(c>=t-0.005?(ac&&ac.ct===Math.round(c*100)?' · abono acreditado':' · cobro registrado'):c>0?' · registro parcial':' · pendiente de cobro')}) });
       L.forEach(o=>{ const x=CTX&&CTX[o.id]; if(!x||x.presupuesto_estado!=='aceptado'||x.presupuesto_importe==null||refsIng.has(o.ref)) return; const b=Number(x.presupuesto_importe), iva=r2(b*0.21);
         R.push({f:dayOf(o.fa),tr:'AMJ-'+o.ref+' · '+(x.urgente?'Urgencia · ':x.fuera_horario?'Fuera de horario · ':'')+(INF_SRV?(o.sv||'Mantenimiento'):(o.work||'').replace(/\.$/,''))+' · '+code(o),b,iva,t:r2(b+iva),s:'Pendiente de facturar'}) });
       R.sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:0); const sb=r2(R.reduce((s,r)=>s+r.b,0)), si=r2(R.reduce((s,r)=>s+r.iva,0)), st=r2(R.reduce((s,r)=>s+r.t,0));
       doc.append(H('Trabajos fuera de tarifa plana')); const p6=el('p','rf-intro');
       p6.append(el('b',null,R.length?R.length+(R.length===1?' trabajo':' trabajos')+' por presupuesto o urgencia: '+eur2(sb)+' + IVA ('+eur2(st)+').':'Este mes no hay trabajos fuera de tarifa plana.'),
-        document.createTextNode(R.length?' Son reparaciones especializadas, instalaciones y urgencias que, según la cláusula 13 del contrato, se presupuestan y aprueban aparte de la tarifa plana. Se indica si ya están facturados y cobrados.':'')); doc.append(p6);
+        document.createTextNode(R.length?' Son reparaciones especializadas, instalaciones y urgencias que, según la cláusula 13 del contrato, se presupuestan y aprueban aparte de la tarifa plana. Se indica el estado de facturación y cobro.':'')); doc.append(p6);
       if(R.length){ const [t6,b6]=table(['Fecha','Trabajo','Base','IVA','Total','Situación']); R.forEach(r=>row(b6,[td(dm(r.f),'nwr'),r.tr,td(eur2(r.b),'r'),td(eur2(r.iva),'r'),td(eur2(r.t),'r'),r.s]));
         row(b6,['','Total '+DELA,td(eur2(sb),'r'),td(eur2(si),'r'),td(eur2(st),'r'),''],'tot'); doc.append(t6) } }
     const open=real().filter(o=>cls.includes(repCli(o))&&dayOf(o.ca)<=dc&&repAbiertaAl(o,dc)); /* mismo criterio que el KPI «abiertas» */
@@ -600,7 +600,7 @@ async function load(){
     if(ALBETA){ try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ P=null; if(e.message==='ACCESS_DENIED') throw e } }
-    if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null}; if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'&&!ingForm){
       try{
         const orders=await rpc('amj_admin_informe_ordenes',{});
@@ -862,7 +862,95 @@ function panelFacturasExternas(cod,d0,d1){
  const f=finExternasVista;facturasExternas(cod,d0,d1,f.panel);return f.panel;
 }
 const borradoresFin=new Map();
-const FIN_TXT={pr:['Se factura en el cierre','s-cancelled'],pf:['Pendiente de facturación','s-pending'],fp:['Facturado · pendiente de cobro','s-active'],fx:['Facturado · cobro parcial','s-active'],co:['Cobrado','ok']};
+/* Conciliación de ingresos. Un apunte puede cubrir varias partidas. */
+let finMesCotejo='';
+function finCotejo(datos){
+ const e=datos?.cotejo_bancario,fecha=f=>typeof f==='string'&&/^\d{4}-\d\d-\d\d$/.test(f)&&Number.isFinite(Date.parse(f));
+ if(e?.version!=='p03-v1'||!Array.isArray(e.abonos)||!Array.isArray(datos.cobros)||!fecha(e.desde)||!fecha(e.hasta)||e.desde>e.hasta||
+    !Number.isFinite(Date.parse(e.emitido_en||''))||!Number.isSafeInteger(e.abonos_ct)||!Number.isSafeInteger(e.disponible_ct)) return null;
+ const activos=new Map(),porCobro=new Map(),posiciones=new Set();
+ for(const c of datos.cobros){
+   if(c.anulado_en)continue;
+   const ct=Math.round(Number(c.importe)*100);
+   if(!c.id||activos.has(c.id)||!Number.isSafeInteger(ct)||ct<=0)return null;
+   activos.set(c.id,{...c,ct});
+ }
+ let total=0;
+ for(const a of e.abonos){
+   if(!Number.isSafeInteger(a?.posicion)||a.posicion<=0||posiciones.has(a.posicion)||!fecha(a.fecha)||a.fecha<e.desde||a.fecha>e.hasta||!fecha(a.valor)||
+      !Number.isSafeInteger(a.ct)||a.ct<=0||!['cliente','reintegro','devolucion','pendiente'].includes(a.tipo)||!Array.isArray(a.cobros))return null;
+   posiciones.add(a.posicion);total+=a.ct;
+   if(a.tipo!=='cliente'){if(a.cobros.length)return null;continue}
+   if(!a.cliente||!a.documento||!a.cobros.length)return null;
+   let suma=0;
+   for(const id of a.cobros){
+     if(porCobro.has(id)||!activos.has(id))return null;
+     suma+=activos.get(id).ct;porCobro.set(id,a);
+   }
+   if(suma!==a.ct)return null;
+ }
+ if(!Number.isSafeInteger(total)||total!==e.abonos_ct)return null;
+ return {e,activos,porCobro};
+}
+function finAcreditacion(ref,mes=null,cruce=finCotejo(ING)){
+ if(!cruce)return null;
+ const pagos=[...cruce.activos.values()].filter(c=>mes?c.fijo_id===ref&&String(c.mes).slice(0,7)===mes:c.extra_id===ref);
+ if(!pagos.length||pagos.some(c=>!cruce.porCobro.has(c.id)))return null;
+ const abonos=pagos.map(c=>cruce.porCobro.get(c.id));
+ return {documento:[...new Set(abonos.map(a=>a.documento))].join(' · '),fecha:abonos.map(a=>a.fecha).sort().pop(),
+  ct:pagos.reduce((s,c)=>s+c.ct,0)};
+}
+function finCotejoMes(cruce,mes){
+ const {e,activos,porCobro}=cruce;
+ const abonos=e.abonos.filter(a=>a.fecha.slice(0,7)===mes);
+ const cobros=[...activos.values()].filter(c=>c.fecha?.slice(0,7)===mes);
+ const sumar=filas=>filas.reduce((s,x)=>s+x.ct,0);
+ const clientes=abonos.filter(a=>a.tipo==='cliente'),otros=abonos.filter(a=>a.tipo==='devolucion'||a.tipo==='reintegro');
+ const sinVinculo=cobros.filter(c=>!porCobro.has(c.id));
+ const pendientes=abonos.filter(a=>a.tipo==='pendiente');
+ return {abonos,cobros,clientes,otros,sinVinculo,pendientes,registrado:sumar(cobros),acreditado:sumar(clientes),
+    excluido:sumar(otros),porVerificar:sumar(sinVinculo),porAsignar:sumar(pendientes),total:sumar(abonos)};
+}
+function finPanelCobros(){
+ const cruce=finCotejo(ING);
+ if(!cruce)return el('div','banner','Sin cotejo bancario verificable. Los cobros se muestran solo como registros de FINANCE.');
+ const {e,activos,porCobro}=cruce;
+ const meses=[...new Set([todayStr().slice(0,7),e.hasta.slice(0,7),...e.abonos.map(a=>a.fecha.slice(0,7)),...[...activos.values()].filter(c=>c.fecha).map(c=>c.fecha.slice(0,7))])].sort().reverse();
+ const wrap=el('section','card'),linea=el('div'),select=el('select'),detalle=el('div');
+ wrap.style.padding='0 14px 14px';select.style.cssText='max-width:100%;padding:7px 10px';
+ linea.style.cssText='display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px';
+ select.setAttribute('aria-label','Mes de conciliación de ingresos');
+ for(const m of meses){const op=el('option',null,mesTxt(m));op.value=m;select.append(op)}
+ select.value=meses.includes(finMesCotejo)?finMesCotejo:todayStr().slice(0,7);
+ linea.append(el('h3',null,'Cobros registrados y abonos bancarios'),select);
+ wrap.append(linea,detalle);
+ function pintar(){
+   const mes=select.value,r=finCotejoMes(cruce,mes),din=v=>eur(v/100);
+   const cubierto=mes>=e.desde.slice(0,7)&&mes<=e.hasta.slice(0,7);
+   const fecha=new Date(e.emitido_en).toLocaleString('es-ES',{timeZone:'Europe/Madrid',dateStyle:'short',timeStyle:'short'});
+   const v=[src(e.fuente+' · '+fecha+' (Madrid) · '+fechaTxt(e.desde)+' – '+fechaTxt(e.hasta)+' · Importes con IVA')];
+   if(!cubierto)v.push(el('p','banner','El extracto disponible no cubre este mes.'));
+   v.push(kpis([[din(r.registrado),'Registrado en FINANCE · '+r.cobros.length+' partidas'],
+    [cubierto?din(r.acreditado):'—','Acreditado por Santander · '+r.clientes.length+' abonos de clientes'],
+    [din(r.porVerificar),'Registros sin acreditar'],[cubierto?din(r.excluido):'—','Devoluciones y reintegros'],
+    [cubierto?din(r.porAsignar):'—','Abonos por identificar']]));
+   if(cubierto)v.push(src('Total de abonos del mes en el extracto · '+din(r.total)+'. Los cobros se agrupan por fecha de registro y los abonos por fecha bancaria. Cada transferencia se cuenta una vez.'));
+   const sinFecha=[...activos.values()].filter(c=>!c.fecha&&!porCobro.has(c.id));
+   if(sinFecha.length)v.push(el('p','banner','Hay '+sinFecha.length+' registros sin fecha fuera del resumen mensual.'));
+   const det=el('details');det.open=!!(r.sinVinculo.length||r.pendientes.length||sinFecha.length);
+   det.append(el('summary',null,'Ver abonos, facturas y fecha de registro'));
+   if(cubierto)det.append(card('Detalle bancario de '+mesTxt(mes),['Abono','Fecha valor','Cliente u origen','Factura o motivo','Registro en FINANCE','Importe'],
+     r.abonos.map(a=>{
+       const fechas=[...new Set(a.cobros.map(id=>activos.get(id).fecha))].map(f=>f?fechaTxt(f):'Sin fecha');
+       return [fechaTxt(a.fecha),fechaTxt(a.valor),a.cliente||({reintegro:'Reintegro',devolucion:'Devolución'}[a.tipo]||'Por identificar'),a.documento||'Revisar movimiento',
+       a.cobros.length?fechas.join(', ')+(a.cobros.length>1?' · '+a.cobros.length+' partidas':''):'—',din(a.ct)];
+     }),'El extracto no muestra abonos para este periodo.'));
+   if(r.sinVinculo.length||sinFecha.length)det.append(card('Registros sin acreditar',['Registro','Referencia','Importe'],[...r.sinVinculo,...sinFecha].map(c=>[c.fecha?fechaTxt(c.fecha):'Sin fecha',c.referencia||'—',din(c.ct)])));
+   v.push(det);detalle.replaceChildren(...v);
+ }
+ select.onchange=()=>{finMesCotejo=select.value;pintar()};pintar();return wrap;
+}
+const FIN_TXT={pr:['Se factura en el cierre','s-cancelled'],pf:['Pendiente de facturación','s-pending'],fp:['Facturado · pendiente de cobro','s-active'],fx:['Registro parcial','s-active'],co:['Cobro registrado','s-active']};
 function finPer(dia,ym){ if(!dia) return [ym+'-01',mesFin(ym)]; return [mesMas(ym,-1)+'-'+String(dia+1).padStart(2,'0'), ym+'-'+String(dia).padStart(2,'0')] }
 function finMesHoy(dia){ const t=todayStr(), ym=t.slice(0,7); return dia&&Number(t.slice(8))>dia?mesMas(ym,1):ym }
 function finDatos(){
@@ -965,8 +1053,11 @@ function finFila(i){ const acc=el('span');
   if(i.clase==='mat'&&i.refs&&i.refs.length) acc.append(el('span','muted',' '+i.refs.length+' órdenes'));
   if(i.clase==='extra'&&i.x?.partida_externa) acc.append(finContrasteExtra(i));
   else if(i.clase==='extra') acc.append(finContrasteExtra(i),ingMini('Corregir',()=>ingAbrir('extra',i.x)),ingMini('Anular',()=>ingAbrir('anular',{que:'extra',id:i.x.id,titulo:i.titulo+' · '+eur(i.base)})));
-  const t=FIN_TXT[i.e];
-  return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),i.fac?i.fac+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?(i.diaFactura?'Periodo en curso · emisión el día '+i.diaFactura:t[0]+' del '+fechaTxt(i.cierre)):t[0],t[1]),acc] }
+  const verificado=(i.e==='co'||i.e==='fx')&&finAcreditacion(i.ref,i.clase==='fijo'?i.mes:null);
+  const t=verificado&&verificado.ct===Math.round(i.cob*100)
+    ?[i.e==='co'?'Acreditado · '+fechaTxt(verificado.fecha):'Abono parcial · '+eur(verificado.ct/100),i.e==='co'?'ok':'s-active']:FIN_TXT[i.e];
+  const factura=verificado&&verificado.documento!==i.fac?verificado.documento+(i.fac?' · original '+i.fac:''):i.fac;
+  return [i.cuando,i.tipo,i.concepto,eur(i.base),eur(i.tot),factura?factura+(i.ffac?' · '+fechaTxt(i.ffac):''):'—',badge(i.e==='pr'?(i.diaFactura?'Periodo en curso · emisión el día '+i.diaFactura:t[0]+' del '+fechaTxt(i.cierre)):t[0],t[1]),acc] }
 function finCobertura(costes,ordenes,items){
   const filas=new Map(), sinEnlace=[];
   const valido=v=>v!=null&&v!==''&&Number.isFinite(Number(v));
@@ -1161,11 +1252,14 @@ function finBloque(C){
       return [f.concepto,eur(f.importe_mensual),eur(Number(f.importe_mensual)*(1+Number(f.iva_pct)/100)),fechaTxt(f.desde),f.hasta?fechaTxt(f.hasta):'vigente',a] })); c.append(fc.querySelector('h3'),fc.querySelector('table')) }
   const ids=new Set(C.items.map(i=>i.ref)), cobs=(ING.cobros||[]).filter(k=>!k.anulado_en&&ids.has(k.tipo==='fijo'?k.fijo_id:k.extra_id));
   if(cobs.length){ const tit={}; C.items.forEach(i=>{ tit[i.ref+'|'+(i.mes||'')]=i.titulo });
-    const kc=card('Cobros anotados',['Fecha','Importe','De qué','Referencia',''],cobs.slice().reverse().map(k=>{ const de=tit[(k.tipo==='fijo'?k.fijo_id:k.extra_id)+'|'+(k.tipo==='fijo'?String(k.mes).slice(0,7):'')]||'—';
+    const cruzados=finCotejo(ING);
+    const kc=card('Cobros registrados',['Registro','Importe','De qué','Referencia','Abono en Santander',''],cobs.slice().reverse().map(k=>{ const de=tit[(k.tipo==='fijo'?k.fijo_id:k.extra_id)+'|'+(k.tipo==='fijo'?String(k.mes).slice(0,7):'')]||'—';
       const acciones=el('span');
       acciones.append(ingMini('Corregir cobro',()=>ingAbrir('corregirCobro',{cobro:k,titulo:de})),
         ingMini('Anular cobro',()=>ingAbrir('anular',{que:'cobro',id:k.id,titulo:'cobro de '+eur(k.importe)+' · '+de})));
-      return [k.fecha?fechaTxt(k.fecha):'Sin fecha',eur(k.importe),de,k.referencia||'—',acciones] }));
+      const a=cruzados?.porCobro.get(k.id);
+      const estado=a?badge(fechaTxt(a.fecha)+' · '+a.documento+(a.cobros.length>1?' · abono agrupado':''),'ok'):badge('Sin acreditar en el extracto','s-pending');
+      return [k.fecha?fechaTxt(k.fecha):'Sin fecha',eur(k.importe),de,k.referencia||'—',estado,acciones] }));
     c.append(kc.querySelector('h3'),kc.querySelector('table')) }
   const ptAntes=C.costes.filter(x=>dayOf(x.finished_at)<d0).reduce((t,x)=>t+Number(x.pending_gross||0),0);
   const cc=card('Lo que cuesta en el periodo',['Órdenes hechas por técnicos','Mano de obra sin IVA','Materiales','Pendiente de pagar a técnicos (este periodo)','Pendiente de pagar a técnicos (periodos anteriores)'],[[cost.length,eur(mo),eur(mat),eur(pt),eur(ptAntes)]]);
@@ -1176,7 +1270,7 @@ function finBloque(C){
     c.append(src('Todos los periodos · '+eur(porFacturar)+' pendientes de facturación · '+eur(porCobrar)+' pendientes de cobro.'));
   }
   return c }
-/* COBROS (27/11): lo facturado y lo cobrado viven en tablas distintas. Un cobro es dinero que entra, IVA incluido. */
+/* Los registros internos incluyen IVA. El cotejo bancario se comprueba por separado. */
 const ingSuma=a=>(a||[]).reduce((t,c)=>t+Number(c.importe),0);
 const ingR2=v=>Math.round(v*100)/100;
 /* Una factura emitida usa el total documental devuelto por FINANCE; el cálculo de base e IVA es solo el fallback. */
@@ -1194,7 +1288,7 @@ function ingDeuda(R){ const porF={}, porX={}; (ING.cobros||[]).filter(c=>!c.anul
   lista.sort((a,b)=>b.orden.localeCompare(a.orden)||a.cliente.localeCompare(b.cliente));
   const sum=cl=>lista.filter(d=>!cl||d.clase===cl).reduce((a,d)=>({tot:a.tot+d.tot,cob:a.cob+d.cob,pend:a.pend+d.pend}),{tot:0,cob:0,pend:0});
   return {lista,fijo:sum('fijo'),extra:sum('extra'),todo:sum('')} }
-const ingEstadoCobro=d=>d.pend<=0.004?badge('Cobrado','ok'):badge(d.cob>0.004?'Cobro parcial':'Pendiente de cobro','s-pending');
+const ingEstadoCobro=d=>d.pend<=0.004?(finAcreditacion(d.ref,d.mes)?.ct===Math.round(d.cob*100)?badge('Acreditado por Santander','ok'):badge('Cobro registrado','s-active')):badge(d.cob>0.004?'Registro parcial':'Pendiente de cobro','s-pending');
 function ingAbrir(tipo,dato){ ingMsg=null;
   if(dato&&dato.soloCliente){ const c=dato.soloCliente; dato=null; ingAbrir(tipo,null); ingForm.cliente=c; renderSec(); return }
   if(tipo==='factura') ingForm={tipo,que:dato.clase,item:dato,ref:dato.ref,mes:dato.mes,titulo:dato.titulo,total:dato.tot,factura:dato.fac||'',fecha:dato.ffac||hoyISO(),error:''};
@@ -1410,8 +1504,8 @@ async function facturasExternas(cod,d0,d1,panel){
      salida.append(src('Pendiente según los documentos externos · '+eur(total/100)+' · Las partidas en revisión se excluyen del margen y del pendiente de gestión.'));
    }
    for(const x of lista){
-     const estado=x.estado||'Revisar vínculo';
-     salida.append(card('Factura '+x.numero+' · '+fechaTxt(x.fecha)+' · '+estado,['Fecha','Base','IVA','Total','Cobrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
+     const estado=({'Cobrada':'Cobro registrado','Cobro parcial':'Registro parcial'})[x.estado]||x.estado||'Revisar vínculo';
+     salida.append(card('Factura '+x.numero+' · '+fechaTxt(x.fecha)+' · '+estado,['Fecha','Base','IVA','Total','Registrado','Pendiente'],[[fechaTxt(x.fecha),eur(x.base_ct/100),eur(x.iva_ct/100),eur(x.total_ct/100),x.cobrado_ct==null?'—':eur(x.cobrado_ct/100),x.pendiente_ct==null?'—':eur(x.pendiente_ct/100)]]));
      salida.append(src([x.razon_cliente,x.nif_cliente,x.forma_pago?'Forma de pago · '+x.forma_pago:null,x.vinculada?'Vinculada al ingreso existente':'Base vinculada a FINANCE · '+eur((x.base_enlazada_ct||0)/100)].filter(Boolean).join(' · ')));
      if(x.revision)salida.append(src(x.revision));
      if(x.por_integrar){
@@ -1776,7 +1870,9 @@ function finSaldoExtractoOficial(d){
  if(!e||e.verificado_aritmetico!==true||!Number.isFinite(Date.parse(e.emitido_en||'')))return null;
  const n=x=>x!==null&&x!==undefined&&/^[-]?\d+(\.\d{1,2})?$/.test(String(x))?Math.round(Number(x)*100):null;
  const valores=[e.saldo_disponible,e.saldo_real,e.retenciones,e.saldo_consolidado,e.apertura,e.abonos,e.cargos].map(n);
- if(valores.some(x=>x===null)||valores[1]-valores[2]!==valores[0]||valores[4]+valores[5]-valores[6]!==valores[3]||!Number.isInteger(e.numero)||e.numero<=0)return null;
+ const cierre=e.cierre_movimientos??'consolidado';
+ if(!['consolidado','real'].includes(cierre)||valores.some(x=>!Number.isSafeInteger(x))||valores[1]-valores[2]!==valores[0]||
+    valores[4]+valores[5]-valores[6]!==valores[cierre==='real'?1:3]||!Number.isInteger(e.numero)||e.numero<=0)return null;
  return {...e,disponibleCt:valores[0],realCt:valores[1],retencionesCt:valores[2],consolidadoCt:valores[3]};
 }
 function finTarjetaExtractoOficial(d){
@@ -1784,17 +1880,21 @@ function finTarjetaExtractoOficial(d){
  if(!e)return src('Sin extracto oficial cotejado disponible.');
  const fecha=new Date(e.emitido_en).toLocaleString('es-ES',{timeZone:'Europe/Madrid'});
  const c=el('section','card');
- c.append(el('h3',null,'Santander · último extracto oficial'),src('Emitido: '+fecha+' · Evidencia documental aportada por Dirección, no lectura en directo.'),
+ c.append(el('h3',null,'Santander · último extracto oficial'),src('Extracto emitido el '+fecha+' (Madrid). El saldo corresponde a ese momento.'),
    kpis([[eur(e.disponibleCt/100),'Disponible en el extracto'],[eur(e.realCt/100),'Saldo real en el extracto'],[eur(e.retencionesCt/100),'Retenciones'],[eur(e.consolidadoCt/100),'Saldo consolidado']]),
-   src(e.numero+' movimientos cotejados aritméticamente · '+fechaTxt(e.desde)+' a '+fechaTxt(e.hasta)+' · Último movimiento listado: '+fechaTxt(e.ultimo_movimiento)+'. No acredita por sí solo conciliación individual ni saldo actual.'));
+   src(e.numero+' movimientos cotejados aritméticamente · '+fechaTxt(e.desde)+' a '+fechaTxt(e.hasta)+' · Último movimiento del '+fechaTxt(e.ultimo_movimiento)+(e.cierre_movimientos==='real'?' · Los movimientos cuadran con el saldo real. El consolidado excluye los apuntes del último día.':' · Los movimientos cuadran con el saldo consolidado.')));
  return c;
 }
 function vistaSaldoSantanderActual(){
- const c=el('section','card'),contenido=el('div'),b=ingMini('Abrir Santander y actualizar',()=>document.querySelector('.nav[data-sec="banco"]')?.click());
+ const c=el('section','card'),contenido=el('div'),b=ingMini('Ver detalle bancario',()=>document.querySelector('.nav[data-sec="banco"]')?.click());
  c.append(el('h3',null,'Santander · saldo disponible'),contenido,b);
  contenido.append(src('Consultando el último dato de origen bancario…'));
  const ses=session;rpc('amj_admin_santander_sync_estado',{}).then(d=>{
    if(session!==ses)return;
+   if(d?.programado===false){
+     contenido.replaceChildren(src('Sincronización automática desactivada. El saldo disponible en este momento no está verificado.'),finTarjetaExtractoOficial(d));
+     return;
+   }
    const a=finBancoCuentaEfectiva(d),v=finSaldoDisponibleEstado(a),ts=Date.parse(a.banco_saldo_en||'');
    contenido.replaceChildren(kpis([finSaldoDisponibleKpi(a)]),el('p',v.vigente?'src':'banner',finSaldoDisponibleAviso(a)),src(finBancoMensaje(d)),
      src('Saldo informado por Igdrasil (no disponible): '+(a.saldo==null?'No informado':eur(Number(a.saldo)))+' · origen: '+(Number.isFinite(ts)?new Date(ts).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificado')),finTarjetaExtractoOficial(d));
@@ -1807,7 +1907,7 @@ function finBancoDirecto(){
  const caja=el('section','card'),salida=el('div'),acciones=el('div'),estadoSync=el('div');
  const fechaSync=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'No verificada';
  let firmaCierre=null,firmaSync=null,consultaCierre=null,consultaSync=null,ultimaConsultaPanel=0,renovacion=false,conexionRegistrada=false;
- caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('Comprobación de datos cada hora y refresco desde Igdrasil, sujeto a límites del banco. La hora de origen del banco es distinta de la consulta de FINANCE. Si hay límites o fallos, se conserva la última lectura acreditada. Los cierres conciliados y el histórico son independientes.'),salida,acciones);
+ caja.append(el('h3',null,'Santander · Igdrasil'),estadoSync,src('La fecha de la lectura bancaria puede diferir de la fecha de consulta en FINANCE. El extracto y las lecturas automáticas se muestran por separado.'),salida,acciones);
  const cierres=el('div');caja.insertBefore(cierres,salida);
  async function actualizarCierre(){
    if(consultaCierre)return consultaCierre;
@@ -1841,7 +1941,7 @@ function finBancoDirecto(){
      movimientos.append(el('summary',null,'Movimientos recibidos · '+String(d.numero_movimientos??0)+(d.numero_movimientos>100?' (últimos 100)':'')),card('Última lectura de la cuenta operativa',['Fecha','Concepto','Importe','Estado'],(d.movimientos_operativa||[]).map(m=>[fechaTxt(m.fecha),m.concepto,eur(Number(m.importe)),m.fecha>d.extracto_oficial?.hasta?'Fecha posterior al corte del extracto; no consta consolidado en él':(m.estado||'—')]),'No hay movimientos registrados.'));
      estadoSync.replaceChildren(
        kpis([finSaldoDisponibleKpi(c),[c.saldo==null?'No informado':eur(Number(c.saldo)),'Saldo informado por Igdrasil (no disponible)']]),
-       el('p',disponible.vigente?'src':'banner',finSaldoDisponibleAviso(c)),
+       el('p',disponible.vigente?'src':'banner',d.programado?finSaldoDisponibleAviso(c):'Sin lectura en directo. Los datos de Igdrasil son históricos.'),
        el('p',incid?'banner':'src',msg),
        src('Movimientos informados por el banco: '+fechaSync(c.banco_movimientos_en)+' · Saldo informado por el banco: '+fechaSync(c.banco_saldo_en)+' · Refresco: '+(c.refresco_estado||'No verificado')+' '+(c.refresco_cuenta_estado||'')),
        src('Último intento FINANCE: '+fechaSync(i.inicio)+' · Registro en FINANCE: '+fechaSync(lectura)+' · Fecha contable: '+(c.fecha||'No informada')+(anterior?' · El banco no ha comunicado un saldo con fecha de hoy.':'')),finTarjetaExtractoOficial(d),movimientos
@@ -2271,8 +2371,8 @@ function ingPanel(clientes){ const f=ingForm; if(!f) return null; const c=el('di
       campo('Notas',payEntrada(f.notas,v=>{f.notas=v},'text',{ariaLabel:'Notas',maxLength:1000})));
   }
   else if(f.tipo==='cobro'){ c.append(el('h3',null,'Anotar cobro · '+f.titulo));
-    c.append(src('Lo que ha entrado en el banco, IVA INCLUIDO. Facturado: '+eur(f.total)+' · queda por cobrar: '+eur(f.pend)+'. Si te pagan en dos veces, anota cada cobro por separado. La fecha puede quedar vacía si ahora no la sabes.'));
-    fila.append(campo('Cobrado, IVA incluido',payEntrada(f.importe,v=>{f.importe=v},'text',{inputMode:'decimal'})),campo('Fecha del cobro (opcional)',payEntrada(f.fecha,v=>{f.fecha=v},'date')),
+    c.append(src('El registro queda pendiente de acreditación bancaria. Total facturado con IVA · '+eur(f.total)+' · queda por cobrar: '+eur(f.pend)+'. Si te pagan en dos veces, anota cada cobro por separado. La fecha puede quedar vacía si ahora no la sabes.'));
+    fila.append(campo('Importe registrado, IVA incluido',payEntrada(f.importe,v=>{f.importe=v},'text',{inputMode:'decimal'})),campo('Fecha del cobro (opcional)',payEntrada(f.fecha,v=>{f.fecha=v},'date')),
       campo('Referencia (factura, transferencia…)',payEntrada(f.referencia,v=>{f.referencia=v},'text',{maxLength:120})),campo('Notas',payEntrada(f.notas,v=>{f.notas=v},'text',{maxLength:1000}))) }
   else { c.append(el('h3',null,'Anular · '+f.titulo));
     c.append(src('No se borra: deja de contar en los totales y queda en el historial como anulado, con tu motivo.'));
@@ -2699,7 +2799,7 @@ const SECS={
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
    repCtx(); repHilo();
-   const CL=finDatos(), out=[...(!ENSAYO&&!LOCAL?[vistaSaldoSantanderActual()]:[]),finPrevision(CL)];
+   const CL=finDatos(), out=[...(!ENSAYO&&!LOCAL?[finPanelCobros(),vistaSaldoSantanderActual()]:[]),finPrevision(CL)];
    if(!LOCAL)out.push(finExpedientesVista||(finExpedientesVista=finExpedienteReal(null)));
    if(window.AMJGestion?.financeSP){
      const sp=el('button','out','Spotahome · Expedientes de prueba');
@@ -3096,7 +3196,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
