@@ -311,6 +311,21 @@ function repFmt(L,d0,d1,WK,QN,MS,CL){ const addD0=(d,n)=>{ const x=new Date(d+'T
   return doc }
 /* ---------- envío de informes por email (función amj-informes-enviar: PDF adjunto) ---------- */
 const REP_COPIA='amjfacility@gmail.com';
+function mostrarRespuestasAMJ(z,lista){
+ if(!Array.isArray(lista)||!lista.length)return;
+ const box=el('details','rpmh2');box.open=true;
+ box.append(el('summary',null,'Respuestas de correo · '+lista.length));
+ for(const m of lista){
+  if(!/^[a-f0-9]{12,32}$/.test(m.gmail))continue;
+  const fecha=new Date(m.fecha).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Madrid'});
+  const linea=el('div',null,[m.tema,m.rol,m.de,fecha,m.vinculo==='referencia'?'Por referencia':'En respuesta al envío'].filter(Boolean).join(' · '));
+  const txt=el('p',null,m.texto||'Sin texto visible. Consulta el original.');txt.style.whiteSpace='pre-wrap';txt.style.overflowWrap='anywhere';
+  const enlace=el('a',null,'Ver respuesta completa en Gmail');enlace.href='https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+m.gmail;enlace.target='_blank';enlace.rel='noopener noreferrer';
+  linea.append(txt,enlace);box.append(linea);
+ }
+ z.append(box);
+}
+
 function repModel(d){
   const tx=e=>(e?e.textContent:'').replace(/(\d) ★/g,'$1 / 5').replace(/(★+)(☆*)/g,(m,a,b)=>a.length+' / '+(a.length+b.length)).trim(), B=[], out={r1:d._modeloCabecera.r1,r2:d._modeloCabecera.r2,foot:tx(d.querySelector('.rf-ft span')),blocks:B};
   B.push({t:'h1',x:d._modeloCabecera.titulo},{t:'sub',x:d._modeloCabecera.subtitulo});
@@ -375,7 +390,7 @@ function repPendOpen(){ repSendClose(); const fdl=d=>d.slice(8,10)+'/'+d.slice(5
     const tb=el('table','rf-tb'), hr=el('tr'); ['Pedido','Cliente e informe','Para','Estado','PDF guardado','Huella'].forEach(h=>hr.append(el('th',null,h))); const th=el('thead'); th.append(hr); const bd=el('tbody'); tb.append(th,bd);
     const EST={enviado:'Enviado',rechazado:'No enviado',pendiente:'En curso',incierto:'Sin confirmar'}, f=t=>t?new Date(t).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):'—';
     E.forEach(e=>{ const r=el('tr'); [f(e.creado_at),clName(({HELPHOUSING:'HELP'})[e.cliente]||e.cliente)+' · '+e.tipo+' · '+fdl(e.desde)+(e.hasta!==e.desde?' – '+fdl(e.hasta):''),(e.destinatarios||[]).join(', '),
-      (e.sin_confirmar_caducado?'Sin confirmar (caducado)':EST[e.estado]||e.estado)+(e.ciclo>1?' · intento '+e.ciclo:'')+(e.detalle?' · '+e.detalle:''),e.guardado_at?(e.archivo_borrado_at?'retirado el '+f(e.archivo_borrado_at):'guardado'):'—',(e.sha256||'').slice(0,12)+'…'].forEach(c=>r.append(el('td',null,c))); bd.append(r) }); reg.append(tb) })
+      (e.sin_confirmar_caducado?'Sin confirmar (caducado)':EST[e.estado]||e.estado)+(e.ciclo>1?' · intento '+e.ciclo:'')+(e.detalle?' · '+e.detalle:''),e.guardado_at?(e.archivo_borrado_at?'retirado el '+f(e.archivo_borrado_at):'guardado'):'—',(e.sha256||'').slice(0,12)+'…'].forEach(c=>r.append(el('td',null,c))); bd.append(r); if(e.respuestas?.length){const tr=el('tr'),td=el('td');td.colSpan=6;mostrarRespuestasAMJ(td,e.respuestas);tr.append(td);bd.append(tr)} }); reg.append(tb) })
     .catch(er=>{ reg.lastChild.textContent='No se pudo leer el registro: '+er.message });
   document.body.append(ov) }
 const vistaGraficos={actividad:'lineas',costes:'columnas'};
@@ -3624,6 +3639,7 @@ function finExpedienteReal(ref){
      try{
        const c=await rpc('amj_admin_comunicaciones',{p_ref:Number(ref)});
        if(!c||!Array.isArray(c.hitos)||!Array.isArray(c.correos)||!Array.isArray(c.evidencias))throw Error('RESPUESTA_COMUNICACIONES_INCOMPLETA');
+       mostrarRespuestasAMJ(body,c.respuestas);
        if(c.hitos.length)body.append(card('Control integral de comunicaciones · por actor',['Revisión','Acción','Actor','Estado acreditado'],(c.hitos||[]).map(h=>['R'+h.revision,acciones[h.accion]||h.accion,h.rol,nombres[h.estado_evidencia]||h.estado_evidencia])));
        else if(!resumenComunicaciones())body.append(src('Sin hitos de comunicación acreditados para esta orden.'));
        if((c.correos||[]).length)body.append(card('Cola de correo y proveedor',['Revisión','Destinatario / roles','Asunto','Estado','Proveedor / fecha'],c.correos.map(q=>['R'+q.revision,q.destino+' · '+(q.roles||[]).join(' / '),q.asunto,q.estado+(q.motivo?' · '+q.motivo:''),(q.proveedor_id||'Sin ID')+' · '+fecha(q.observado_at||q.aceptado_at)])));

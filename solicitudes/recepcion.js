@@ -95,7 +95,7 @@ function aceptacion(a,box,actions){
  const fases={pendiente:'en cola',reintento:'reintento pendiente',aceptado:'aceptado por el proveedor',enviado:'enviado',entregado:'entregado al buzón',fallido:'fallo de envío',retenido:'retenido',cancelado:'cancelado'};
  if(ap.aceptada_en){
    box.append(make('div','Aceptada por AMJ el '+date(ap.aceptada_en)+' · Correo al propietario '+(fases[ap.correo]||'pendiente de comprobar')+(ap.copia?' · Copia a Spotahome '+(fases[ap.copia]||'pendiente de comprobar'):''),'sp-detail'));
-   if(ap.coordinada)box.append(make('div',ap.confirmada_en?'Recepción confirmada por correo el '+date(ap.confirmada_en):'Pendiente de respuesta del destinatario. Contratación en pausa.','sp-work'));
+   if(ap.coordinada)box.append(make('div',ap.confirmada_en?'Recepción confirmada por correo el '+date(ap.confirmada_en):ap.respuestas?.length?'Respuesta recibida. Pendiente de confirmar la recepción. Contratación en pausa.':'Pendiente de respuesta del destinatario. Contratación en pausa.','sp-work'));
    return;
  }
  if(front)return;
@@ -123,6 +123,23 @@ function aceptacion(a,box,actions){
  };
  actions.append(btn);
 }
+function respuestas(a,c){
+ const ap=a.aceptacion_amj;if(!ap)return;
+ const lista=Array.isArray(ap.respuestas)?ap.respuestas.slice():[];
+ if(ap.confirmada_en&&/^[a-f0-9]{12,32}$/.test(ap.confirmacion_gmail)&&!lista.some(m=>m.gmail===ap.confirmacion_gmail)){
+  lista.unshift({gmail:ap.confirmacion_gmail,fecha:ap.confirmada_en,de:ap.destino,tema:'Contratación'});
+ }
+ if(!lista.length)return;
+ const box=make('details');box.open=!front;box.append(make('summary','Respuestas de correo · '+lista.length+' · '+date(lista[0].fecha),'sp-work'));
+ for(const m of lista){
+  if(!/^[a-f0-9]{12,32}$/.test(m.gmail))continue;
+  const acuse=!!ap.confirmada_en&&ap.confirmacion_gmail===m.gmail;
+  const meta=[m.tema,m.de,date(m.fecha),acuse?'Recepción confirmada':m.vinculo==='referencia'?'Por referencia':'Respuesta al correo'].filter(Boolean).join(' · ');
+  const txt=make('p',m.texto||'Consulta el mensaje original para ver el contenido.');txt.style.whiteSpace='pre-wrap';txt.style.overflowWrap='anywhere';
+  box.append(make('div',meta,'sp-detail'),txt,link('Ver respuesta completa en Gmail','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+m.gmail,true));
+ }
+ c.append(box);
+}
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
@@ -140,7 +157,7 @@ function card(a){
  if(real)c.append(make('div',[a.direccion,a.cita_real?'Cita confirmada · '+new Date(a.cita_real).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Cita por confirmar'].filter(Boolean).join(' · ')));else c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
  c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',real?'Expediente real · consultar órdenes y FINANCE':a.conciliada?'':a.entrada?(a.aceptacion_amj?'':'Pendiente de gestión'):a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
- aceptacion(a,c,buttons);
+ aceptacion(a,c,buttons);respuestas(a,c);
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
