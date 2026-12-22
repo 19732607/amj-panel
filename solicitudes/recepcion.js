@@ -145,6 +145,19 @@ function respuestas(a,c){
  }
  c.append(box);
 }
+// El mismo destino y la misma sesión para leer la bandeja y actuar en su ficha.
+async function consulta(nombre,args,auth){
+ if(!auth||auth!==token())throw Error('ACCESS_DENIED');
+ const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/'+nombre,{
+  method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+  body:JSON.stringify(args),cache:'no-store',credentials:'omit',redirect:'error',
+  referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)
+ });
+ const data=await res.json();
+ if(auth!==token())throw Error('ACCESS_DENIED');
+ if(!res.ok)throw Error(data?.message||'SERVIDOR');
+ return data;
+}
 function card(a){
  const c=make('article'),bar=make('div',null,'sp-line'),buttons=make('div',null,'sp-actions');
  const active=Date.parse(a.expira)>Date.now();
@@ -162,7 +175,12 @@ function card(a){
  if(real)c.append(make('div',[a.direccion,a.cita_real?'Cita confirmada · '+new Date(a.cita_real).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'Cita por confirmar'].filter(Boolean).join(' · ')));else c.append(make('div',a.direccion+' · '+a.datos.cp+' '+a.datos.ciudad+' · '+dateLabel+' · '+(a.datos.franja==='pendiente'?'Franja por confirmar':a.datos.franja==='am'?'08:00–13:00':'14:00–18:00')));
  c.append(make('div',a.trabajo,'sp-work'));
  c.append(make('div',[a.recibido?'Recibida en Gmail el '+date(a.recibido):'',a.ref,a.conciliada?'Cerrada en FINANCE':a.orden?'AMJ-'+a.orden:'Sin orden operativa',real?'Expediente real · consultar órdenes y FINANCE':a.conciliada?'':a.entrada?(a.aceptacion_amj?'':'Pendiente de gestión'):a.gmail&&!a.orden&&!a.revision?'Simulación interna':active?'Enlace válido hasta '+date(a.expira):'Enlace caducado'].filter(Boolean).join(' · '),'sp-detail'));
- aceptacion(a,c,buttons);respuestas(a,c);
+ aceptacion(a,c,buttons);
+ if(!front&&a.canal_origen==='spotahome'&&/^SP-[0-9a-f]{16}$/.test(a.ref)){
+  if(window.amjPasoSpotahome)window.amjPasoSpotahome(a,c,{make,link,date,token,consulta,refresh});
+  else c.append(make('p','No se han cargado los controles de la ficha. Recarga la página.','sp-detail'));
+ }
+ respuestas(a,c);
  if(front)buttons.append(link('Ver solicitud',inbox.href+'#aviso-'+a.ref));
  if(/^[a-f0-9]{12,32}$/.test(a.gmail||''))buttons.append(link('Abrir correo original','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+a.gmail,true));
  if(!front&&!a.gmail&&active&&/^[a-f0-9]{64}$/.test(a.clave||'')){
@@ -190,9 +208,7 @@ async function refresh(){
  const auth=token();if(!auth){reset();if(!front){host.textContent='Abre el panel para renovar tu sesión y vuelve a Solicitudes web.';host.hidden=false}return}
  const run=++seq;
  try{
- const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_bandeja',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p:{vista:front?'portada':'solicitudes'}}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
- if(!res.ok)throw Error();
- const data=await res.json();
+ const data=await consulta('amj_sp_bandeja',{p:{vista:front?'portada':'solicitudes'}},auth);
  if(data.prueba!==true||!Array.isArray(data.avisos))throw Error();
  if(run!==seq||app?.hidden||auth!==token())return;
  await Promise.all(data.avisos.filter(a=>!a.reserva_real&&a.gmail&&!a.entrada&&!a.orden&&!a.revision).map(async a=>{
@@ -205,7 +221,7 @@ async function refresh(){
  }));
  if(run!==seq||app?.hidden||auth!==token())return;
  const mark=JSON.stringify(data.avisos.map(a=>[a,Date.parse(a.expira)>Date.now()]));
- if(mark===previous)return;
+ if(mark===previous)return data.avisos;
  const rows=data.avisos, pending=rows.filter(isPending);
  const important=pending.filter(a=>a.gmail);
  const sorted=important.sort((a,b)=>Number(!!b.gmail)-Number(!!a.gmail));
@@ -221,6 +237,7 @@ async function refresh(){
  if(!front&&!rows.length)block.append(make('div','No hay avisos de Spotahome registrados.'));
  host.replaceChildren(block);host.hidden=front&&!sorted.length&&!activos.length;previous=mark;
  if(!front&&jump&&location.hash.startsWith('#aviso-SP-')){const t=document.getElementById(location.hash.slice(1));if(t){const d=t.closest('details');if(d)d.open=true;t.scrollIntoView({block:'center'});jump=false}}
+ return rows;
  }catch{if(run!==seq)return;reset();host.hidden=false;host.textContent='No se han podido consultar los avisos de Spotahome. Actualiza el panel.'}
 }
 if(app)new MutationObserver(refresh).observe(app,{attributes:true,attributeFilter:['hidden']});
