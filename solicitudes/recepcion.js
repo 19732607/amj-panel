@@ -95,26 +95,31 @@ function aceptacion(a,box,actions){
  const fases={pendiente:'en cola',reintento:'reintento pendiente',aceptado:'aceptado por el proveedor',enviado:'enviado',entregado:'entregado al buzón',fallido:'fallo de envío',retenido:'retenido',cancelado:'cancelado'};
  if(ap.aceptada_en){
    box.append(make('div','Aceptada por AMJ el '+date(ap.aceptada_en)+' · Correo al propietario '+(fases[ap.correo]||'pendiente de comprobar')+(ap.copia?' · Copia a Spotahome '+(fases[ap.copia]||'pendiente de comprobar'):''),'sp-detail'));
-   if(ap.coordinada)box.append(make('div',ap.confirmada_en?'Recepción confirmada por correo el '+date(ap.confirmada_en):ap.respuestas?.length?'Respuesta recibida. Pendiente de confirmar la recepción. Contratación en pausa.':'Pendiente de respuesta del destinatario. Contratación en pausa.','sp-work'));
+   if(ap.coordinada){
+    const acuse=ap.respuestas?.find(m=>m.acuse===true&&m.vinculo==='hilo'&&m.tema==='Contratación'&&m.rol==='cliente'&&m.de===ap.destino);
+    const fecha=ap.confirmada_en||acuse?.fecha;
+    box.append(make('div',fecha?'Recepción confirmada por correo el '+date(fecha)+'. El acuse no activa la contratación.':ap.respuestas?.length?'Respuesta recibida. Pendiente de confirmar la recepción. Contratación en pausa.':'Pendiente de respuesta del destinatario. Contratación en pausa.','sp-work'));
+   }
    return;
  }
  if(front)return;
  const btn=make('button','Aceptar solicitud'),out=make('div','','sp-detail');
  btn.type='button';out.setAttribute('role','status');
- if(ap.estado_gmail!=='LISTO'){
+ if(ap.estado_envio!=='LISTO'){
   btn.disabled=true;
-  out.textContent=ap.estado_gmail==='PERMISO_ENVIO_PENDIENTE'?'Aceptación en pausa. Google aún no ha autorizado el envío desde amjfacility@gmail.com.':'Aceptación en pausa hasta comprobar la conexión y la firma de Gmail de AMJ.';
+  out.textContent='Aceptación en pausa hasta comprobar el envío de correo por Resend.';
   box.append(out);actions.append(btn);return;
  }
- const info='El panel enviará desde amjfacility@gmail.com, con la firma corporativa de Gmail, el correo de presentación y contratación a '+ap.destino+'. '+(ap.coordinada?'Se solicitará confirmación de recepción. La contratación seguirá en pausa.':'Se enviará una copia a Spotahome sin el enlace privado.');
+ const info='El panel enviará el correo de presentación y contratación a '+ap.destino+' por Resend desde acceso@avisos.amjmaintenance.es. Las respuestas llegarán a amjfacility@gmail.com. '+(ap.coordinada?'Se solicitará confirmación de recepción. La contratación seguirá en pausa.':'Se enviará una copia a Spotahome sin el enlace privado.');
  box.append(make('div',info,'sp-detail'),out);
  btn.onclick=async()=>{
-  if(btn.disabled||!confirm('¿Aceptar en nombre de AMJ la solicitud '+a.ref+'?\\n\\n'+info+'\\n\\nEsta acción no crea una orden de trabajo, confirma una cita ni realiza un cobro.'))return;
+  if(btn.disabled||!confirm('¿Aceptar en nombre de AMJ la solicitud '+a.ref+'?\n\n'+info+'\n\nEsta acción no crea una orden de trabajo, confirma una cita ni realiza un cobro.'))return;
   const auth=token();if(!auth){out.textContent='Vuelve a iniciar sesión como administrador.';return}
   btn.disabled=true;out.textContent='Registrando la aceptación de AMJ…';
   try{
    const res=await fetch('https://biwjrbcfupmbpoxnrolt.supabase.co/rest/v1/rpc/amj_sp_aceptar_solicitud',{method:'POST',headers:{apikey:'sb_publishable_ywkQpKdfMksufdqWkv-fyA_OtcxTXEm',Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({p_ref:a.ref}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
    const result=await res.json();
+   if(result?.message==='AMJ_ENVIO_EN_PAUSA'){out.textContent='El envío por Resend está en pausa. La solicitud sigue pendiente de aceptación.';previous='';return}
    if(result?.message==='AMJ_GMAIL_EN_PAUSA'){out.textContent='Gmail no está disponible. La solicitud sigue pendiente de aceptación.';previous='';return}
    if(!res.ok||result.ref!==a.ref||result.estado!=='aceptada')throw Error();
    out.textContent=result.repetida?'La aceptación ya constaba. Se conserva el envío original.':'Solicitud aceptada. El panel ha puesto el correo en la cola de envío.';
@@ -134,7 +139,7 @@ function respuestas(a,c){
  for(const m of lista){
   if(!/^[a-f0-9]{12,32}$/.test(m.gmail))continue;
   const acuse=!!ap.confirmada_en&&ap.confirmacion_gmail===m.gmail;
-  const meta=[m.tema,m.de,date(m.fecha),acuse?'Recepción confirmada':m.vinculo==='referencia'?'Por referencia':'Respuesta al correo'].filter(Boolean).join(' · ');
+  const meta=[m.tema,m.de,date(m.fecha),acuse?'Recepción confirmada':m.vinculo==='referencia'?'Por referencia':'Respuesta al correo',m.acuse===true&&!acuse?'Acuse de recibo':''].filter(Boolean).join(' · ');
   const txt=make('p',m.texto||'Consulta el mensaje original para ver el contenido.');txt.style.whiteSpace='pre-wrap';txt.style.overflowWrap='anywhere';
   box.append(make('div',meta,'sp-detail'),txt,link('Ver respuesta completa en Gmail','https://mail.google.com/mail/u/?authuser=amjfacility%40gmail.com#all/'+m.gmail,true));
  }
