@@ -26,3 +26,7 @@ idénticos (lo comprueba la CI); los cambios nuevos se prueban primero en `beta/
 Autorizado por Antonio el 08/12/2026 («hazlo», alertas con acciones; de momento activas solo en `beta/`, mismo `panel.js`
 con `ALBETA`): «Marcar como visto» y «Revisado» llaman a `amj_admin_alerta_decidir` (queda anotado quién y cuándo) y se
 leen con `amj_admin_alertas_decididas`. «Llamar/WhatsApp» usa el teléfono que da `amj_admin_technicians` (solo administración).
+
+Ficha única de cliente (23/12/2026, AMJ-ARQ-001, maqueta validada por Antonio): «Clientes y contratos» lee `amj_admin_ficha_clientes`.
+Solo consulta. Si el servidor aún no tiene esa función, la sección sigue mostrando los inmuebles y sus órdenes como antes.
+Qué falta o no coincide lo decide el servidor con la misma regla que la vigilancia; el Panel solo lo muestra. Prueba: `tests/ficha-cliente.py`.

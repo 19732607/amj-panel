@@ -41,7 +41,7 @@ const exigeEntorno=()=>{ if(!ENT) throw new Error(ENT_ERR||'Entorno todavía sin
 const sesionDeEnsayoValida=tok=>{ if(!ENSAYO||(ENT&&ENT.dobles)) return true; try{ return JSON.parse(atob(tok.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).iss==='https://'+REF_PRUEBAS+'.supabase.co/auth/v1' }catch(e){ return false } };
 const TZ='Europe/Madrid', POLL=15000, PAGE=100, MAXPAGES=200, STORE='amj.panel.session'+(ENSAYO?'.ensayo':'');
 const $=id=>document.getElementById(id);
-let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', payChannel='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
+let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', payChannel='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, FC, FCE=false, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
 
 /* ---------- sesión ---------- */
 function storage(){ try{ return localStorage.getItem(STORE)?localStorage:sessionStorage }catch(e){ return null } }
@@ -603,6 +603,7 @@ async function load(){
     }
     WARN=complete?'':'ATENCIÓN: hay más de '+(MAXPAGES*PAGE)+' órdenes y el panel no las ha cargado todas. Las cifras están incompletas: avisa a soporte.';
     if(sec==='clientes'||CP===null){ try{ CP=await rpc('amj_client_properties',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
+    if(sec==='clientes'||FC===undefined){ try{ const f=await rpc('amj_admin_ficha_clientes',{}); FC=Array.isArray(f)?f:null; FCE=false }catch(e){ if(e.message==='ACCESS_DENIED') throw e; FCE=e.status!==404; if(!FC) FC=null } }
     let sentQuotes=[];
     try{ sentQuotes=await rpc('amj_quotes_inbox',{p_status:'sent',p_limit:500}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     const awaitingQuoteApproval=new Set(sentQuotes.filter(q=>q.kind==='initial'&&q.status==='sent').map(q=>q.order_id));
@@ -3006,7 +3007,8 @@ function alItems(){
     if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
     else if(k.startsWith('hilo_material_sin_decidir')) out.push({...base,g:'Dinero',n:'d',tipo:'Material sin decidir',titulo:k.replace('hilo_material_sin_decidir:',''),acc:['materiales','abrir']});
     else if(k.startsWith('hilo_asumido:')) out.push({...base,g:'Dinero',n:'i',tipo:'Informativo',titulo:(a.detalle||'').split(':')[0],acc:['visto']});
-    else if(k.startsWith('contrato_vence')) out.push({...base,g:'Dinero',n:'d',tipo:'Contrato que vence',titulo:k.replace('contrato_vence:',''),acc:['finance','claude']});
+    else if(k.startsWith('contrato_ficha:')) out.push({...base,g:'Dinero',n:'d',tipo:'Datos de cliente que no coinciden',titulo:k.replace('contrato_ficha:',''),cli:k.replace('contrato_ficha:',''),acc:['cliente','claude']});
+    else if(k.startsWith('contrato_vence')) out.push({...base,g:'Dinero',n:'d',tipo:'Contrato que vence',titulo:k.replace('contrato_vence:',''),cli:k.replace('contrato_vence:',''),acc:['cliente','finance','claude']});
     else if(k.startsWith('factura_')) out.push({...base,g:'Dinero',n:'d',tipo:'Factura de técnico',titulo:(a.detalle||'').slice(0,60),acc:['pagos','claude']});
     else if(/^hilo_|^informe_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Cierres e informes',titulo:(a.detalle||'').split(':')[0],acc:[k.startsWith('informe_')?'informes':'finance','abrir','claude']});
     else if(o) out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso de orden',titulo:'AMJ-'+o.ref,acc:['abrir','reasignar','claude']});
@@ -3026,6 +3028,7 @@ const AL_ACC={
   materiales:['Decidir en Materiales y tickets','Autorizar o rechazar el importe',true],
   visto:['👁 Marcar como visto','Queda anotado quién y cuándo',true],
   revisado:['✓ Revisado, es correcto','Queda anotado; no vuelve a salir',true],
+  cliente:['Abrir la ficha del cliente','Contrato, cuota, cupo y pisos',true],
   finance:['Abrir FINANCE por cliente','Cuotas, extras y cierres',false],
   pagos:['Abrir Pagos a técnicos','',false],
   informes:['Abrir Informes','',false],
@@ -3038,6 +3041,7 @@ async function alDo(it,a){
   if(a==='reasignar'&&o){ if(window.AMJGestion) window.AMJGestion.asignar({id:o.id,reference:o.ref,revision:null},()=>{ const m=document.getElementById('gx'); if(m) m.hidden=true; load() }); else alMsg='La gestión de órdenes aún no ha cargado. Recarga la página.'; }
   if(a==='abrir'&&o) openDr(o);
   if(a==='materiales') alGo('materiales');
+  if(a==='cliente'){ pestanasClientes.elegir?.('clientes',it.cli); alGo('clientes') }
   if(a==='finance') alGo('ingresos');
   if(a==='pagos') alGo('pagos');
   if(a==='informes') alGo('informes');
@@ -3078,6 +3082,54 @@ function alertasAcc(){
     src('Pulsa una alerta para ver qué pasa y resolverla desde aquí. Cuando se resuelve, desaparece de la lista.'),wrap];
 }
 
+/* ---------- ficha única de cliente (23/12/2026, AMJ-ARQ-001 paso 1: solo consulta) ----------
+   Una sola lectura (amj_admin_ficha_clientes) con lo que usan las demás áreas. Qué falta o no coincide lo decide el servidor
+   con la misma regla que la vigilancia (F.control); aquí solo se muestra. FC: undefined = sin leer, null = el servidor aún no la tiene. */
+const FC_AREAS={'Operación':'ordenes','Informes':'informes','FINANCE':'ingresos','KPI':'kpi','Vigilancia':'alertas','Materiales':'materiales','Comercial':null};
+const fcFecha=s=>s?String(s).slice(0,10).split('-').reverse().join('/'):null;
+const fcEur=v=>v==null?null:(Number.isInteger(Number(v))?Number(v).toLocaleString('es-ES',{useGrouping:'always'})+' €':eur(v));
+const fcHoras=v=>v==null?null:String(v).replace('.',',')+(Number(v)===1?' hora':' horas');
+const FC_CAD={semanal:'Semanal',quincenal:'Quincenal',mensual:'Mensual',cierre27:'Cierre del día 27'};
+function fcBloques(F){
+  const c=F.contrato,f=F.facturacion,s=F.servicio,t=F.tarifas,i=F.informes,a=t.adicionales||{},cfT=c.cuotas_finance||[], cf=cfT.filter(x=>!x.desde||x.desde<=todayStr()), prox=cfT.filter(x=>x.desde&&x.desde>todayStr()),na=k=>(F.no_aplica||[]).includes(k);
+  const cuota=c.cuota!=null?fcEur(c.cuota):cf.length?cf.map(x=>fcEur(x.importe)+' '+x.concepto.split(' · ').pop()).join(' + '):null;
+  const cont=[['contrato_inicio','Inicio',fcFecha(c.inicio)],['contrato_fin','Fin',fcFecha(c.fin)],['cuota_mensual','Cuota mensual',cuota,[cuota?'Sin IVA':'',...prox.map(x=>'Desde el '+fcFecha(x.desde)+': '+fcEur(x.importe)+' '+x.concepto.split(' · ').pop())].filter(Boolean).join(' · ')],
+    ['','Periodo de la cuota',c.mes_natural===true?'Mes natural':f.dia_cierre?'Del '+(f.dia_cierre+1)+' al '+f.dia_cierre:null],
+    ['','Límite de compras sin permiso',c.limite_compras!=null?fcEur(c.limite_compras)+' al mes':'Sin límite apuntado',c.limite_compras!=null&&f.sociedades.length>1?'Entre las '+f.sociedades.length+' sociedades':'']];
+  const soc=f.por_sociedad&&f.sociedades.length?f.sociedades.map(x=>['',(x.nif===f.nif?'Cuota y materiales de ':'Materiales de ')+x.pisos+(x.pisos===1?' piso':' pisos'),x.nombre||x.nif,x.nombre?x.nif:'']):[['','Sociedad',f.razon_social,f.nif]];
+  const fac=[...soc,['','Domicilio',f.domicilio,f.por_sociedad?f.razon_social:''],...(f.dia_cierre?[['','Cierre de factura','Día '+f.dia_cierre]]:[]),...(f.dia_emision?[['','Emisión de factura','Día '+f.dia_emision]]:[]),['','Forma de pago',f.pago]];
+  const ser=[['cupo_mensual','Avisos al mes',s.cupo!=null?String(s.cupo):na('cupo_mensual')?'Sin cupo':null],['plazo_llegada_horas','Llegada en visitas ordinarias',s.llegada_horas!=null?fcHoras(s.llegada_horas):na('plazo_llegada_horas')?'Sin hora fija':null],
+    ['plazo_urgencia_horas','Plazo de urgencia',fcHoras(s.urgencia_horas)],['','Horario',s.hora_inicio&&s.hora_fin?'De '+s.hora_inicio+' a '+s.hora_fin:null],['festivos','Festivos',s.festivos]];
+  const tar=[...(a.bloque!=null?[['','Bloque de ampliación',fcEur(a.bloque),(a.avisos_bloque||'—')+' avisos y '+(a.horas_bloque||'—')+' horas']]:[]),
+    ['tarifa_hora_bloque',a.bloque!=null?'Hora que excede el bloque':'Hora de bloque',fcEur(t.hora_bloque)],['tarifa_hora_fuera_horario','Hora fuera de horario',fcEur(t.hora_fuera_horario)],
+    ...(a.hora_urgente!=null?[['','Asistencia urgente',(a.salida!=null?fcEur(a.salida)+' por salida + ':'')+fcEur(a.hora_urgente)+' la hora']]:[]),...(a.llaves!=null?[['','Llaves de noche o fin de semana',fcEur(a.llaves)+' + la copia']]:[])];
+  const inf=[['correos_informe','Informes a',(i.correos||[]).join(', ')||null],['calendario_informes','Calendario de informes',[...new Set((i.calendario||[]).map(x=>FC_CAD[x.cadencia]||x.cadencia))].join(' · ')||null],['aviso_camino','Aviso «técnico en camino»',i.camino]];
+  return [['Contrato y cuota',['Operación','Informes','FINANCE','Vigilancia'],cont],['Sociedades y facturación',['FINANCE','Comercial'],fac],['Servicio y cupo',['Operación','Informes','KPI'],ser],
+    ['Tarifas fuera de cuota',['FINANCE','Informes','KPI'],tar],['Informes y avisos',['Informes','Vigilancia'],inf]].map(([titulo,areas,filas])=>({titulo,areas,filas:filas.map(([dato,rotulo,valor,nota])=>({dato,rotulo,valor:valor||null,nota:nota||''}))}));
+}
+function fcIr(area,codigo){ const s=FC_AREAS[area]; if(!s) return; if(s==='ingresos') pestanasClientes.elegir?.('ingresos',codigo); alGo(s) }
+function fichaCliente(F){
+  const ctl=F.control||[], n=t=>ctl.filter(x=>x.tipo===t).length, cab=el('section','card fccab'), h=el('div','fch');
+  h.append(el('h2',null,F.nombre),el('span','fcm',F.ciudad||''));
+  const falta=n('falta'),rev=n('revisar'),con=n('contradice');
+  if(con) h.append(badge(con===1?'1 dato no coincide':con+' datos no coinciden','fcno'));
+  if(falta) h.append(badge(falta===1?'Falta 1 dato':'Faltan '+falta+' datos','fcfa'));
+  if(rev) h.append(badge(rev+' por revisar','fcre'));
+  if(!ctl.length) h.append(badge('Ficha completa','fcok'));
+  cab.append(h);
+  const usados=new Set(), red=el('div','fcg');
+  const notas=(dato,cont)=>ctl.filter(x=>x.dato===dato&&x.tipo!=='falta').forEach(x=>cont.append(el('span',x.tipo==='contradice'?'fcn mal':'fcn re',x.detalle)));
+  fcBloques(F).forEach(b=>{ const c=el('section','card fcc'); c.append(el('h3',null,b.titulo));
+    const u=el('div','fcu','Lo usan: '); b.areas.forEach(a=>{ if(!FC_AREAS[a]){ u.append(el('span',null,a)); return } const k=el('button',null,a); k.type='button'; k.title='Abrir '+a; k.onclick=()=>fcIr(a,F.codigo); u.append(k) }); c.append(u);
+    b.filas.forEach(r=>{ const w=el('div','fcr'), v=el('span','fcv'); if(r.dato) usados.add(r.dato);
+      v.append(r.valor?el('b',null,r.valor):el('span','b fcfa','Sin dato')); if(r.nota) v.append(el('span','fcn',r.nota)); if(r.dato) notas(r.dato,v);
+      w.append(el('span','fcl',r.rotulo),v); c.append(w) });
+    red.append(c) });
+  /* Nada de lo que diga el control puede quedarse sin mostrar (pisos y cualquier dato futuro). */
+  const resto=ctl.filter(x=>!usados.has(x.dato)); resto.forEach(x=>{ const p=el('div',x.tipo==='contradice'?'fcn mal':'fcn re',x.detalle); cab.append(p) });
+  return [cab,red];
+}
+
 const SECS={
  hoy:['Hoy por zona',()=>{ const today=todayStr();
    const L=real().filter(o=>o.st!=='cancelled'&&(o.day===today||dayOf(o.ca)===today||dayOf(o.appt)===today||dayOf(o.sa)===today||dayOf(o.fa)===today||['on_way','in_progress'].includes(o.st)));
@@ -3095,7 +3147,7 @@ const SECS={
    return [kpis([[list.length,'técnicos aprobados'],[list.filter(t=>t.available).length,'disponibles ahora'],[list.reduce((a,t)=>a+Number(t.open_orders||0),0),'órdenes abiertas asignadas'],[R.filter(o=>o.st==='in_progress').length,'trabajando ahora']]),
      src('Técnicos aprobados en el servidor (sin cuentas de prueba ni de revisión de Google Play). Horas = cronómetro de la app en órdenes terminadas los últimos 30 días (sin los ajustes de horas que hace AMJ).'),
      card('Equipo',['Técnico','Estado','Abiertas','Trabajando ahora','Terminadas 30 días','Horas 30 días','Último trabajo'],rows,T?'No hay técnicos aprobados.':'Cargando…')] }],
- clientes:['Clientes e inmuebles',()=>{ const R=real().filter(o=>o.st!=='cancelled');
+ clientes:['Clientes y contratos',()=>{ const R=real().filter(o=>o.st!=='cancelled');
    const city=v=>{ v=(v||'').trim(); return v?v.toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase()):'(sin ciudad)' };
    const G={}, idx={}, grpOf=(cl,ci)=>{ const k=cl+'|'+ci; return G[k]=G[k]||{cl,ci,props:{}} };
    (CP||[]).forEach(a=>{ const code=a.client_code+'-'+a.code, ci=city(a.locality); const p={code,ad:a.address||'',ci,L:[]}; grpOf(a.client_code,ci).props[code]=p; idx[clName(a.client_code)+'|'+code.toUpperCase()]=p });
@@ -3103,12 +3155,13 @@ const SECS={
      if(!p){ const ci=city(o.loc); p={code:o.piso||'',ad:o.piso?(o.ad||''):k,ci,L:[]}; grpOf(o.cl,ci).props[k]=p; idx[clave]=p }
      p.L.push(o) });
    const grupos=Object.values(G);
-   const codigos=[...new Set(grupos.map(g=>clName(g.cl)))].sort((a,b)=>a.localeCompare(b));
+   const codigos=[...new Set([...grupos.map(g=>clName(g.cl)),...(FC||[]).map(F=>F.codigo)])].sort((a,b)=>a.localeCompare(b));
    if(!codigos.length) return [el('div','empty',CP===null?'Cargando inmuebles…':'No hay clientes con inmuebles u órdenes.')];
-   return pestanasClientes.mostrar('clientes',codigos.map(codigo=>({codigo,nombre:codigo})),codigo=>{
+   return pestanasClientes.mostrar('clientes',codigos.map(codigo=>({codigo,nombre:(FC||[]).find(F=>F.codigo===codigo)?.nombre||codigo})),codigo=>{
      const seleccion=grupos.filter(g=>clName(g.cl)===codigo).sort((a,b)=>a.ci.localeCompare(b.ci));
      const pisos=seleccion.flatMap(g=>Object.values(g.props));
-     const out=[kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
+     const F=(FC||[]).find(x=>x.codigo===codigo);
+     const out=[...(F&&FCE?[src('No se ha podido actualizar la ficha: se muestra la última lectura.')]:[]),...(F?fichaCliente(F):[src(FCE?'No se ha podido leer la ficha de contrato. Se vuelve a intentar en unos segundos.':'Este cliente aún no tiene ficha de contrato en el servidor.')]),kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
      if(CP===null) out.push(src('Cargando el catálogo de inmuebles…'));
      seleccion.forEach(g=>{
      const P_=Object.values(g.props), conOrd=P_.filter(p=>p.L.length).length;
@@ -3523,7 +3576,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco','pagos'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
