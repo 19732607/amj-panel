@@ -29,7 +29,7 @@
   const ERRORES = {
     INVALID_SERVICE: 'Elige un servicio.', INCIDENT_DESCRIPTION_REQUIRED: 'Describe la incidencia (al menos 5 caracteres).',
     SCHEDULE_REQUIRED: 'Elige fecha y una hora en punto o y media.', HELP_PROPERTY_NOT_FOUND: 'Ese piso no está en el catálogo del cliente.',
-    OUTSIDE_CONTRACT_DATES: 'La fecha está fuera del contrato de HELPHOUSING. Míralo en su ficha, en «Clientes y contratos».',
+    OUTSIDE_CONTRACT_DATES: 'La fecha está fuera del contrato del cliente. Míralo en su ficha, en «Clientes y contratos».',
     HELP_PROPERTY_PENDING_OPENING: 'Piso pendiente de apertura o de baja: actívalo antes en su ficha, en «Clientes y contratos».',
     PISO_DE_BAJA: 'El piso de esta orden está de baja: no se puede reasignar. Reactívalo antes en «Clientes y contratos».',
     PISO_CAMBIO_DIRECCION: 'El piso ha cambiado de dirección desde esta orden: no se puede reasignar. Crea una orden nueva.',
@@ -125,6 +125,8 @@
     const c = modal('Nueva orden');
     const evento = uuid();
     const cli = E('select', {}, CLIENTES.map(([v, t]) => E('option', { value: v, text: t })));
+    /* Los clientes añadidos en «Clientes y contratos» se suman solos; si la lectura falla, quedan los de siempre. */
+    llamar('amj_admin_ficha_clientes', {}).then((l) => (l || []).filter((x) => x.prefijo && !CLIENTES.some(([v]) => v === x.prefijo)).forEach((x) => cli.append(E('option', { value: x.prefijo, text: x.nombre })))).catch(() => {});
     const piso = E('select', {}, E('option', { value: '', text: 'Cargando pisos…' }));
     const serv = E('select', {}, E('option', { value: '', text: 'Elige servicio' }), SERVICIOS.map((s) => E('option', { value: s, text: s })));
     const desc = E('textarea', { placeholder: 'Qué pasa, dónde y cualquier detalle útil para el técnico' });
