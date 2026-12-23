@@ -36,6 +36,7 @@
     BCN_CONTRACT_NOT_IN_FORCE: 'El servicio de Barcelona debe estar vigente hoy y en la fecha solicitada.',
     BCN_ASSET_BILLING_MISMATCH: 'Revisa el piso de Barcelona y su sociedad de facturación en el catálogo.',
     SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'Esta orden ya se creó con otros datos. Cierra y vuelve a abrir «Nueva orden».',
+    DIRECCION_DE_CLIENTE: 'Esa dirección es el código de un piso de cliente. Elige «Cliente con contrato».', DIRECCION_REQUERIDA: 'Escribe la dirección y la localidad.', CONTACTO_REQUERIDO: 'Revisa el nombre y el teléfono.',
     ACCESS_DENIED: 'Tu sesión no es de administrador o ha caducado. Vuelve a entrar.', STALE_REVISION: 'La orden ha cambiado mientras la mirabas. Actualiza la lista.',
   };
   const msg = (e) => { const t = String((e && e.message) || e || ''); const k = Object.keys(ERRORES).find((x) => t.includes(x)); return k ? ERRORES[k] : (t || 'No se ha podido completar.'); };
@@ -127,6 +128,9 @@
     const cli = E('select', {}, CLIENTES.map(([v, t]) => E('option', { value: v, text: t })));
     /* Los clientes añadidos en «Clientes y contratos» se suman solos; si la lectura falla, quedan los de siempre. */
     llamar('amj_admin_ficha_clientes', {}).then((l) => (l || []).filter((x) => x.prefijo && !CLIENTES.some(([v]) => v === x.prefijo)).forEach((x) => cli.append(E('option', { value: x.prefijo, text: x.nombre })))).catch(() => {});
+    /* AMJ-ARQ-005: para quién es la orden. La elección aparece cuando el servidor ya la admite; si no, todo sigue como antes. */
+    const para = E('select', {}, [['contrato', 'Cliente con contrato'], ['particular', 'Particular'], ['interna', 'Interna de AMJ']].map(([v, t]) => E('option', { value: v, text: t })));
+    const T = (m, ph) => E('input', { maxlength: m, placeholder: ph || '' }), nombre = T(120), telefono = T(20), calle = T(300, 'Calle, número y puerta'), localidad = T(160); telefono.type = 'tel';
     const piso = E('select', {}, E('option', { value: '', text: 'Cargando pisos…' }));
     const serv = E('select', {}, E('option', { value: '', text: 'Elige servicio' }), SERVICIOS.map((s) => E('option', { value: s, text: s })));
     const desc = E('textarea', { placeholder: 'Qué pasa, dónde y cualquier detalle útil para el técnico' });
@@ -149,11 +153,12 @@
     }
     cli.onchange = cargarPisos; cargarPisos();
     crear.onclick = async () => {
-      estado.className = 'nota'; const falta = !piso.value ? 'Elige el piso.' : !serv.value ? 'Elige el servicio.' : desc.value.trim().length < 5 ? 'Describe la incidencia (al menos 5 caracteres).' : !fecha.value ? 'Elige la fecha.' : '';
+      estado.className = 'nota'; const libre = para.value !== 'contrato'; const falta = !libre && !piso.value ? 'Elige el piso.' : para.value === 'particular' && (nombre.value.trim().length < 2 || telefono.value.replace(/\D/g, '').length < 9) ? 'Escribe el nombre y el teléfono de la persona.' : libre && (calle.value.trim().length < 8 || localidad.value.trim().length < 2) ? 'Escribe la dirección y la localidad.' : !serv.value ? 'Elige el servicio.' : desc.value.trim().length < 5 ? 'Describe la incidencia (al menos 5 caracteres).' : !fecha.value ? 'Elige la fecha.' : '';
       if (falta) { estado.className = 'err'; estado.textContent = falta; return; }
       crear.disabled = true; estado.textContent = 'Creando la orden…';
       try {
-        const r = await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
+        const r = libre ? await llamar('amj_admin_crear_orden_libre', { p_event: evento, p_clase: para.value, p_servicio: serv.value, p_descripcion: desc.value.trim(), p_fecha: fecha.value, p_hora: hora.value, p_direccion: calle.value.trim(), p_localidad: localidad.value.trim(),
+          p_nombre: nombre.value.trim(), p_telefono: telefono.value.trim(), p_acceso: acceso.value.trim(), p_prueba: prueba.checked }) : await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
           p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
         let textoFotos = '';
         if (fotos.files.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, fotos.files, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
@@ -166,7 +171,11 @@
         /* el Panel refresca la lista solo cada 15 s */
       } catch (e) { estado.className = 'err'; estado.textContent = msg(e); crear.disabled = false; }
     };
-    c.append(campo('Cliente', cli), campo('Piso', piso), campo('Servicio', serv), campo('Incidencia', desc),
+    const cPara = campo('Para quién es', para), deContrato = [campo('Cliente', cli), campo('Piso o lugar', piso)], persona = E('div', { class: 'fila' }, campo('Nombre', nombre), campo('Teléfono', telefono)), sitio = E('div', { class: 'fila' }, campo('Dirección', calle), campo('Localidad', localidad)), nPara = E('div', { class: 'nota', style: 'margin-bottom:10px' });
+    const elegido = () => { const v = para.value; deContrato.forEach((x) => { x.style.display = v === 'contrato' ? '' : 'none'; }); persona.style.display = v === 'particular' ? '' : 'none'; sitio.style.display = v === 'contrato' ? 'none' : '';
+      nPara.textContent = v === 'contrato' ? 'Cuenta en su cupo y sale en su informe.' : v === 'particular' ? 'No gasta cupo de ningún cliente. En FINANCE sale en «Particulares».' : 'No gasta cupo ni sale en ningún informe. El técnico cobra como siempre.'; };
+    para.onchange = elegido; elegido(); cPara.style.display = nPara.style.display = 'none'; llamar('amj_admin_ordenes_cliente', {}).then(() => { cPara.style.display = nPara.style.display = ''; }).catch(() => {});
+    c.append(cPara, nPara, ...deContrato, persona, sitio, campo('Servicio', serv), campo('Incidencia', desc),
       E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
       campo('Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos),
       E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),

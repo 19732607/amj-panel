@@ -562,17 +562,20 @@ function spPayLabel(x){
   if(x.rate_version_id==null)return 'Spotahome · sin tarifa asignada';
   return 'Spotahome · '+(x.client_scope==='SPOTAHOME'?'':'histórica · ')+(x.hourly_net==null?'base sin dato':eur(Number(x.hourly_net))+'/h + IVA');
 }
+/* AMJ-ARQ-005: órdenes cuyo cliente no se lee en su texto (particulares, internas, sin cliente y corregidas). Sin esa función en el servidor, todo sigue como antes. */
+let OCM={}; const OC_NOM={particular:'Particulares',interna:'Interna de AMJ',sin_cliente:'Sin cliente'};
 function normalize(rows){
   const clients=catalogCodes();
   return rows.map(r=>{
     const ds=(r.description||'').replace(/\s+/g,' ').trim(); const i=ds.indexOf(' | ');
-    const piso=i>0?ds.slice(0,i):''; const work=i>0?ds.slice(i+3):ds;
-    const pre=piso.split('-')[0].toUpperCase(); const cl=clients.has(pre)?pre:(r.customer_name||'Otro');
+    let piso=i>0?ds.slice(0,i):'', work=i>0?ds.slice(i+3):ds;
+    const pre=piso.split('-')[0].toUpperCase(), oc=OCM[r.id]; let cl=clients.has(pre)?pre:(r.customer_name||'Otro');
+    if(oc){ if(!/^AMJ[\s-]*(PARTICULAR|INTERNA)$/i.test(piso)) work=ds; piso=oc.clase==='contrato'?oc.prefijo+'-'+oc.piso:''; cl=oc.clase==='contrato'?oc.prefijo:OC_NOM[oc.clase] }
     const appt=r.confirmed_time||r.proposed_time||(r.preferred_date&&r.preferred_time?r.preferred_date+'T'+r.preferred_time+':00':null);
     const min=r.started_at&&r.finished_at?Math.round((new Date(r.finished_at)-new Date(r.started_at))/60000):null;
     const test=TEST.has(r.id)||/PRUEBA|NO EJECUTAR|prueba autom/i.test(ds)||/^calle de prueba/i.test(r.address||'')||/prueba|NO ASIGNAR/i.test(r.technician_name||'');
     return {id:r.id,ref:r.reference,rev:r.revision,st:r.status,sv:r.service||'',piso,work,ad:r.address||'',loc:r.locality||'',ct:r.confirmed_time,appt,
-      ca:r.created_at,sa:r.started_at,fa:r.finished_at,tc:r.technician_name||'',tid:r.technician_id||'',cust:r.customer_name||'',cl,min,test,report:r.report||'',spotahome:r.spotahome_compensation??null,
+      ca:r.created_at,sa:r.started_at,fa:r.finished_at,tc:r.technician_name||'',tid:r.technician_id||'',cust:r.customer_name||'',cl,oc,min,test,report:r.report||'',spotahome:r.spotahome_compensation??null,
       day:dayOf(r.confirmed_time||r.created_at)};
   });
 }
@@ -607,6 +610,7 @@ async function load(){
     let sentQuotes=[];
     try{ sentQuotes=await rpc('amj_quotes_inbox',{p_status:'sent',p_limit:500}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     const awaitingQuoteApproval=new Set(sentQuotes.filter(q=>q.kind==='initial'&&q.status==='sent').map(q=>q.order_id));
+    try{ OCM=Object.fromEntries((await rpc('amj_admin_ordenes_cliente',{})||[]).map(x=>[x.id,x])) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) OCM={} }
     const fresh=normalize(all), changed=new Set();
     for(const order of fresh){
       if(order.st==='on_way'&&awaitingQuoteApproval.has(order.id)) order.st='quote_sent';
@@ -694,6 +698,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   const c=el('div','dc');
   [['Estado',(STATUS[o.st]||[o.st])[0]],['Cliente',clName(o.cl)||o.cust||'—'],['Servicio',o.sv],['Dirección',o.ad],['Técnico',o.tc||'Sin asignar'],['Creada',fmtT(o.ca)],['Cita',fmtT(o.appt)],['Inicio',fmtT(o.sa)],['Fin',fmtT(o.fa)],['Tiempo de trabajo',dur(o.min)]]
    .forEach(([k,v])=>{ const r=el('div','row'); r.append(el('span',null,k),el('span',null,v)); c.append(r) });
+  if(o.oc) c.append(ocBloque(o));
   if(o.tags.length){ const tg=el('div','tags'); tg.style.marginTop='12px'; o.tags.forEach(([k,l])=>tg.append(el('span','tag tg-'+k,l))); c.append(tg) }
   if(o.report){ const r=el('div','note'); r.style.whiteSpace='pre-wrap'; r.textContent='Informe del técnico:\n'+o.report; c.append(r) }
   if(o.spotahome?.origin==='SPOTAHOME')c.append(card('Remuneración del técnico · Spotahome',['Concepto','Dato'],spCompRows(o.spotahome)));
@@ -705,6 +710,23 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   }else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
   if(!o.test&&!LOCAL)c.append(finExpedienteReal(Number(o.ref)));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
+/* ¿De quién es la orden? El servidor enseña qué cambia antes de guardar; con historial y deshacer. */
+const ocAbre=id=>()=>{ const o=O.find(x=>x.id===id); if(o) openDr(o) }, ocNoToca='No se toca: el pago al técnico, las horas, las fotos, el informe del técnico ni las facturas emitidas.';
+function ocBloque(o){ const w=el('section','card fcc'), x=o.oc; w.style.marginTop='12px'; const sin=x.clase==='sin_cliente';
+  w.append(el('h3',null,sin?'Esta orden no tiene cliente':'De quién es: '+(x.clase==='contrato'?clName(x.prefijo)+' · '+o.piso:x.clase==='particular'?'Particular':'Interna de AMJ')));
+  if(sin) w.append(el('p','fcm','No cuenta en ningún cupo ni sale en ningún informe.'));
+  if(x.corregible){ const b=el('button',sin?'go':'fcb',sin?'Elegir de quién es':'Cambiar de quién es'); b.type='button'; b.onclick=()=>ocAbrir(o); w.append(b) }
+  let vivo=true; (x.historial||[]).forEach(h=>{ const f=el('div','fcr'), t=el('div','fch1'); t.append(el('b',null,h.antes+' → '+h.despues),el('span','fcn',h.por+' · '+fmtT(h.en)+' · '+h.soporte)); f.append(t);
+    if(h.deshecho_en) t.append(el('span','fcn re','Deshecho el '+fmtT(h.deshecho_en))); else if(vivo){ vivo=false; const b=el('button','fcb','Deshacer'); b.type='button'; b.onclick=()=>fcVentana({titulo:'Deshacer: de quién es AMJ-'+o.ref,cliente:o.work,actual:h.despues,campos:()=>{},valor:()=>({}),noToca:ocNoToca,rotuloTexto:'Motivo',ayudaTexto:'Por qué lo deshaces',minTexto:5,boton:'Deshacer cambio',alGuardar:ocAbre(o.id),pedir:(v,g,r,m)=>rpcW('amj_admin_orden_cliente_deshacer',{p_id:h.id,p_motivo:m,p_guardar:g,p_revision:r})}); f.append(b) } w.append(f) });
+  return w }
+function ocAbrir(o){ const id=nuevoId(), L=(FC||[]).filter(F=>F.prefijo&&(F.pisos||[]).length); let cl,cli,pi,w1,w2;
+  const elige=(c,t,ops)=>{ const l=el('label','fcdl',t), s=el('select'); s.append(...ops.map(([v,n])=>{ const x=el('option',null,n); x.value=v; return x })); l.append(s); c.append(l); return [s,l] };
+  const pisos=()=>{ const F=L.find(x=>x.prefijo===cli.value); pi.replaceChildren(...[['','Elige el piso']].concat((F?F.pisos:[]).filter(p=>p.estado!=='baja'&&p.estado!=='pendiente').sort((a,b)=>a.codigo.localeCompare(b.codigo)).map(p=>[p.codigo,p.codigo+' · '+p.direccion])).map(([v,n])=>{ const x=el('option',null,n); x.value=v; return x })) };
+  return fcVentana({titulo:'¿De quién es AMJ-'+o.ref+'?',cliente:o.work+' · '+o.ad,actual:o.oc.clase==='sin_cliente'?'Sin cliente':OC_NOM[o.oc.clase],
+    campos:c=>{ [cl]=elige(c,'Para quién es',[['contrato','Cliente con contrato'],['particular','Particular'],['interna','Interna de AMJ']].filter(([v])=>v!==o.oc.clase)); [cli,w1]=elige(c,'Cliente',[['','Elige el cliente']].concat(L.map(F=>[F.prefijo,F.nombre]))); [pi,w2]=elige(c,'Piso o lugar',[]); pisos();
+      cli.addEventListener('input',pisos); cl.addEventListener('input',()=>{ w1.style.display=w2.style.display=cl.value==='contrato'?'':'none' }) },
+    valor:()=>cl.value!=='contrato'?{clase:cl.value}:cli.value&&pi.value?{clase:'contrato',cliente:cli.value,piso:pi.value}:null,pista:'Elige el cliente y el piso para ver qué cambia en cada área.',noToca:ocNoToca,
+    rotuloTexto:'Por qué',ayudaTexto:'Por ejemplo: visita a la oficina del cliente',minTexto:3,boton:'Guardar',alGuardar:ocAbre(o.id),pedir:(v,g,r,t)=>rpcW('amj_admin_orden_cliente',{p_id:id,p_orden:o.id,p_clase:v.clase,p_cliente:v.cliente||null,p_piso:v.piso||null,p_soporte:t,p_guardar:g,p_revision:r})}) }
 function closeDr(){ $('dr').classList.remove('open'); $('sh').classList.remove('on'); drId=null }
 
 /* ---------- ficha de la orden: fotos, materiales con tickets y pago al técnico ----------
@@ -3004,7 +3026,8 @@ function alItems(){
   const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
   (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
-    if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
+    if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
+    else if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
     else if(k.startsWith('hilo_material_sin_decidir')) out.push({...base,g:'Dinero',n:'d',tipo:'Material sin decidir',titulo:k.replace('hilo_material_sin_decidir:',''),acc:['materiales','abrir']});
     else if(k.startsWith('hilo_asumido:')) out.push({...base,g:'Dinero',n:'i',tipo:'Informativo',titulo:(a.detalle||'').split(':')[0],acc:['visto']});
     else if(k.startsWith('contrato_ficha:')) out.push({...base,g:'Dinero',n:'d',tipo:'Datos de cliente que no coinciden',titulo:k.replace('contrato_ficha:',''),cli:k.replace('contrato_ficha:',''),acc:['cliente','claude']});
@@ -3021,6 +3044,7 @@ function alItems(){
   return out;
 }
 const AL_ACC={
+  dueno:['Elegir de quién es','Cliente, particular o interna; ves qué cambia antes de guardar',true],
   llamar:['📞 Llamar al técnico','En el iPhone llama directo; en el Mac, a través del iPhone',true],
   whatsapp:['💬 WhatsApp al técnico','Abre el chat con el técnico',false],
   reasignar:['🔁 Asignar o cambiar técnico','Elige técnico; le llega el aviso en la app',true],
@@ -3040,6 +3064,7 @@ async function alDo(it,a){
   if(a==='whatsapp'){ const t=alTel(o).replace(/^\+/,''); if(t) window.open('https://wa.me/'+(t.length===9?'34'+t:t),'_blank','noopener'); else alMsg='Este técnico no tiene teléfono en su ficha.'; }
   if(a==='reasignar'&&o){ if(window.AMJGestion) window.AMJGestion.asignar({id:o.id,reference:o.ref,revision:null},()=>{ const m=document.getElementById('gx'); if(m) m.hidden=true; load() }); else alMsg='La gestión de órdenes aún no ha cargado. Recarga la página.'; }
   if(a==='abrir'&&o) openDr(o);
+  if(a==='dueno'&&o){ ocAbrir(o); return }
   if(a==='materiales') alGo('materiales');
   if(a==='cliente'){ pestanasClientes.elegir?.('clientes',it.cli); alGo('clientes') }
   if(a==='finance') alGo('ingresos');
@@ -3145,6 +3170,7 @@ const FC_ERR={SIN_CAMBIOS:'Es el mismo valor que ya tiene.',CAMBIA_HISTORICO:'No
   CAMBIADO_DESPUES:'Este dato se ha vuelto a cambiar después. Deshaz primero el cambio más reciente.',YA_DESHECHO:'Este cambio ya está deshecho.',CALENDARIO_EN_USO:'Este cliente ya tiene informes programados.',ACCESS_DENIED:'Esta cuenta no es de administración.',CAMBIO_DATOS:'Faltan datos.',
   CODIGO_REPETIDO:'Ese código ya existe en AMJ. Añade o cambia algo para distinguirlo.',CODIGO_NO_VALIDO:'El código lleva letras, el número del portal y, si hace falta, _ y el piso. En HELPHOUSING Valencia, detrás de _ solo números.',DIRECCION_NO_VALIDA:'Revisa la dirección y el código postal.',CIUDAD_NO_VALIDA:'Los pisos de este cliente son de Barcelona.',SOCIEDAD_NO_VALIDA:'Esa sociedad no es de este cliente.',PISO_NO_ENCONTRADO:'Ese piso ya no está en la lista. Recarga el Panel.',
   PISO_CON_ORDENES_ABIERTAS:'Este piso tiene una orden sin cerrar. Ciérrala antes: su dirección y su estado los usan el técnico y su pago.',PISO_CON_PRESUPUESTO:'Hay un presupuesto en marcha para este piso. Ciérralo antes de cambiarlo.',PISO_CON_HISTORIA:'Este piso ya tiene órdenes o presupuestos: no se puede quitar. Dalo de baja.',CLIENTE_SIN_PISOS:'Este cliente todavía no admite pisos desde el Panel.',CLIENTE_NO_ENCONTRADO:'No se encuentra el cliente.',
+  ORDEN_CON_CLIENTE:'Esta orden ya tiene cliente. Recarga el Panel.',ORDEN_NO_CORREGIBLE:'Esta orden no se corrige desde aquí: entró a nombre de la persona que la pidió.',ORDEN_PRUEBA:'Es una orden de prueba: solo puede quedar como interna de AMJ.',INFORME_YA_ENVIADO:'El informe de ese periodo ya se envió al cliente. No se puede cambiar desde aquí.',ORDEN_CON_INGRESO:'Esta orden ya tiene un ingreso anotado en FINANCE. No se puede cambiar desde aquí.',OUTSIDE_CONTRACT_DATES:'La orden está fuera de las fechas del contrato de ese cliente.',PISO_DE_BAJA:'Ese piso está de baja o pendiente de apertura.',
   NOMBRE_NO_VALIDO:'Revisa el nombre y la ciudad.',CODIGO_CLIENTE_NO_VALIDO:'El código del cliente son de 3 a 10 letras, sin números, espacios ni acentos.',CODIGO_PALABRA:'Ese código es una palabra corriente y se confundiría con el texto de otros avisos. Elige uno propio del cliente.',CODIGO_EN_USO:'Ya hay órdenes cuyo texto empieza así. Elige otro código.',CLIENTE_REPETIDO:'Ya hay un cliente con ese nombre o ese código.',INICIO_NO_VALIDO:'La fecha de inicio no puede estar a más de un año.',FALTA_INICIO:'Para poner cuota o avisos hace falta la fecha de inicio.',HORARIO_NO_VALIDO:'Revisa el horario: el fin va después del inicio.',NIF_NO_VALIDO:'Revisa el NIF.',NIF_BLOQUEADO:'El NIF ya está puesto y no se cambia desde aquí.',CUOTA_YA_EXISTE:'Este cliente ya tiene una cuota en FINANCE.',FECHA_FUERA_DE_CONTRATO:'Esa fecha es posterior al fin del contrato.',CLIENTE_CON_HISTORIA:'Este cliente ya tiene pisos, órdenes, presupuestos, cuentas o facturas: no se puede quitar.'};
 const fcErr=e=>{ const m=String(e&&e.message||''); for(const k in FC_ERR) if(m.includes(k)) return FC_ERR[k]; return null };
 const fcCuotas=F=>(F.contrato.cuotas_finance||[]).filter(x=>x.id&&(!x.desde||x.desde<=todayStr()));
@@ -3340,7 +3366,9 @@ const SECS={
    }
    /* Control: ninguna orden con coste puede quedarse fuera de un cliente sin que se vea. */
    const conFicha=new Set(CL.map(C=>C.cod)), refCl={}; O.forEach(o=>{ refCl[Number(o.ref)]=o.test?null:clName(o.cl) });
-   const huerf=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]&&!conFicha.has(refCl[Number(x.reference)])&&Number(x.labor_total||0)+Number(x.materials_total||0)>0);
+   const fuera=(P||[]).filter(x=>x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&Object.values(OC_NOM).includes(refCl[Number(x.reference)])&&!conFicha.has(refCl[Number(x.reference)])&&Number(x.labor_total||0)+Number(x.materials_total||0)>0);
+   if(fuera.length){ const t=el('div','card'); t.append(el('h3',null,'Órdenes fuera de contrato')); Object.values(OC_NOM).forEach(n=>{ const l=fuera.filter(x=>refCl[Number(x.reference)]===n); if(l.length) t.append(el('div',null,n+': '+l.length+(l.length===1?' orden':' órdenes')+' · '+eur(finLaborSum(l))+' de mano de obra sin IVA'+(n==='Sin cliente'?' ('+l.map(x=>'AMJ-'+x.reference).join(', ')+'). Abre cada una y elige de quién es.':''))) }); out.push(t) }
+   const huerf=(P||[]).filter(x=>!Object.values(OC_NOM).includes(refCl[Number(x.reference)])&&x.finished_at&&!/prueba|NO ASIGNAR/i.test(x.technician||'')&&refCl[Number(x.reference)]&&!conFicha.has(refCl[Number(x.reference)])&&Number(x.labor_total||0)+Number(x.materials_total||0)>0);
    if(huerf.length){ const t=el('div','card'), m=el('div',null,'⚠ Hay '+huerf.length+' orden(es) con coste de técnicos de clientes sin ficha ('+[...new Set(huerf.map(x=>refCl[Number(x.reference)]))].join(', ')+'): '+eur(finLaborSum(huerf))+' de mano de obra sin IVA. Da de alta la ficha del cliente para que tenga su bloque.'); m.style.cssText='font-weight:600;color:var(--no,#b4232a)'; t.append(m); out.push(t) }
    if(!CL.length) out.push(el('div','empty','Todavía no hay ningún cliente con cuota, extras ni órdenes.'));
    return out }],
@@ -3551,7 +3579,7 @@ const SECS={
    const names={wait:'Sin técnico o rechazadas',long:'Horas largas',piso:'Varias órdenes en un piso el mismo día',dup:'Duplicadas'};
    const out=[kpis(Object.keys(names).map(k=>[(by[k]||[]).length,names[k].toLowerCase()])),src('Avisos calculados con las órdenes reales cargadas. No hay avisos por la hora de la cita (la hora es orientativa).')];
    /* 27/11/2026 · la vigilancia del servidor (asignaciones sin aceptar, borradores de factura parados, etc.) se ve aquí: el correo está apagado por decisión de Antonio */
-   out.push(Array.isArray(VIG)?card('Vigilancia del servidor',['Desde','Aviso'],VIG.map(a=>[fmtD(a.desde),a.detalle||a.clave]),'El servidor no tiene avisos abiertos.'):card('Vigilancia del servidor',['Aviso'],[],'No se ha podido leer la vigilancia del servidor. Recarga la página.'));
+   out.push(Array.isArray(VIG)?card('Vigilancia del servidor',['Desde','Aviso'],VIG.map(a=>{ const m=/AMJ-(\d+)/.exec(a.clave||''), o=m&&O.find(x=>String(x.ref)===m[1]), c=[fmtD(a.desde),a.detalle||a.clave]; return o?{cells:c,onclick:()=>openDr(o)}:c }),'El servidor no tiene avisos abiertos.'):card('Vigilancia del servidor',['Aviso'],[],'No se ha podido leer la vigilancia del servidor. Recarga la página.'));
    Object.keys(names).forEach(k=>{ if(by[k]) out.push(card(names[k],['Orden','Trabajo','Técnico','Aviso'],by[k].map(([o,l])=>({cells:['AMJ-'+o.ref+' · '+clName(o.cl),o.work,o.tc||'Sin asignar',l],onclick:()=>openDr(o)})))) });
    if(!A.length) out.push(card('Alertas de órdenes',['Orden'],[],'No hay alertas de órdenes ahora mismo.'));
    return out }]

@@ -32,3 +32,4 @@ Paso 2 (AMJ-ARQ-002): «Cambiar» y «Deshacer» usan `amj_admin_ficha_cambiar` 
 Si el servidor aún no tiene esa función, la sección sigue mostrando los inmuebles y sus órdenes como antes.
 Qué falta o no coincide lo decide el servidor con la misma regla que la vigilancia; el Panel solo lo muestra. Prueba: `tests/ficha-cliente.py`.
 Pisos (AMJ-ARQ-003): lista única `F.pisos` (servidor). Alta, cambio y baja con `amj_admin_piso_cambiar`; deshacer, con el mismo historial. Solo aparece si el servidor devuelve `estado` en cada piso. Prueba: `tests/pisos.py`.
+Orden siempre con cliente (AMJ-ARQ-005, maqueta validada por Antonio el 23/12/2026 a las 20:23): lee `amj_admin_ordenes_cliente`; corregir y deshacer con `amj_admin_orden_cliente` y `amj_admin_orden_cliente_deshacer`; «Nueva orden» para particular o interna con `amj_admin_crear_orden_libre`. Sin esas funciones en el servidor no aparece nada nuevo. Prueba: `tests/orden-con-cliente.py`.
