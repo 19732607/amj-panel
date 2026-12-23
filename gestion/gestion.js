@@ -35,7 +35,7 @@
     PISO_CAMBIO_DIRECCION: 'El piso ha cambiado de dirección desde esta orden: no se puede reasignar. Crea una orden nueva.',
     BCN_CONTRACT_NOT_IN_FORCE: 'El servicio de Barcelona debe estar vigente hoy y en la fecha solicitada.',
     BCN_ASSET_BILLING_MISMATCH: 'Revisa el piso de Barcelona y su sociedad de facturación en el catálogo.',
-    SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'Esta orden ya se creó con otros datos. Cierra y vuelve a abrir «Nueva orden».',
+    SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'La orden ya se creó con los datos que pusiste antes. Búscala en la lista antes de crear otra.',
     DIRECCION_DE_CLIENTE: 'Esa dirección es el código de un piso de cliente. Elige «Cliente con contrato».', DIRECCION_REQUERIDA: 'Escribe la dirección y la localidad.', CONTACTO_REQUERIDO: 'Revisa el nombre y el teléfono.',
     ACCESS_DENIED: 'Tu sesión no es de administrador o ha caducado. Vuelve a entrar.', STALE_REVISION: 'La orden ha cambiado mientras la mirabas. Actualiza la lista.',
   };

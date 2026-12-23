@@ -6,8 +6,8 @@ R = pathlib.Path(__file__).resolve().parent.parent; OUT = pathlib.Path(sys.argv[
 ns = {'__file__': str(R / 'tests/ficha-cliente.py')}; exec((R / 'tests/ficha-cliente.py').read_text().split('def prueba(')[0], ns); BASE = 'https://19732607.github.io/amj-panel/'
 orden = lambda i, ref, d, dir_, st='completed': dict(id=f'00000000-0000-4000-8000-0000000000{i:02d}', reference=ref, revision=3, status=st, service='Mantenimiento general', description=d, address=dir_, locality='Barcelona', customer_kind='company', customer_name='AMJ', technician_name='Técnico Ejemplo', technician_id='t1', created_at='2026-12-21T07:00:00Z', started_at='2026-12-21T08:20:00Z', finished_at='2026-12-21T08:39:00Z', preferred_date='2026-12-21', preferred_time='09:00', proposed_time=None, confirmed_time=None, report='')
 def prueba(b, ancho, cap):
-    O = [orden(1, 901, 'Recoger llaves en la OFICINA', 'Plaza Ejemplo 18'), orden(2, 902, 'AMJ-PARTICULAR | Grifo roto', 'Calle Mayor 3'), orden(3, 903, 'ENSO-W4 | Luz', 'Calle de Ensayo 4')]
-    OC = [dict(id=O[0]['id'], ref=901, clase='sin_cliente', prefijo=None, piso=None, corregible=True, historial=[]), dict(id=O[1]['id'], ref=902, clase='particular', prefijo=None, piso=None, corregible=True, historial=[])]
+    O = [orden(1, 901, 'Recoger llaves en la OFICINA', 'Plaza Ejemplo 18'), orden(2, 902, 'AMJ-PARTICULAR | Grifo roto', 'Calle Mayor 3'), orden(3, 903, 'ENSO-W4 | Luz', 'Calle de Ensayo 4'), orden(4, 904, 'HELP-H6_23 | Cortinas', 'Calle de Ensayo 6')]
+    OC = [dict(id=O[0]['id'], ref=901, clase='sin_cliente', prefijo=None, piso=None, corregible=True, historial=[]), dict(id=O[1]['id'], ref=902, clase='particular', prefijo=None, piso=None, corregible=True, contacto='Persona Ejemplo', historial=[]), dict(id=O[3]['id'], ref=904, clase='contrato', prefijo='HELP', piso='H6_23', corregible=False, historial=[])]
     F = copy.deepcopy(ns['FICHAS']); [x.update(historial=[], alta_clientes=True, pisos=[dict(codigo='PR18_OFI', direccion='Plaza Ejemplo 18, 2', localidad='Barcelona', estado='activo'), dict(codigo='VIE1', direccion='Vieja 1', localidad='Barcelona', estado='baja')]) for x in F]; P0 = next(x for x in F if x['prefijo'] == 'HELPBCN')
     VIG = [dict(clave='aviso_op_sin_cliente:AMJ-901', detalle='AMJ-901 · sin cliente: No tiene cliente', desde='2026-12-23T07:00:00Z', visto='2026-12-23T07:00:00Z')]; L, E, modo = [], [], {}
     cx = b.new_context(viewport=dict(width=ancho, height=900), service_workers='block'); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
@@ -39,7 +39,8 @@ def prueba(b, ancho, cap):
         p.wait_for_timeout(200)
     modo['viejo'] = 1; abre(''); assert 'Sin cliente' not in fila('AMJ-901').inner_text(), fila('AMJ-901').inner_text(); fila('AMJ-901').click(); assert dr.get_by_role('button', name='Elegir de quién es').count() == 0, 'sin servidor nuevo, todo como antes'; modo.clear()
     for base in ('beta/', ''):
-        abre(base); x = [fila(f'AMJ-90{k}').inner_text() for k in (1, 2, 3)]; assert 'Sin cliente' in x[0] and 'Particulares' in x[1] and 'AMJ-PARTICULAR' not in x[1] and 'ENSO' in x[2] and 'Particulares' not in x[2], x
+        abre(base); x = [fila(f'AMJ-90{k}').inner_text() for k in (1, 2, 3)]; assert 'Sin cliente' in x[0] and 'Particulares' in x[1] and 'AMJ-PARTICULAR' not in x[1] and 'ENSO' in x[2] and 'Particulares' not in x[2], x; y = fila('AMJ-904').inner_text(); assert 'Cortinas' in y and '| Cortinas' not in y, y
+        if not base: fila('AMJ-902').click(); p.wait_for_timeout(400); assert 'Persona Ejemplo' in dr.inner_text(); dr.get_by_role('button', name='Cerrar').click()
         abre(base, 'alertas'); t = p.locator('#obody'); assert 'AMJ-901' in t.inner_text()
         if base: t.locator('.ali', has_text='AMJ-901').first.click(); t.get_by_role('button', name='Elegir de quién es').click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
         else: t.locator('tr.r', has_text='AMJ-901').first.click(); dr.get_by_role('button', name='Elegir de quién es').click()
