@@ -195,6 +195,12 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .fcr{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;padding:8px 0;border-top:1px solid var(--line)}.fcl{color:#556070}.fcv{display:flex;flex-direction:column;align-items:flex-end;text-align:right;max-width:310px;margin-left:auto}.fcv b{overflow-wrap:anywhere}
 .fcn{font-size:12.5px;color:#556070}.fcn.re{color:var(--blueT)}.fcn.mal{color:var(--redT);font-weight:600}.fcfa{background:var(--amber);color:#7a5600}.fcre{background:var(--blue);color:var(--blueT)}.fcno{background:var(--red);color:var(--redT)}.fcok{background:var(--green);color:#1a6b3d}
 @media(pointer:coarse){.fcu button{min-height:44px}}
+.fcb{min-height:32px;margin-top:4px;padding:0 10px;border:1px solid #c9d3df;border-radius:8px;background:#fff;color:var(--navy);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}.fch1{display:flex;flex-direction:column;gap:2px;flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.fcd{width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:auto;border:0;border-radius:14px;padding:22px;color:var(--ink,#1b2533);box-shadow:0 12px 40px rgba(0,0,0,.25)}.fcd::backdrop{background:rgba(13,42,74,.45)}.fcd h2{margin:0;font-size:20px;color:var(--navy)}.fcd h3{margin:0 0 6px;font-size:16px;color:var(--navy)}.fcd p{margin:4px 0}
+.fcda{font-weight:600}.fcdc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px 14px;margin:14px 0}.fcdc>p,.fcdk{grid-column:1/-1}.fcdl{display:flex;flex-direction:column;gap:5px;font-weight:600}.fcdl input,.fcdl select{min-height:46px;box-sizing:border-box;width:100%;padding:0 12px;border:1px solid #8a97a8;border-radius:9px;background:#fff;font:inherit;font-size:16px}.fcdl input:disabled,.fcdl select:disabled{background:#eef1f5}
+.fcdk{display:flex;align-items:center;gap:8px;min-height:44px}.fcdk input{width:20px;height:20px}.fcdv{font-weight:600;overflow-wrap:anywhere}.fcdf{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}.fcd .fcdn{background:#e5f6ec;color:#17532f;border-radius:10px;padding:10px 12px;margin-top:8px}.fcdx{color:var(--redT);font-weight:600}
+.fcdp{display:flex;gap:10px;margin-top:14px}.fcdp button{min-height:46px;padding:0 18px;border:1px solid #c9d3df;border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}.fcdp .go{background:var(--navy);border-color:var(--navy);color:#fff}.fcdp button:disabled{opacity:.5;cursor:default}
+@media(pointer:coarse){.fcb{min-height:44px}}
 </style>
 <script defer src="./solicitudes/navegacion.js?v=2"></script>
 <link rel="stylesheet" href="./documentos/marca.css">
@@ -267,7 +273,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=ficha-cliente-20261223';
+  programa.src = 'panel.js?v=ficha-cambiar-20261223';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

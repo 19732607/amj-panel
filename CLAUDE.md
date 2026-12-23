@@ -28,5 +28,6 @@ con `ALBETA`): «Marcar como visto» y «Revisado» llaman a `amj_admin_alerta_d
 leen con `amj_admin_alertas_decididas`. «Llamar/WhatsApp» usa el teléfono que da `amj_admin_technicians` (solo administración).
 
 Ficha única de cliente (23/12/2026, AMJ-ARQ-001, maqueta validada por Antonio): «Clientes y contratos» lee `amj_admin_ficha_clientes`.
-Solo consulta. Si el servidor aún no tiene esa función, la sección sigue mostrando los inmuebles y sus órdenes como antes.
+Paso 2 (AMJ-ARQ-002): «Cambiar» y «Deshacer» usan `amj_admin_ficha_cambiar` y `amj_admin_ficha_deshacer`; el servidor simula el cambio y el Panel solo enseña el efecto. Los botones aparecen solo si el servidor devuelve `historial`. Prueba: `tests/ficha-cambiar.py`.
+Si el servidor aún no tiene esa función, la sección sigue mostrando los inmuebles y sus órdenes como antes.
 Qué falta o no coincide lo decide el servidor con la misma regla que la vigilancia; el Panel solo lo muestra. Prueba: `tests/ficha-cliente.py`.
