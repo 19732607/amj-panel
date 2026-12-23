@@ -31,3 +31,4 @@ Ficha única de cliente (23/12/2026, AMJ-ARQ-001, maqueta validada por Antonio):
 Paso 2 (AMJ-ARQ-002): «Cambiar» y «Deshacer» usan `amj_admin_ficha_cambiar` y `amj_admin_ficha_deshacer`; el servidor simula el cambio y el Panel solo enseña el efecto. Los botones aparecen solo si el servidor devuelve `historial`. Prueba: `tests/ficha-cambiar.py`.
 Si el servidor aún no tiene esa función, la sección sigue mostrando los inmuebles y sus órdenes como antes.
 Qué falta o no coincide lo decide el servidor con la misma regla que la vigilancia; el Panel solo lo muestra. Prueba: `tests/ficha-cliente.py`.
+Pisos (AMJ-ARQ-003): lista única `F.pisos` (servidor). Alta, cambio y baja con `amj_admin_piso_cambiar`; deshacer, con el mismo historial. Solo aparece si el servidor devuelve `estado` en cada piso. Prueba: `tests/pisos.py`.

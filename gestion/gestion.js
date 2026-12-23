@@ -29,8 +29,8 @@
   const ERRORES = {
     INVALID_SERVICE: 'Elige un servicio.', INCIDENT_DESCRIPTION_REQUIRED: 'Describe la incidencia (al menos 5 caracteres).',
     SCHEDULE_REQUIRED: 'Elige fecha y una hora en punto o y media.', HELP_PROPERTY_NOT_FOUND: 'Ese piso no está en el catálogo del cliente.',
-    OUTSIDE_CONTRACT_DATES: 'La fecha está fuera de las fechas del contrato de HELPHOUSING (19/10–17/12).',
-    HELP_PROPERTY_PENDING_OPENING: 'Piso pendiente de apertura: confirma su puesta en funcionamiento antes de crear la orden.',
+    OUTSIDE_CONTRACT_DATES: 'La fecha está fuera del contrato de HELPHOUSING. Míralo en su ficha, en «Clientes y contratos».',
+    HELP_PROPERTY_PENDING_OPENING: 'Piso pendiente de apertura o de baja: actívalo antes en su ficha, en «Clientes y contratos».',
     BCN_CONTRACT_NOT_IN_FORCE: 'El servicio de Barcelona debe estar vigente hoy y en la fecha solicitada.',
     BCN_ASSET_BILLING_MISMATCH: 'Revisa el piso de Barcelona y su sociedad de facturación en el catálogo.',
     SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'Esta orden ya se creó con otros datos. Cierra y vuelve a abrir «Nueva orden».',
