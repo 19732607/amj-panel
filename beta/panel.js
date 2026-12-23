@@ -41,7 +41,7 @@ const exigeEntorno=()=>{ if(!ENT) throw new Error(ENT_ERR||'Entorno todavía sin
 const sesionDeEnsayoValida=tok=>{ if(!ENSAYO||(ENT&&ENT.dobles)) return true; try{ return JSON.parse(atob(tok.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).iss==='https://'+REF_PRUEBAS+'.supabase.co/auth/v1' }catch(e){ return false } };
 const TZ='Europe/Madrid', POLL=15000, PAGE=100, MAXPAGES=200, STORE='amj.panel.session'+(ENSAYO?'.ensayo':'');
 const $=id=>document.getElementById(id);
-let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', payChannel='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, FC, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
+let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=null, payT='', payRep='', payChannel='', sec='ordenes', kpiDays='all', kpiFrom='', kpiTo='', RV=null, CP=null, FC, FCE=false, repCl='', repDay='', repPer='dia', repSel=new Set(), repSelW=new Set(), repView=false, repAuto=false, repMsg='', O=[], prevRev={}, view='all', lastOk=0, timer=null, loading=false;
 
 /* ---------- sesión ---------- */
 function storage(){ try{ return localStorage.getItem(STORE)?localStorage:sessionStorage }catch(e){ return null } }
@@ -603,7 +603,7 @@ async function load(){
     }
     WARN=complete?'':'ATENCIÓN: hay más de '+(MAXPAGES*PAGE)+' órdenes y el panel no las ha cargado todas. Las cifras están incompletas: avisa a soporte.';
     if(sec==='clientes'||CP===null){ try{ CP=await rpc('amj_client_properties',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
-    if(sec==='clientes'||FC===undefined){ try{ const f=await rpc('amj_admin_ficha_clientes',{}); FC=Array.isArray(f)?f:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(!FC) FC=null } }
+    if(sec==='clientes'||FC===undefined){ try{ const f=await rpc('amj_admin_ficha_clientes',{}); FC=Array.isArray(f)?f:null; FCE=false }catch(e){ if(e.message==='ACCESS_DENIED') throw e; FCE=e.status!==404; if(!FC) FC=null } }
     let sentQuotes=[];
     try{ sentQuotes=await rpc('amj_quotes_inbox',{p_status:'sent',p_limit:500}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     const awaitingQuoteApproval=new Set(sentQuotes.filter(q=>q.kind==='initial'&&q.status==='sent').map(q=>q.order_id));
@@ -3091,9 +3091,9 @@ const fcEur=v=>v==null?null:(Number.isInteger(Number(v))?Number(v).toLocaleStrin
 const fcHoras=v=>v==null?null:String(v).replace('.',',')+(Number(v)===1?' hora':' horas');
 const FC_CAD={semanal:'Semanal',quincenal:'Quincenal',mensual:'Mensual',cierre27:'Cierre del día 27'};
 function fcBloques(F){
-  const c=F.contrato,f=F.facturacion,s=F.servicio,t=F.tarifas,i=F.informes,a=t.adicionales||{},cf=c.cuotas_finance||[],na=k=>(F.no_aplica||[]).includes(k);
+  const c=F.contrato,f=F.facturacion,s=F.servicio,t=F.tarifas,i=F.informes,a=t.adicionales||{},cfT=c.cuotas_finance||[], cf=cfT.filter(x=>!x.desde||x.desde<=todayStr()), prox=cfT.filter(x=>x.desde&&x.desde>todayStr()),na=k=>(F.no_aplica||[]).includes(k);
   const cuota=c.cuota!=null?fcEur(c.cuota):cf.length?cf.map(x=>fcEur(x.importe)+' '+x.concepto.split(' · ').pop()).join(' + '):null;
-  const cont=[['contrato_inicio','Inicio',fcFecha(c.inicio)],['contrato_fin','Fin',fcFecha(c.fin)],['cuota_mensual','Cuota mensual',cuota,cuota?'Sin IVA':''],
+  const cont=[['contrato_inicio','Inicio',fcFecha(c.inicio)],['contrato_fin','Fin',fcFecha(c.fin)],['cuota_mensual','Cuota mensual',cuota,[cuota?'Sin IVA':'',...prox.map(x=>'Desde el '+fcFecha(x.desde)+': '+fcEur(x.importe)+' '+x.concepto.split(' · ').pop())].filter(Boolean).join(' · ')],
     ['','Periodo de la cuota',c.mes_natural===true?'Mes natural':f.dia_cierre?'Del '+(f.dia_cierre+1)+' al '+f.dia_cierre:null],
     ['','Límite de compras sin permiso',c.limite_compras!=null?fcEur(c.limite_compras)+' al mes':'Sin límite apuntado',c.limite_compras!=null&&f.sociedades.length>1?'Entre las '+f.sociedades.length+' sociedades':'']];
   const soc=f.por_sociedad&&f.sociedades.length?f.sociedades.map(x=>['',(x.nif===f.nif?'Cuota y materiales de ':'Materiales de ')+x.pisos+(x.pisos===1?' piso':' pisos'),x.nombre||x.nif,x.nombre?x.nif:'']):[['','Sociedad',f.razon_social,f.nif]];
@@ -3161,7 +3161,7 @@ const SECS={
      const seleccion=grupos.filter(g=>clName(g.cl)===codigo).sort((a,b)=>a.ci.localeCompare(b.ci));
      const pisos=seleccion.flatMap(g=>Object.values(g.props));
      const F=(FC||[]).find(x=>x.codigo===codigo);
-     const out=[...(F?fichaCliente(F):[src('Este cliente aún no tiene ficha de contrato en el servidor.')]),kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
+     const out=[...(F&&FCE?[src('No se ha podido actualizar la ficha: se muestra la última lectura.')]:[]),...(F?fichaCliente(F):[src(FCE?'No se ha podido leer la ficha de contrato. Se vuelve a intentar en unos segundos.':'Este cliente aún no tiene ficha de contrato en el servidor.')]),kpis([[pisos.length,'Inmuebles'],[pisos.reduce((sum,p)=>sum+p.L.length,0),'Órdenes']]),src(RANGE)];
      if(CP===null) out.push(src('Cargando el catálogo de inmuebles…'));
      seleccion.forEach(g=>{
      const P_=Object.values(g.props), conOrd=P_.filter(p=>p.L.length).length;
@@ -3576,7 +3576,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   const entrada=new URLSearchParams(location.search).get('seccion');
   if(['gastos','ingresos','informes','clientes','banco','pagos'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }

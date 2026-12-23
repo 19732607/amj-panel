@@ -14,7 +14,7 @@ def ficha(cod, pre, nom, ciu, **k):
     for a, v in k.items(): b[a] = {**b[a], **v} if isinstance(v, dict) else v
     return b
 FICHAS = [
-  ficha('ENSO', 'ENSO', 'ENSO Coliving', 'Madrid y Valencia', no_aplica=['cupo_mensual'], contrato=dict(inicio=None, fin=None, cuota=None, mes_natural=False, cuotas_finance=[dict(concepto='Contrato · Madrid', importe=2000), dict(concepto='Contrato · Valencia', importe=2000)]),
+  ficha('ENSO', 'ENSO', 'ENSO Coliving', 'Madrid y Valencia', no_aplica=['cupo_mensual'], contrato=dict(inicio=None, fin=None, cuota=None, mes_natural=False, cuotas_finance=[dict(concepto='Contrato · Madrid', importe=2000), dict(concepto='Contrato · Valencia', importe=2000, desde='2026-11-01'), dict(concepto='Contrato · Madrid', importe=2100, desde='2099-03-01')]),
     servicio=dict(cupo=None, llegada_horas=None, urgencia_horas=None), tarifas=dict(hora_bloque=None, hora_fuera_horario=None), informes=dict(calendario=[], camino=None),
     control=ctl(*[(d, 'falta', 'Sin dato') for d in ('contrato_inicio', 'contrato_fin', 'plazo_llegada_horas', 'plazo_urgencia_horas', 'tarifa_hora_bloque', 'tarifa_hora_fuera_horario', 'calendario_informes', 'aviso_camino')], ('cuota_mensual', 'revisar', 'La cuota está en FINANCE, no en la ficha'))),
   ficha('HELPHOUSING', 'HELP', 'HELPHOUSING', 'Valencia'),
@@ -34,7 +34,7 @@ def prueba(b, con_ficha, ancho, ruta='beta/', cap=None):
             return route.fulfill(body=f.read_bytes(), content_type=mimetypes.guess_type(f.name)[0] or 'text/plain') if f.is_file() else route.fulfill(status=404, body='')
         if '/rpc/' in u:
             n = u.rsplit('/', 1)[1]; llamadas.append(n)
-            if n == 'amj_admin_ficha_clientes': return route.fulfill(json=FICHAS) if con_ficha else route.fulfill(status=404, json=dict(message='Could not find the function'))
+            if n == 'amj_admin_ficha_clientes': return route.fulfill(json=FICHAS) if con_ficha else route.fulfill(status=con_ficha is None and 503 or 404, json=dict(message='Could not find the function'))
             return route.fulfill(json={'amj_client_properties': PISOS, 'amj_admin_vigilancia': VIG}.get(n, []))
         return route.abort()
     p.route('**/*', r)
@@ -42,7 +42,7 @@ def prueba(b, con_ficha, ancho, ruta='beta/', cap=None):
     p.goto(BASE + ruta); p.evaluate("document.querySelector('.nav[data-sec=\"clientes\"]').click()"); p.wait_for_selector('#clientes-ficha-cliente'); p.wait_for_timeout(300); T = lambda: p.locator('#obody').inner_text()
     tab = lambda n: p.locator(f'[role=tab]', has=p.locator('.nombre-corto', has_text=__import__('re').compile(f'^{n}$'))).click()
     if con_ficha:
-        tab('ENSO'); t = T(); assert 'Sin cupo' in t and 'Faltan 8 datos' in t and '2.000 € Madrid + 2.000 € Valencia' in t, t
+        tab('ENSO'); t = T(); assert 'Sin cupo' in t and 'Faltan 8 datos' in t and '2.000 € Madrid + 2.000 € Valencia' in t and '+ 2.100' not in t and 'Desde el 01/03/2099: 2.100 € Madrid' in t, t
         if cap and OUT: p.screenshot(path=OUT / f'{cap}-enso.png', full_page=True)
         tab('HELPHOUSING'); t = T(); assert 'Ficha completa' in t and '2.190 €' in t and 'Semanal · Cierre del día 27' in t and 'Sin dato' not in t, t
         if cap and OUT: p.screenshot(path=OUT / f'{cap}-help.png', full_page=True)
@@ -55,12 +55,12 @@ def prueba(b, con_ficha, ancho, ruta='beta/', cap=None):
             ir = lambda s: p.evaluate(f"document.querySelector('.nav[data-sec={s}]').click()"); ir('clientes'); tab('ENSO'); ir('alertas'); p.get_by_text('Datos de cliente que no coinciden').first.click()
             p.get_by_role('button', name='Abrir la ficha del cliente').click(); assert 'HELPHOUSING Barcelona' in T()
     else:
-        t = T(); assert 'Este cliente aún no tiene ficha' in t and 'ENSO-M1' in t, t
+        t = T(); assert ('No se ha podido leer la ficha' if con_ficha is None else 'Este cliente aún no tiene ficha') in t and 'ENSO-M1' in t, t
         n = llamadas.count('amj_admin_ficha_clientes'); assert n <= 2, n
     assert not errores, errores
     malas = [x for x in llamadas if any(v in x for v in ('guardar', 'anular', 'decidir', 'record', 'crear', 'assign'))]; assert not malas, malas
     cx.close()
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-    prueba(b, True, 1360, cap='pc'); prueba(b, True, 390, cap='movil'); prueba(b, True, 1360, ruta=''); prueba(b, False, 1360); b.close()
+    prueba(b, True, 1360, cap='pc'); prueba(b, True, 390, cap='movil'); prueba(b, True, 1360, ruta=''); prueba(b, False, 1360); prueba(b, None, 1360); b.close()
 print('PASA: ficha con y sin servidor, ordenador y móvil, Panel principal y beta; sin escrituras.')
