@@ -213,7 +213,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
 <script src="../documentos/marca.js" defer></script>
-<script src="../gestion/gestion.js?v=clientes-20261223" defer></script>
+<script src="../gestion/gestion.js?v=orden-cliente-20261223" defer></script>
 <link rel="stylesheet" href="../solicitudes/recepcion.css?v=1"><script defer src="../solicitudes/recepcion.js?v=correo-respuestas-20261221"></script></head>
 <body>
 <div class="ensayo-banda">BETA · ficha de la orden con fotos, materiales y pago al técnico · datos reales, solo lectura</div>
@@ -282,7 +282,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=clientes-20261223';
+  programa.src = 'panel.js?v=orden-cliente-20261223';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
