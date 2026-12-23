@@ -1459,7 +1459,7 @@ function finBloque(C){
   for(const r of C.sustituciones||[])if(r.hasta===d1)nodos.push(el('p',r.ok?'muted':'banner',r.ok?'Materiales del cierre incluidos en el extra AMJ-'+r.orden+' · factura '+r.factura+'. Se conservan los costes.':'Revisar el cruce de materiales antes de facturar este periodo.'));
   if(!ENSAYO&&!LOCAL)nodos.push(panelFacturasExternas(C.cod,d0,d1))
   const ajusteVigente=(ING.meses||[]).some(a=>String(a.mes).slice(0,7)===ym&&delP.some(i=>i.clase==='fijo'&&i.ref===a.fijo_id));
-  if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
+  if(Number(fi.cuota_mensual)>0&&!ajusteVigente&&ym===todayStr().slice(0,7)&&Math.abs(cuotaF-Number(fi.cuota_mensual))>0.004) nodos.push(src('⚠ La tarifa plana de la ficha ('+eur(fi.cuota_mensual)+') no coincide con la cuota anotada en FINANCE para este periodo ('+eur(cuotaF)+'). Revisa cuál es la buena.'));
   const matT=mat/1.21;
   const control=finCobertura(cost,real().filter(o=>o.st==='completed'&&o.fa&&dayOf(o.fa)>=d0&&dayOf(o.fa)<=d1&&clName(o.cl)===C.cod),delP);
   const parcial=!P||!CTX||!HILO||control.incompleto;
@@ -3082,7 +3082,7 @@ function alertasAcc(){
     src('Pulsa una alerta para ver qué pasa y resolverla desde aquí. Cuando se resuelve, desaparece de la lista.'),wrap];
 }
 
-/* ---------- ficha única de cliente (23/12/2026, AMJ-ARQ-001 paso 1: solo consulta) ----------
+/* ---------- ficha única de cliente (23/12/2026, AMJ-ARQ-001 pasos 1 y 2) ----------
    Una sola lectura (amj_admin_ficha_clientes) con lo que usan las demás áreas. Qué falta o no coincide lo decide el servidor
    con la misma regla que la vigilancia (F.control); aquí solo se muestra. FC: undefined = sin leer, null = el servidor aún no la tiene. */
 const FC_AREAS={'Operación':'ordenes','Informes':'informes','FINANCE':'ingresos','KPI':'kpi','Vigilancia':'alertas','Materiales':'materiales','Comercial':null};
@@ -3091,19 +3091,19 @@ const fcEur=v=>v==null?null:(Number.isInteger(Number(v))?Number(v).toLocaleStrin
 const fcHoras=v=>v==null?null:String(v).replace('.',',')+(Number(v)===1?' hora':' horas');
 const FC_CAD={semanal:'Semanal',quincenal:'Quincenal',mensual:'Mensual',cierre27:'Cierre del día 27'};
 function fcBloques(F){
-  const c=F.contrato,f=F.facturacion,s=F.servicio,t=F.tarifas,i=F.informes,a=t.adicionales||{},cfT=c.cuotas_finance||[], cf=cfT.filter(x=>!x.desde||x.desde<=todayStr()), prox=cfT.filter(x=>x.desde&&x.desde>todayStr()),na=k=>(F.no_aplica||[]).includes(k);
+  const c=F.contrato,f=F.facturacion,s=F.servicio,t=F.tarifas,i=F.informes,a=t.adicionales||{},cfT=c.cuotas_finance||[], cf=cfT.filter(x=>!x.desde||x.desde<=todayStr()), prox=cfT.filter(x=>x.desde&&x.desde>todayStr()),na=k=>(F.no_aplica||[]).includes(k), NA=k=>na(k)?'No aplica':null;
   const cuota=c.cuota!=null?fcEur(c.cuota):cf.length?cf.map(x=>fcEur(x.importe)+' '+x.concepto.split(' · ').pop()).join(' + '):null;
-  const cont=[['contrato_inicio','Inicio',fcFecha(c.inicio)],['contrato_fin','Fin',fcFecha(c.fin)],['cuota_mensual','Cuota mensual',cuota,[cuota?'Sin IVA':'',...prox.map(x=>'Desde el '+fcFecha(x.desde)+': '+fcEur(x.importe)+' '+x.concepto.split(' · ').pop())].filter(Boolean).join(' · ')],
+  const cont=[['contrato_inicio','Inicio',fcFecha(c.inicio)],['contrato_fin','Fin',fcFecha(c.fin)||(na('contrato_fin')?'Sin fecha de fin':null)],['cuota_mensual','Cuota mensual',cuota,[cuota?'Sin IVA':'',...prox.map(x=>'Desde el '+fcFecha(x.desde)+': '+fcEur(x.importe)+' '+x.concepto.split(' · ').pop())].filter(Boolean).join(' · ')],
     ['','Periodo de la cuota',c.mes_natural===true?'Mes natural':f.dia_cierre?'Del '+(f.dia_cierre+1)+' al '+f.dia_cierre:null],
     ['','Límite de compras sin permiso',c.limite_compras!=null?fcEur(c.limite_compras)+' al mes':'Sin límite apuntado',c.limite_compras!=null&&f.sociedades.length>1?'Entre las '+f.sociedades.length+' sociedades':'']];
-  const soc=f.por_sociedad&&f.sociedades.length?f.sociedades.map(x=>['',(x.nif===f.nif?'Cuota y materiales de ':'Materiales de ')+x.pisos+(x.pisos===1?' piso':' pisos'),x.nombre||x.nif,x.nombre?x.nif:'']):[['','Sociedad',f.razon_social,f.nif]];
-  const fac=[...soc,['','Domicilio',f.domicilio,f.por_sociedad?f.razon_social:''],...(f.dia_cierre?[['','Cierre de factura','Día '+f.dia_cierre]]:[]),...(f.dia_emision?[['','Emisión de factura','Día '+f.dia_emision]]:[]),['','Forma de pago',f.pago]];
+  const soc=f.por_sociedad&&f.sociedades.length?f.sociedades.map(x=>[x.nif===f.nif?'razon_social':'',(x.nif===f.nif?'Cuota y materiales de ':'Materiales de ')+x.pisos+(x.pisos===1?' piso':' pisos'),x.nombre||x.nif,x.nombre?x.nif:'']):[['razon_social','Sociedad',f.razon_social,f.nif]];
+  const fac=[...soc,['domicilio_fiscal','Domicilio',f.domicilio,f.por_sociedad?f.razon_social:''],...(f.dia_cierre?[['','Cierre de factura','Día '+f.dia_cierre]]:[]),...(f.dia_emision?[['','Emisión de factura','Día '+f.dia_emision]]:[]),['','Forma de pago',f.pago]];
   const ser=[['cupo_mensual','Avisos al mes',s.cupo!=null?String(s.cupo):na('cupo_mensual')?'Sin cupo':null],['plazo_llegada_horas','Llegada en visitas ordinarias',s.llegada_horas!=null?fcHoras(s.llegada_horas):na('plazo_llegada_horas')?'Sin hora fija':null],
-    ['plazo_urgencia_horas','Plazo de urgencia',fcHoras(s.urgencia_horas)],['','Horario',s.hora_inicio&&s.hora_fin?'De '+s.hora_inicio+' a '+s.hora_fin:null],['festivos','Festivos',s.festivos]];
+    ['plazo_urgencia_horas','Plazo de urgencia',fcHoras(s.urgencia_horas)||NA('plazo_urgencia_horas')],['','Horario',s.hora_inicio&&s.hora_fin?'De '+s.hora_inicio+' a '+s.hora_fin:null],['festivos','Festivos',s.festivos]];
   const tar=[...(a.bloque!=null?[['','Bloque de ampliación',fcEur(a.bloque),(a.avisos_bloque||'—')+' avisos y '+(a.horas_bloque||'—')+' horas']]:[]),
-    ['tarifa_hora_bloque',a.bloque!=null?'Hora que excede el bloque':'Hora de bloque',fcEur(t.hora_bloque)],['tarifa_hora_fuera_horario','Hora fuera de horario',fcEur(t.hora_fuera_horario)],
+    ['tarifa_hora_bloque',a.bloque!=null?'Hora que excede el bloque':'Hora de bloque',fcEur(t.hora_bloque)||NA('tarifa_hora_bloque')],['tarifa_hora_fuera_horario','Hora fuera de horario',fcEur(t.hora_fuera_horario)||NA('tarifa_hora_fuera_horario')],
     ...(a.hora_urgente!=null?[['','Asistencia urgente',(a.salida!=null?fcEur(a.salida)+' por salida + ':'')+fcEur(a.hora_urgente)+' la hora']]:[]),...(a.llaves!=null?[['','Llaves de noche o fin de semana',fcEur(a.llaves)+' + la copia']]:[])];
-  const inf=[['correos_informe','Informes a',(i.correos||[]).join(', ')||null],['calendario_informes','Calendario de informes',[...new Set((i.calendario||[]).map(x=>FC_CAD[x.cadencia]||x.cadencia))].join(' · ')||null],['aviso_camino','Aviso «técnico en camino»',i.camino]];
+  const inf=[['correos_informe','Informes a',(i.correos||[]).join(', ')||null],['calendario_informes','Calendario de informes',[...new Set((i.calendario||[]).map(x=>FC_CAD[x.cadencia]||x.cadencia))].join(' · ')||NA('calendario_informes')],['aviso_camino','Aviso «técnico en camino»',i.camino||NA('aviso_camino')]];
   return [['Contrato y cuota',['Operación','Informes','FINANCE','Vigilancia'],cont],['Sociedades y facturación',['FINANCE','Comercial'],fac],['Servicio y cupo',['Operación','Informes','KPI'],ser],
     ['Tarifas fuera de cuota',['FINANCE','Informes','KPI'],tar],['Informes y avisos',['Informes','Vigilancia'],inf]].map(([titulo,areas,filas])=>({titulo,areas,filas:filas.map(([dato,rotulo,valor,nota])=>({dato,rotulo,valor:valor||null,nota:nota||''}))}));
 }
@@ -3123,12 +3123,80 @@ function fichaCliente(F){
     const u=el('div','fcu','Lo usan: '); b.areas.forEach(a=>{ if(!FC_AREAS[a]){ u.append(el('span',null,a)); return } const k=el('button',null,a); k.type='button'; k.title='Abrir '+a; k.onclick=()=>fcIr(a,F.codigo); u.append(k) }); c.append(u);
     b.filas.forEach(r=>{ const w=el('div','fcr'), v=el('span','fcv'); if(r.dato) usados.add(r.dato);
       v.append(r.valor?el('b',null,r.valor):el('span','b fcfa','Sin dato')); if(r.nota) v.append(el('span','fcn',r.nota)); if(r.dato) notas(r.dato,v);
+      if(fcPuede(F,r.dato)){ const k=el('button','fcb','Cambiar'); k.type='button'; k.setAttribute('aria-label','Cambiar '+r.rotulo); k.onclick=()=>fcAbrir(F,r.dato,r.rotulo,r.valor); v.append(k) }
       w.append(el('span','fcl',r.rotulo),v); c.append(w) });
     red.append(c) });
   /* Nada de lo que diga el control puede quedarse sin mostrar (pisos y cualquier dato futuro). */
   const resto=ctl.filter(x=>!usados.has(x.dato)); resto.forEach(x=>{ const p=el('div',x.tipo==='contradice'?'fcn mal':'fcn re',x.detalle); cab.append(p) });
-  return [cab,red];
+  return [cab,red,...(F.historial?[fcHistorial(F)]:[])];
 }
+/* ---------- cambiar un dato de la ficha (AMJ-ARQ-002, paso 2) ----------
+   El servidor simula el cambio y devuelve qué pasa en cada área (amj_admin_ficha_cambiar con p_guardar=false); aquí solo se enseña.
+   Guardar exige haber visto esa misma vista previa (revision). Deshacer sigue el mismo camino. Solo aparece si el servidor lo admite (F.historial). */
+const FC_ED={contrato_inicio:{k:'fecha'},contrato_fin:{k:'fecha',na:'Sin fecha de fin'},cuota_mensual:{k:'cuota',mes:1},cupo_mensual:{k:'num',na:'Sin cupo',mes:1,u:'avisos al mes'},
+  plazo_llegada_horas:{k:'num',na:'Sin hora fija',u:'horas'},plazo_urgencia_horas:{k:'num',na:'No aplica',u:'horas'},tarifa_hora_bloque:{k:'num',na:'No aplica',u:'€ por hora, sin IVA'},tarifa_hora_fuera_horario:{k:'num',na:'No aplica',u:'€ por hora, sin IVA'},
+  correos_informe:{k:'correos'},aviso_camino:{k:'correo',na:'Este cliente no recibe este aviso'},calendario_informes:{k:'cal',na:'Este cliente no recibe informes'},razon_social:{k:'texto'},domicilio_fiscal:{k:'texto'}};
+const FC_NOM={contrato_inicio:'Inicio de contrato',contrato_fin:'Fin de contrato',cuota_mensual:'Cuota mensual',cupo_mensual:'Avisos al mes',plazo_llegada_horas:'Plazo de llegada',plazo_urgencia_horas:'Plazo de urgencia',tarifa_hora_bloque:'Hora de bloque',tarifa_hora_fuera_horario:'Hora fuera de horario',
+  correos_informe:'Correos de los informes',aviso_camino:'Aviso «técnico en camino»',calendario_informes:'Calendario de informes',razon_social:'Razón social',domicilio_fiscal:'Domicilio fiscal'};
+const FC_ERR={SIN_CAMBIOS:'Es el mismo valor que ya tiene.',CAMBIA_HISTORICO:'No se puede guardar: cambiaría mediciones o facturas de meses anteriores.',DEJA_DATOS_DISTINTOS:'No se puede guardar: dos áreas quedarían con datos distintos.',VISTA_DESACTUALIZADA:'Algo ha cambiado mientras tanto. Revisa otra vez qué va a cambiar.',
+  FECHA_PASADA:'La fecha no puede ser anterior a hoy ni al inicio del contrato.',FECHA_MES:'Elige un mes a partir del actual.',FECHA_HOY:'Ha cambiado el día. Cierra y vuelve a abrir.',CONTRATO_NECESITA_FECHA:'Este contrato necesita fecha de fin.',INICIO_BLOQUEADO:'El inicio ya está fijado y no se cambia desde aquí.',INICIO_POSTERIOR_A_CUOTA:'El inicio no puede ser posterior a la primera cuota de FINANCE.',
+  CUOTA_YA_FACTURADA:'Ese mes ya está facturado o cobrado. Elige un mes posterior.',CUOTA_NO_VIGENTE:'Esa cuota no está vigente en ese mes. Si ya hay un cambio programado, deshazlo antes; si el contrato termina antes, renuévalo primero.',CUOTA_PROGRAMADA_DESPUES:'Hay un cambio de cuota programado para después de esa fecha. Deshazlo antes.',INFORMES_PENDIENTES:'Hay un informe de este cliente sin enviar. Envíalo antes de cambiar su calendario.',CAMBIO_DUPLICADO:'Este cambio ya se envió con otros datos. Cierra y vuelve a abrir.',AVISO_SIN_CONEXION:'El aviso automático no está conectado para este cliente.',AVISO_EN_USO:'Este aviso está en marcha: no se puede quitar desde aquí.',INGRESO_FIJO_NO_VALIDO:'FINANCE no admite esas fechas o ese importe.',AJUSTE_MANUAL:'Hay un ajuste de mes anotado a mano en FINANCE desde esa fecha. Revísalo antes en FINANCE.',INGRESO_FIJO_SOLAPADO:'Ya hay otro cambio de esta cuota para esas fechas.',INGRESO_FIJO_CON_MESES_FUERA:'Hay meses ya anotados o facturados después de esa fecha.',INGRESO_CON_COBROS:'Hay cobros anotados después de esa fecha.',
+  IMPORTE_MENOR_QUE_LO_COBRADO:'El importe quedaría por debajo de lo ya cobrado.',CUPO_CON_PERIODOS:'Este cliente ya tiene cupo en marcha: no se puede quitar desde aquí.',CORREO_NO_VALIDO:'Revisa los correos: alguno no está bien escrito.',IMPORTE_NO_VALIDO:'Revisa el importe.',NUMERO_NO_VALIDO:'Revisa el número.',TEXTO_NO_VALIDO:'Revisa el texto.',FALTA_ACUERDO:'Escribe el acuerdo que respalda el cambio.',FALTA_MOTIVO:'Escribe el motivo.',
+  CAMBIADO_DESPUES:'Este dato se ha vuelto a cambiar después. Deshaz primero el cambio más reciente.',YA_DESHECHO:'Este cambio ya está deshecho.',CALENDARIO_EN_USO:'Este cliente ya tiene informes programados.',ACCESS_DENIED:'Esta cuenta no es de administración.',CAMBIO_DATOS:'Faltan datos.'};
+const fcErr=e=>{ const m=String(e&&e.message||''); for(const k in FC_ERR) if(m.includes(k)) return FC_ERR[k]; return null };
+const fcCuotas=F=>(F.contrato.cuotas_finance||[]).filter(x=>x.id&&(!x.desde||x.desde<=todayStr()));
+function fcPuede(F,d){ if(!F.historial||!FC_ED[d]) return false; if(d==='contrato_inicio') return !F.contrato.inicio; if(d==='cuota_mensual') return fcCuotas(F).length>0; return true }
+function fcNa(F,d){ const t=FC_ED[d].na; if(!t) return null; if(d==='contrato_fin') return !F.facturacion.por_sociedad&&F.servicio.cupo==null?t:null; if(d==='cupo_mensual') return F.servicio.cupo==null?t:null; if(d==='aviso_camino') return F.camino_conectado?null:t; if(d==='calendario_informes') return (F.informes.calendario||[]).length?null:t; return t }
+const fcMeses=n=>{ const [a,m]=todayStr().split('-').map(Number); return Array.from({length:n},(_,i)=>{ const d=new Date(Date.UTC(a,m-1+i,1)); return [d.toISOString().slice(0,10),d.toLocaleDateString('es-ES',{timeZone:'UTC',month:'long',year:'numeric'})] }) };
+const fcLunes=()=>{ const d=new Date(todayStr()+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+((8-(d.getUTCDay()||7))%7||7)); return d.toISOString().slice(0,10) };
+const fcNum=t=>{ const v=String(t).trim().replace(/\s|€/g,''); if(!/^\d{1,3}(\.\d{3})+(,\d{1,2})?$|^\d+([.,]\d{1,2})?$/.test(v)) return null; return Number(/^\d{1,3}(\.\d{3})+(,|$)/.test(v)?v.replace(/\./g,'').replace(',','.'):v.replace(',','.')) };
+/* Ventana común de cambiar y deshacer. pedir(guardar,revision,texto) llama al servidor; valor() devuelve null si falta algo. */
+function fcVentana({titulo,cliente,actual,campos,valor,pista,pedir,rotuloTexto,ayudaTexto,minTexto,boton}){
+  document.getElementById('fcd')?.remove();
+  const D=el('dialog','fcd'); D.id='fcd'; const T=el('h2',null,titulo); T.id='fcdt'; D.setAttribute('aria-labelledby','fcdt'); D.append(T,el('p','fcm',cliente)); if(actual) D.append(el('p','fcda','Ahora: '+actual));
+  const cuerpo=el('div','fcdc'); campos(cuerpo); const lt=el('label','fcdl',rotuloTexto), tx=el('input'); tx.type='text'; tx.maxLength=300; tx.placeholder=ayudaTexto; lt.append(tx); cuerpo.append(lt);
+  const ef=el('section','fcde'), er=el('p','fcdx'); ef.setAttribute('aria-live','polite'); er.setAttribute('role','alert');
+  const pie=el('div','fcdp'), si=el('button','go',boton), no=el('button',null,'Cancelar'); si.type=no.type='button'; si.disabled=true; pie.append(si,no); D.append(cuerpo,ef,er,pie); document.body.append(D);
+  let turno=0, visto=null, espera=0, guardando=false; const cerrar=()=>{ if(guardando) return; clearTimeout(espera); turno++; D.close(); D.remove() };
+  const listo=()=>{ si.disabled=guardando||!visto||tx.value.trim().length<minTexto };
+  const pinta=j=>{ ef.replaceChildren(el('h3',null,'Qué va a cambiar si lo guardas')); if(j.antes||j.despues) ef.append(el('p','fcdv',(j.antes||'Sin dato')+' → '+(j.despues||'Sin dato')));
+    (j.efecto||[]).forEach(x=>{ const f=el('div','fcdf'); f.append(el('b',null,x.area),el('span',null,x.texto)); ef.append(f) }); ef.append(el('p','fcdn','No se toca: facturas emitidas, informes enviados ni pagos a técnicos.')) };
+  const mira=async()=>{ const t=++turno, v=valor(); visto=null; er.textContent=''; listo(); if(!v){ ef.replaceChildren(el('p','fcm',pista||'Rellena el dato para ver qué cambia en cada área.')); return }
+    ef.replaceChildren(el('p','fcm','Comprobando qué cambia…')); try{ const j=await pedir(v,false,null,tx.value.trim()); if(t!==turno) return; visto={v,r:j.revision}; pinta(j) }catch(e){ if(t!==turno) return; ef.replaceChildren(); er.textContent=fcErr(e)||'No se ha podido comprobar con el servidor. No se ha guardado nada.' } listo() };
+  cuerpo.addEventListener('input',e=>{ if(e.target===tx){ listo(); return } turno++; visto=null; listo(); clearTimeout(espera); espera=setTimeout(mira,400) });
+  si.onclick=async()=>{ if(!visto||guardando) return; guardando=true; listo(); no.disabled=true; er.textContent=''; try{ await pedir(visto.v,true,visto.r,tx.value.trim()); guardando=false; cerrar(); FC=undefined; await load(); if(sec==='clientes') renderSec() }
+    catch(e){ guardando=false; no.disabled=false; const m=fcErr(e)||(e.status&&e.status<500?'El servidor no ha aceptado el cambio. No se ha guardado nada.':'Se ha cortado la conexión y no sabemos si se ha guardado. Pulsa otra vez: no se duplica.'); if(/VISTA_DESACTUALIZADA/.test(e.message||'')) await mira(); er.textContent=m; listo() } };
+  no.onclick=cerrar; D.addEventListener('cancel',e=>{ e.preventDefault(); cerrar() }); D.showModal(); mira(); return D }
+function fcAbrir(F,d,rotulo,actual){ const E=FC_ED[d], id=nuevoId(), na=fcNa(F,d), solo=d==='aviso_camino'&&!F.camino_conectado, ent={}; let marca=null, mes=null, desde=null;
+  const campo=(c,t,tipo,v,u)=>{ const l=el('label','fcdl',t), i=el('input'); i.type=tipo; if(v!=null) i.value=v; if(u) i.placeholder=u; l.append(i); c.append(l); return i };
+  const elegir=(c,t,ops,v)=>{ const l=el('label','fcdl',t), s=el('select'); ops.forEach(([a,b])=>{ const o=el('option',null,b); o.value=a; s.append(o) }); s.value=v; l.append(s); c.append(l); return s };
+  const campos=c=>{ const s=F.servicio,t=F.tarifas;
+    if(na){ const l=el('label','fcdk'); marca=el('input'); marca.type='checkbox'; if(solo||(F.no_aplica||[]).includes(d)) marca.checked=true; l.append(marca,' '+na); if(solo) c.append(el('p','fcm','El aviso automático solo está conectado para HELPHOUSING. Aquí puedes dejar anotado que este cliente no lo recibe.')); c.append(l) }
+    if(!solo){ const n={cupo_mensual:s.cupo,plazo_llegada_horas:s.llegada_horas,plazo_urgencia_horas:s.urgencia_horas,tarifa_hora_bloque:t.hora_bloque,tarifa_hora_fuera_horario:t.hora_fuera_horario}[d];
+      if(E.k==='fecha'){ ent.v=campo(c,'Fecha nueva','date',(d==='contrato_fin'?F.contrato.fin:F.contrato.inicio)||''); if(d==='contrato_fin') ent.v.min=todayStr() }
+      if(E.k==='num'){ ent.v=campo(c,'Valor nuevo ('+E.u+')','text',n==null?'':String(n).replace('.',',')); ent.v.inputMode='decimal' }
+      if(E.k==='cuota') ent.q=fcCuotas(F).map(x=>{ const i=campo(c,x.concepto.split(' · ').pop()+' (€ al mes, sin IVA)','text',String(x.importe).replace('.',',')); i.inputMode='decimal'; return [x.id,i] });
+      if(E.k==='texto') ent.v=campo(c,'Texto nuevo','text',d==='razon_social'?F.facturacion.razon_social:F.facturacion.domicilio);
+      if(E.k==='correo') ent.v=campo(c,'Correo nuevo','email',F.informes.camino);
+      if(E.k==='correos') ent.v=campo(c,'Correos, separados por comas','text',(F.informes.correos||[]).join(', '));
+      if(E.k==='cal'){ const h=k=>(F.informes.calendario||[]).find(x=>x.tipo===k)?.cadencia||'', ci=F.facturacion.dia_cierre===27?'cierre27':'mensual', o=[['','No se envía'],['semanal','Cada semana'],['quincenal','Cada quincena'],['mensual','Cada mes']];
+        ent.c={servicio:elegir(c,'Informe de trabajos',o,h('servicio')),materiales:elegir(c,'Informe de materiales',o,h('materiales')),cierre_mensual:elegir(c,'Informe de cierre',[['','No se envía'],[ci,ci==='cierre27'?'El día 27':'A fin de mes']],h('cierre_mensual'))}; desde=campo(c,'Vale desde','date',fcLunes()); desde.min=todayStr() } }
+    if(E.mes) mes=elegir(c,'Vale desde el 1 de',fcMeses(13),fcMeses(2)[1][0]); else if(E.k!=='cal') c.append(el('p','fcm','Vale desde hoy, '+fcFecha(todayStr())+'.')) };
+  const valor=()=>{ const hoy=todayStr(), vd=mes?mes.value:desde&&desde.value||hoy; if(marca) [ent.v,...Object.values(ent.c||{})].forEach(i=>{ if(i) i.disabled=marca.checked });
+    if(marca&&marca.checked) return {valor:{no_aplica:true},desde:E.k==='cal'?hoy:vd}; if(solo) return null; const x=ent.v?ent.v.value.trim():'';
+    if(E.k==='fecha') return x?{valor:{fecha:x},desde:vd}:null; if(E.k==='num'){ const n=fcNum(x); return n==null?null:{valor:{numero:n},desde:vd} }
+    if(E.k==='cuota'){ const q=ent.q.map(([i,c])=>({fijo:i,importe:fcNum(c.value)})); return q.some(y=>y.importe==null)?null:{valor:{cuotas:q},desde:vd} }
+    if(E.k==='texto') return x.length>2?{valor:{texto:x},desde:vd}:null; if(E.k==='correo') return x?{valor:{correo:x},desde:vd}:null;
+    if(E.k==='correos'){ const l=x.split(/[,;\s]+/).filter(Boolean); return l.length?{valor:{correos:l},desde:vd}:null }
+    const o={}; for(const k in ent.c) if(ent.c[k].value) o[k]=ent.c[k].value; return Object.keys(o).length&&vd?{valor:o,desde:vd}:null };
+  fcVentana({titulo:'Cambiar: '+FC_NOM[d],cliente:F.nombre,actual:actual||'Sin dato',campos,valor,pista:E.k==='num'||E.k==='cuota'?'Escribe un número válido, por ejemplo 2.100,50, para ver qué cambia en cada área.':'',rotuloTexto:'Acuerdo que lo respalda',ayudaTexto:'Contrato, correo del cliente o decisión tuya, con su fecha',minTexto:3,boton:'Guardar cambio',
+    pedir:(v,g,r,t)=>rpcW('amj_admin_ficha_cambiar',{p_id:id,p_cliente:F.codigo,p_dato:d,p_valor:v.valor,p_desde:v.desde,p_soporte:t,p_guardar:g,p_revision:r})}) }
+function fcHistorial(F){ const c=el('section','card fcc'); c.style.marginBottom='14px'; c.append(el('h3',null,'Historial de cambios')); const H=F.historial||[]; if(!H.length) c.append(el('p','fcm','Todavía no hay cambios. Cada uno quedará aquí con su acuerdo y el botón para deshacerlo.'));
+  H.forEach(x=>{ const w=el('div','fcr'), t=el('div','fch1'), n=FC_NOM[x.dato]||x.dato; t.append(el('b',null,n+': '+(x.antes||'Sin dato')+' → '+(x.despues||'Sin dato')),el('span','fcn','Vale desde el '+fcFecha(x.vale_desde)+' · '+x.por+' · '+fmtT(x.en)+' · '+x.soporte)); w.append(t);
+    if(x.deshecho_en) t.append(el('span','fcn re','Deshecho el '+fmtT(x.deshecho_en)+': '+x.deshecho_motivo)); else { const b=el('button','fcb','Deshacer'); b.type='button'; b.setAttribute('aria-label','Deshacer '+n);
+      b.onclick=()=>fcVentana({titulo:'Deshacer: '+n,cliente:F.nombre,actual:x.despues,campos:()=>{},valor:()=>({}),rotuloTexto:'Motivo',ayudaTexto:'Por qué lo deshaces',minTexto:5,boton:'Deshacer cambio',pedir:(v,g,r,m)=>rpcW('amj_admin_ficha_deshacer',{p_id:x.id,p_motivo:m,p_guardar:g,p_revision:r})}); w.append(b) } c.append(w) });
+  return c }
+
 
 const SECS={
  hoy:['Hoy por zona',()=>{ const today=todayStr();
