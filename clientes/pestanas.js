@@ -80,5 +80,5 @@ const pestanasClientes = (() => {
     return [lista, ficha];
   }
 
-  return {mostrar, limpiar: () => seleccion.clear()};
+  return {mostrar, elegir: (seccion, codigo) => { seleccion.set(seccion, codigo); }, limpiar: () => seleccion.clear()};
 })();

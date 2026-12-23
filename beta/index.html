@@ -15,7 +15,7 @@ if (panelPublicado) {
 }
 </script>
 <link rel="stylesheet" href="../clientes/pestanas.css">
-<script src="../clientes/pestanas.js" defer></script>
+<script src="../clientes/pestanas.js?v=2" defer></script>
 <style>
 :root{--navy:#0d2a4a;--navy2:#13385f;--cyan:#1bb3d9;--bg:#f4f6fa;--card:#fff;--line:#e3e8ef;--muted:#6b7686;--txt:#1b2533;
 --green:#e5f6ec;--greenT:#1d7a45;--amber:#fff4d9;--amberT:#9a6a00;--red:#fde8e8;--redT:#b42323;--blue:#e6f1fb;--blueT:#1b5d9c;--grey:#eef1f5;--greyT:#556070;--violet:#efe9fb;--violetT:#5b3fa8}
@@ -189,6 +189,12 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .alac button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 14px;min-height:48px;font:inherit;cursor:pointer}
 .alac button b{font-size:14.5px}.alac button span{font-size:12.5px;color:var(--muted)}.alac button.p{background:var(--navy);color:#fff;border-color:var(--navy)}.alac button.p span{color:#cdd6e4}
 .alok{margin-top:12px;padding:10px 12px;border-radius:10px;background:#e3f7ee;color:#11734b;font-size:14px;overflow-wrap:anywhere}
+.fccab{padding:14px 16px}.fch{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}.fch h2{margin:0;font-size:19px}.fcm{color:#556070}
+.fcg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;align-items:start;margin-bottom:14px}.fcc{margin:0;padding:0 16px 8px}.fcc h3{padding:12px 0 6px;border:0;font-size:15px;color:var(--navy)}
+.fcu{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:12.5px;color:#556070;padding-bottom:8px}.fcu button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 9px;font:inherit;color:var(--blueT);cursor:pointer}
+.fcr{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;padding:8px 0;border-top:1px solid var(--line)}.fcl{color:#556070}.fcv{display:flex;flex-direction:column;align-items:flex-end;text-align:right;max-width:310px;margin-left:auto}.fcv b{overflow-wrap:anywhere}
+.fcn{font-size:12.5px;color:#556070}.fcn.re{color:var(--blueT)}.fcn.mal{color:var(--redT);font-weight:600}.fcfa{background:var(--amber);color:#7a5600}.fcre{background:var(--blue);color:var(--blueT)}.fcno{background:var(--red);color:var(--redT)}.fcok{background:var(--green);color:#1a6b3d}
+@media(pointer:coarse){.fcu button{min-height:44px}}
 </style>
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
@@ -209,7 +215,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <a class="nav" id="solicitudes-web" href="../solicitudes/?vista=beta&amp;sp=gmail2">Solicitudes web</a>
  <button type="button" class="nav" data-sec="hoy">◎ Hoy por zona</button>
  <button type="button" class="nav" data-sec="tecnicos">☺ Técnicos</button>
- <button type="button" class="nav" data-sec="clientes">⌂ Clientes e inmuebles</button>
+ <button type="button" class="nav" data-sec="clientes">⌂ Clientes y contratos</button>
  <div class="sec">DINERO</div>
  <button type="button" class="nav" data-sec="ingresos">↗ FINANCE por cliente</button>
  <button type="button" class="nav" data-sec="banco">Saldo bancario</button>
@@ -262,7 +268,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=correo-respuestas-20261221b';
+  programa.src = 'panel.js?v=ficha-cliente-20261223';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
