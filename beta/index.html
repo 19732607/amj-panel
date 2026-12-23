@@ -201,11 +201,18 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .fcdk{display:flex;align-items:center;gap:8px;min-height:44px}.fcdk input{width:20px;height:20px}.fcdv{font-weight:600;overflow-wrap:anywhere}.fcdf{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}.fcd .fcdn{background:#e5f6ec;color:#17532f;border-radius:10px;padding:10px 12px;margin-top:8px}.fcdx{color:var(--redT);font-weight:600}
 .fcdp{display:flex;gap:10px;margin-top:14px}.fcdp button{min-height:46px;padding:0 18px;border:1px solid #c9d3df;border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}.fcdp .go{background:var(--navy);border-color:var(--navy);color:#fff}.fcdp button:disabled{opacity:.5;cursor:default}
 @media(pointer:coarse){.fcb{min-height:44px}}
+.pzc{margin-bottom:14px}.pzh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}.pzh .fcdp{margin:10px 0 4px;flex-wrap:wrap}.pzc p{margin:0 0 8px}.pzg{background:#eef1f5;color:#33404f}
+.pz{display:grid;grid-template-columns:130px minmax(0,1fr) auto minmax(170px,250px) auto;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.pz .fcb{margin:0}.pz .b{justify-self:start}.pzd{overflow-wrap:anywhere}
+@media(max-width:900px){.pz{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px}.pz>*{grid-column:1}.pz>.fcb{grid-column:2;grid-row:1/span 4;align-self:center}}
+.pzl{position:fixed;inset:0;z-index:80;overflow:auto;background:#e9edf2;color:#222}.pzlb{position:sticky;top:0;display:flex;gap:10px;justify-content:center;padding:12px;background:#fff;border-bottom:1px solid var(--line)}.pzlb button{min-height:46px;padding:0 18px;border:1px solid #c9d3df;border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}.pzlb .go{background:var(--navy);border-color:var(--navy);color:#fff}
+.pzlh section{box-sizing:border-box;max-width:794px;margin:16px auto;background:#fff;padding:clamp(16px,5vw,56px)}.pzlh header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-start}.pzlh header img{width:min(295px,100%);height:auto}.pzlh h1{margin:14px 0 8px;font-size:22px;color:#1b2b4b}.pzlh header p{margin:0;color:#6b7280;font-size:12.5px}
+.pzlh .pzlf,.pzln p{font-size:10.5px;margin:10px 0 0}.pzlh table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;margin:10px 0 14px;font-size:11.5px}.pzlh th{background:#e3ebf3;color:#1b2b4b;text-align:left;padding:8px 12px;font-size:12px}.pzlh td{padding:4px 12px;border-bottom:1px solid #dde3ea;overflow-wrap:anywhere}.pzlh th:first-child,.pzlh th:last-child{width:24%}.pzlh footer{margin-top:18px;font-size:10px;font-weight:700;color:#1b2b4b}
+@media print{body.pzl-on>*:not(#pzl){display:none!important}.pzl,.pzl *{visibility:visible!important}.pzl{position:static;overflow:visible;background:#fff}.pzlb{display:none}.pzlh section{max-width:none;margin:0;padding:0}.pzlh .salto{break-before:page}.pzlh tr{break-inside:avoid}.pzlh td{padding:2px 12px}.pzlh th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
 <script src="../documentos/marca.js" defer></script>
-<script src="../gestion/gestion.js?v=sp-116c" defer></script>
+<script src="../gestion/gestion.js?v=pisos-20261223" defer></script>
 <link rel="stylesheet" href="../solicitudes/recepcion.css?v=1"><script defer src="../solicitudes/recepcion.js?v=correo-respuestas-20261221"></script></head>
 <body>
 <div class="ensayo-banda">BETA · ficha de la orden con fotos, materiales y pago al técnico · datos reales, solo lectura</div>
@@ -274,7 +281,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=ficha-cambiar-20261223';
+  programa.src = 'panel.js?v=pisos-20261223';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
