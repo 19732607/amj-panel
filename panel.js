@@ -3273,7 +3273,7 @@ function alItems(){
   (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
-    else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?['horas','horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
+    else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
     else if(/^pago_tecnico_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Pago a técnico',titulo:(a.detalle||'').split(':')[0],acc:['pagos']});
     else if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
     else if(o&&/^aviso_op_pendiente_visita:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Trabajo pendiente',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['pendiente','abrir']});
