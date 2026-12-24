@@ -57,8 +57,8 @@ def prueba(b, ancho, cap):
     # a mano
     abre('', 'comercial'); B('Añadir contacto').click(); D.wait_for(); assert go.is_disabled(); D.get_by_label('Empresa').fill('Nueva SL'); D.get_by_label('Teléfono').fill('611'); w(); assert G[-1][1]['p_datos'] == dict(origen='llamada', empresa='Nueva SL', telefono='611'), G[-1]; go.click(); D.wait_for(state='detached'); w(); assert 'Nueva SL' in t.inner_text()
     # alertas: se abren, se resuelven y desaparecen
-    abre('beta/', 'alertas'); x = t.inner_text(); assert 'Empresa 103' in x and 'Empresa 101' not in x, x; t.locator('.ali', has_text='Empresa 103').click(); t.get_by_role('button', name=re.compile('Anotar qué toca')).click(); D.wait_for(); D.get_by_label('Cuándo').fill('2027-01-05'); w(); go.click(); D.wait_for(state='detached'); w(); assert t.locator('.ali', has_text='Empresa 103').count() == 0
-    t.locator('.ali', has_text='sin correo').click(); t.get_by_role('button', name=re.compile('Ver los contactos')).click(); w(); assert 'Hay que hacer algo' in t.inner_text()
+    abre('beta/', 'alertas'); x = t.inner_text(); assert 'Empresa 103' in x and 'Empresa 101' not in x, x; t.get_by_role('button', name=re.compile('Anotar qué toca')).click(); D.wait_for(); D.get_by_label('Cuándo').fill('2027-01-05'); w(); go.click(); D.wait_for(state='detached'); w(); assert t.locator('.pdf', has_text='Empresa 103').count() == 0
+    t.get_by_role('button', name=re.compile('Ver los contactos')).click(); w(); assert 'Hay que hacer algo' in t.inner_text()
     assert not E, E; cx.close()
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox']); prueba(b, 1360, 'pc'); prueba(b, 390, 'movil'); b.close()

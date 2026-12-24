@@ -49,7 +49,7 @@ def prueba(b, ancho, cap):
         for y in (r'1\s*esperan respuesta', r'1\s*falta pasar', r'2\s*extras sin', r'54,83 €\s*gastados', r'95,17 €\s*quedan'): assert re.search(y, x), (y, x)
         assert 'Nota: autorización laura WHATSAPP' in x and 'falta el importe' in x and '224,59' in x; assert cabe(), 'la página desborda'; foto('lista' + base[:4])
         abre(base, 'alertas'); assert 'AMJ-658' in t.inner_text()
-        if base: t.locator('.ali', has_text='AMJ-658').first.click(); t.get_by_role('button', name='Anotar la respuesta del cliente').click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
+        if base: t.get_by_role('button', name='Anotar la respuesta del cliente · AMJ-658').first.click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
     # Barcelona: solo por escrito, y material aparte del trabajo
     abre('', 'aprobaciones'); t.get_by_role('button', name='Anotar respuesta de AMJ-621').click(); D.wait_for(); n0 = len(L); p.wait_for_timeout(600); assert len(L) == n0 and go.is_disabled(), 'sin elegir no pregunta'
     F('Respuesta').select_option('aprobada'); p.wait_for_timeout(700); a = L[-1][1]; assert (a['p_tipo'], a['p_importe'], a['p_guardar'], a['p_extra'], a['p_orden']) == ('material', 224.59, False, None, I(621)), a

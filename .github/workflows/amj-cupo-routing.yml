@@ -44,8 +44,8 @@ jobs:
             assert(js.includes("'amj_admin_material_exception'"));
             assert(js.includes("['Cliente',(clName(o.cl)||o.cust||'—')+(o.oc?.clase==='particular'&&")); // 23/12/2026 (AMJ-ARQ-005): y, si es un particular, su contacto.
             // 08/12/2026: alertas con acciones, activas solo en /beta/ hasta el visto bueno de Antonio.
-            assert(js.includes("const ALBETA=location.pathname.includes('/beta/')"));
-            assert(js.includes("if(ALBETA) return alertasAcc();"));
+            assert(!js.includes('ALBETA'));  // 25/12/2026 (AMJ-ARQ-013): las alertas con botones están en los dos Paneles
+            assert(js.includes("alertas:['Alertas',()=>alertasAcc()]"));
             assert(js.includes("rpcW('amj_admin_alerta_decidir'"));
           }
           // 08/12/2026: el Panel principal es el beta validado por Antonio (mismo panel.js; index sin banda BETA ni rutas ../).

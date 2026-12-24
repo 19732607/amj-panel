@@ -1,6 +1,6 @@
 """Banco (AMJ-ARQ-012): subir extracto, confirmar, decidir cada tipo, deshacer, quitar, facturas por revisar, Stripe y alertas. Navegador real, servidor simulado, nada sale a Internet.
 Uso: python3 tests/banco.py [carpeta para capturas]"""
-import base64, mimetypes, pathlib, sys
+import base64, mimetypes, pathlib, re, sys
 from playwright.sync_api import sync_playwright
 R = pathlib.Path(__file__).resolve().parent.parent; OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None; BASE = 'https://19732607.github.io/amj-panel/'
 I = lambda n: f'00000000-0000-4000-8000-000000000{n}'
@@ -80,8 +80,8 @@ def prueba(b, ancho, cap):
     # alertas
     F.append(dict(id=I(504), motivo='sin_importe', emisor='Z', numero='Z1', fecha=None, total_ct=None, pdf=False)); X[2]['estado'] = 'rechazado'
     abre('beta/', 'alertas'); x = t.inner_text(); assert 'Banco ····1340' in x and '9999' not in x and 'Facturas recibidas' in x and 'Cobro anotado sin su ingreso' in x, x; foto('alertas')
-    t.locator('.ali', has_text='Extracto de Santander').click(); t.locator('.alac button', has_text='Dar por visto').click(); D.wait_for(); D.get_by_label('Motivo').fill('Visto ya'); guarda(); assert t.locator('.ali', has_text='Extracto de Santander').count() == 0
-    t.locator('.ali', has_text='Banco ····1340').click(); t.locator('.alac button', has_text='Abrir Banco').click(); w(); assert 'Meter un extracto' in t.inner_text(); assert not E, E; cx.close()
+    t.locator('.pdf', has_text='Extracto de Santander').get_by_role('button', name=re.compile('Dar por visto')).click(); D.wait_for(); D.get_by_label('Motivo').fill('Visto ya'); guarda(); assert t.locator('.pdf', has_text='Extracto de Santander').count() == 0
+    t.locator('.pdf', has_text='Banco ····1340').get_by_role('button', name=re.compile('Abrir Banco')).click(); w(); assert 'Meter un extracto' in t.inner_text(); assert not E, E; cx.close()
 with sync_playwright() as q:
     b = q.chromium.launch()
     for a, c in ((1280, 'pc'), (390, 'movil')): prueba(b, a, c); print('PASS', c)
