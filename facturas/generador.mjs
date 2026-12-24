@@ -17,7 +17,7 @@ const mensajes = {
   EMISION_SIF_PENDIENTE:'La emisión fiscal de 2027 está pendiente de activación en Finance.',
   REGIMEN_PENDIENTE:'La emisión definitiva está pendiente de confirmar el régimen de facturación de AMJ.',
   FALTA_APROBACION:'Falta anotar que el cliente aprobó este extra, o el importe no coincide con lo aprobado. Anótalo en «Presupuestos por aprobar» y vuelve aquí.',
-  FALTA_HACERLO:'El cliente lo aprobó, pero consta sin hacer. Cuando esté hecho, márcalo en «Trabajos pendientes» y vuelve aquí.',
+  FALTA_HACERLO:'El cliente lo aprobó, pero el trabajo no consta como hecho. Si está hecho, márcalo en «Trabajos pendientes»; si no se va a hacer, anula el extra.',
   FALTA_PAGADOR:'Asigna la sociedad pagadora en la orden o selecciona la sociedad contratante del extra.',
   FALTA_PRORRATEO:'Este periodo es parcial. Registra el importe en «Importe de un mes» y vuelve a abrir la factura.',
   FICHA_FISCAL_INCOMPLETA:'Completa el nombre, NIF y domicilio fiscal del destinatario en su ficha.',
