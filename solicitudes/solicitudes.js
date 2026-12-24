@@ -68,22 +68,10 @@ async function load(cursor,history){
   try{
     const session=panelSession();
     if(!session||!await validPanelOrigin(session.origin)) throw new Error('SESSION');
-    get('estado').dataset.state='loading'; get('estado').textContent='Sincronizando con el CRM…';
-    const response=await fetch(session.origin+'/functions/v1/amj-admin-commercial-requests',{method:'POST',cache:'no-store',
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.token},body:JSON.stringify({cursor,limit:pageSize})});
-    if(response.status===401) throw new Error('SESSION');
-    if(response.status===403) throw new Error('DENIED');
-    if(!response.ok) throw new Error('OFFLINE');
-    const page=await response.json();
-    if(!Array.isArray(page.items)||page.items.length>pageSize||page.items.some(r=>!r||typeof r.id!=='string')||
-       new Set(page.items.map(r=>r.id)).size!==page.items.length||
-       (page.next_cursor!==null&&(typeof page.next_cursor!=='string'||!page.next_cursor||page.next_cursor===cursor||history.includes(page.next_cursor)))) throw new Error('PAGE');
-    // La cuenta puede haber cerrado sesión en otra pestaña mientras respondía el CRM.
-    if(panelSession()?.token!==session.token) throw new Error('SESSION');
-    displayRows(page.items); state.cursor=cursor; state.history=history; state.next=page.next_cursor; state.updated=Date.now();
+    // 24/12/2026 (AMJ-ARQ-011): los contactos comerciales están en el Panel, en «Comercial». Aquí quedan las solicitudes de Spotahome, que lee recepcion.js.
+    state.updated=Date.now();
     get('estado').dataset.state='success';
-    get('estado').textContent='Página '+(history.length+1)+' · Sincronizado a las '+new Intl.DateTimeFormat('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/Madrid'}).format(state.updated);
-    document.querySelector('nav').hidden=false;
+    get('estado').textContent='Sesión iniciada. Los contactos de la web están en el Panel, en Comercial.';
   }catch(error){
     get('estado').dataset.state='error';
     if(error.message==='SESSION'||error.message==='DENIED'){
