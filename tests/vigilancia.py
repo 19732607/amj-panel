@@ -46,6 +46,7 @@ def prueba(b, ancho, cap):
     H.fill('9'); w(); assert 'ya está pagada' in D.inner_text() and go.is_disabled(); H.fill('2'); w(); assert '49,21' in D.inner_text() and go.is_disabled(), 'falta el motivo'; D.get_by_label('Motivo').fill('Dos visitas'); assert go.is_enabled(); foto('horas'); go.click(); D.wait_for(state='detached'); w()
     assert G[-1][1] == dict(p_orden=I(586), p_horas=2, p_motivo='Dos visitas', p_guardar=True, p_revision='r2') and 'Primero · 1' in t.inner_text() and 'Guardado' in t.inner_text(), t.inner_text()[:600]
     V.append(al('horas:AMJ-586', 'AMJ-586 · Uno: larga', 'dinero', 9, 1)); abre('', 'alertas'); B('Son correctas · AMJ-586 · Técnico Uno · ENSO').click(); w(); assert G[-1] == ('amj_admin_alerta_decidir', dict(p_clave='horas:AMJ-586', p_accion='revisado', p_nota=None)) and 'larga' not in t.inner_text(); V[:] = [v for v in V if v['clave'] != 'horas:AMJ-586']
+    V.append(dict(al('auto_gmail_repaso', 'El repaso no termina.', 'tecnico', 10), desde='2026-12-01T09:00:00Z')); abre('', 'alertas'); assert 'desde hace más de un día' in t.inner_text() and t.get_by_role('button', name='Copiar mensaje para Claude', exact=True).count() == 1; V.pop()
     # estado
     abre('', 'estado'); x = t.inner_text(); assert '2 por decidir' in x and '1 por decidir' in x and 'Aún sin comprobar' in x and 'No funciona' in x and 'Lo lleva Claude' in x and ancho_ok(), x; foto('estado'); t.locator('button.eal', has_text='9 · Conexión 9').click(); w(); assert 'Lo lleva Claude · 14' in t.inner_text()
     EST['vigilante_ok'] = False; abre('', 'estado'); assert 'La vigilancia no se ejecuta' in t.inner_text()
@@ -54,7 +55,7 @@ def prueba(b, ancho, cap):
     p.goto(BASE + '?seccion=alertas'); w(2000); assert 'Dinero ·' in t.inner_text()
     abre('', 'pagos'); x = t.inner_text(); assert 'En espera' in x and '28/12' in x, x[900:2200]; foto('pagos')
     # con el servidor de antes no se rompe nada
-    modo['viejo'] = 1; abre('', 'alertas'); x = t.inner_text(); assert 'Banco ····1340' in x and 'undefined' not in x, x; assert p.locator('#navea').is_hidden(); assert not E, E; cx.close()
+    modo['viejo'] = 1; abre('', 'alertas'); x = t.inner_text(); assert 'Banco ····1340' in x and 'undefined' not in x and 'Algo que nadie ha clasificado' in x and 'Lo lleva Claude' not in x, 'sin clasificar por el servidor, todo a la vista'; assert p.locator('#navea').is_hidden(); assert not E, E; cx.close()
 with sync_playwright() as q:
     b = q.chromium.launch()
     for a, c in ((1440, 'pc'), (390, 'movil')): prueba(b, a, c); print('PASS', c)

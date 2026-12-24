@@ -3291,7 +3291,7 @@ function alItems(){
     else if(k.startsWith('factura_')) out.push({...base,g:'Dinero',n:'d',tipo:'Factura de técnico',titulo:(a.detalle||'').slice(0,60),acc:['pagos','claude']});
     else if(/^hilo_|^informe_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Cierres e informes',titulo:(a.detalle||'').split(':')[0],acc:[k.startsWith('informe_')?'informes':'finance','abrir','claude']});
     else if(o) out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso de orden',titulo:'AMJ-'+o.ref,acc:['abrir','reasignar','claude']});
-    else out.push({...base,g:a.clase?'Órdenes':'Claude',n:'d',tipo:'Aviso',titulo:(a.detalle||k).split(':')[0].slice(0,80),acc:a.clase?['claude']:[]});
+    else out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso',titulo:(a.detalle||k).split(':')[0].slice(0,80),acc:['claude']});   /* sin clasificar, a la vista */
     const u=out[out.length-1]; if(a.clase) u.g=AL_G[a.clase]||'Órdenes'; else if(/Comercial/.test(u.g)) u.g='Clientes'; if(a.clase&&a.clase!=='tecnico') u.n=a.prioridad===1?'u':u.n==='u'?'d':u.n;
   });
   real().filter(o=>o.st!=='cancelled').forEach(o=>o.tags.forEach(([t,l])=>{
@@ -3382,7 +3382,8 @@ function alertasAcc(){
   const pri=L.filter(x=>x.n==='u'); if(pri.length) out.push(bl('Primero · '+pri.length,'No pueden esperar',...pri.map(fila)));
   ['Dinero','Clientes','Órdenes'].forEach(g=>{ const G=L.filter(x=>x.g===g&&x.n!=='u'); if(G.length) out.push(bl(g+' · '+G.length,null,...G.map(fila))) });
   if(!L.length&&Array.isArray(VIG)) out.push(el('div','empty','✓ No tienes nada que decidir'));
-  if(C.length) out.push(bl('Lo lleva Claude · '+C.length,'No cuenta en el número rojo ni te pide nada',...Object.entries(C.reduce((m,x)=>{ const k=x.key.split(':')[0]; (m[k]=m[k]||[]).push(x); return m },{})).map(([k,l])=>{ const f=el('div','pdf'); f.append(el('div','pdt',l.length===1?l[0].texto:l.length+' '+(AL_TEC[k]||'avisos iguales. Uno de ellos: '+l[0].texto))); return f })));
+  if(C.length) out.push(bl('Lo lleva Claude · '+C.length,'No cuenta en el número rojo',...Object.entries(C.reduce((m,x)=>{ const k=x.key.split(':')[0]; (m[k]=m[k]||[]).push(x); return m },{})).map(([k,l])=>{ const f=el('div','pdf'); f.append(el('div','pdt',l.length===1?l[0].texto:l.length+' '+(AL_TEC[k]||'avisos iguales. Uno de ellos: '+l[0].texto))); return f })));
+  const viejos=C.filter(x=>x.desde&&Date.now()-new Date(x.desde)>864e5); if(viejos.length) out.push(bl('Técnico, sin arreglar desde hace más de un día · '+viejos.length,'Claude no se entera solo: pégale el mensaje en el chat.',cmBt('Copiar mensaje para Claude',()=>alDo({key:'avisos técnicos',texto:viejos.slice(0,12).map(x=>x.key+' · '+x.texto).join(' / ')},'claude'),true)));
   return out }
 /* El estado de AMJ en una pantalla (AMJ-ARQ-013). Una línea por conexión; con un toque se va a donde se resuelve. */
 const EA_VA=[,'clientes','ordenes','pendientes','aprobaciones','materiales','ordenes','informes','comercial','pagos','alertas'];
