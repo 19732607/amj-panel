@@ -37,6 +37,7 @@
     BCN_ASSET_BILLING_MISMATCH: 'Revisa el piso de Barcelona y su sociedad de facturación en el catálogo.',
     SOURCE_ALREADY_CREATED_WITH_DIFFERENT_DATA: 'La orden ya se creó con los datos que pusiste antes. Búscala en la lista antes de crear otra.',
     DIRECCION_DE_CLIENTE: 'Esa dirección es el código de un piso de cliente. Elige «Cliente con contrato».', DIRECCION_REQUERIDA: 'Escribe la dirección y la localidad.', CONTACTO_REQUERIDO: 'Revisa el nombre y el teléfono.',
+    YA_TIENE_VISITA: 'Ese pendiente ya tiene una nueva visita. Recarga y vuelve a mirar.', YA_RESUELTO: 'Ese pendiente ya está resuelto.', VISTA_DESACTUALIZADA: 'Ha cambiado algo mientras creabas la orden. Pulsa otra vez.',
     ACCESS_DENIED: 'Tu sesión no es de administrador o ha caducado. Vuelve a entrar.', STALE_REVISION: 'La orden ha cambiado mientras la mirabas. Actualiza la lista.',
   };
   const msg = (e) => { const t = String((e && e.message) || e || ''); const k = Object.keys(ERRORES).find((x) => t.includes(x)); return k ? ERRORES[k] : (t || 'No se ha podido completar.'); };
@@ -151,14 +152,32 @@
       } catch (e) { piso.replaceChildren(E('option', { value: '', text: 'No se pudieron cargar: ' + msg(e) })); }
       piso.disabled = false;
     }
-    cli.onchange = cargarPisos; cargarPisos();
+    /* AMJ-ARQ-009: si el piso tiene algo pendiente, se avisa antes de crear la orden y se puede añadir a esta visita. */
+    let pend = [], suma = []; const avisoPend = E('div', { class: 'caja', style: 'display:none', role: 'status' });
+    llamar('amj_admin_pendientes', {}).then((j) => { pend = ((j && j.pendientes) || []).filter((x) => x.abierto && !x.sigue && x.candidatas); verPend(); }).catch(() => {});
+    function verPend() {
+      suma = []; const l = para.value === 'contrato' && piso.value ? pend.filter((x) => x.prefijo === cli.value && x.piso === piso.value) : [];
+      avisoPend.style.display = l.length ? '' : 'none'; if (!l.length) return;
+      avisoPend.replaceChildren(E('b', { text: 'Este piso tiene algo pendiente' }), ...l.map((x) => {
+        const fila = E('label', { style: 'display:flex;gap:8px;align-items:flex-start;margin-top:8px' });
+        if (x.aprobada) { fila.append(E('span', { text: 'AMJ-' + x.ref + ': ' + x.texto + ' Tiene presupuesto aprobado: va en su propia orden, desde «Pendientes».' })); return fila; }
+        const m = E('input', { type: 'checkbox', style: 'width:20px;height:20px;flex:0 0 auto;margin:0' }); m.onchange = () => { suma = m.checked ? [...suma, x] : suma.filter((y) => y !== x); };
+        fila.append(m, E('span', { text: 'Añadir a esta visita: ' + x.texto + ' (AMJ-' + x.ref + ')' })); return fila; }),
+        E('div', { class: 'nota', text: 'Si no lo marcas, sigue pendiente. Si lo marcas, el técnico lo lee en la orden y al terminar confirmas si se hizo.' }));
+    }
+    piso.addEventListener('change', verPend); para.addEventListener('change', verPend);
+    async function crearConPendiente() {
+      const d = { p_event: evento, p_origenes: suma.map((x) => x.id), p_tipo: 'anadido', p_servicio: serv.value, p_descripcion: desc.value.trim() + suma.map((x) => '\nAdemás, pendiente de una visita anterior: ' + x.texto).join(''), p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim() };
+      const v = await llamar('amj_admin_continuacion_crear', { ...d, p_guardar: false, p_revision: null }); return llamar('amj_admin_continuacion_crear', { ...d, p_guardar: true, p_revision: v.revision });
+    }
+    cli.onchange = () => { cargarPisos(); verPend(); }; cargarPisos();
     crear.onclick = async () => {
-      estado.className = 'nota'; const libre = para.value !== 'contrato'; const falta = !libre && !piso.value ? 'Elige el piso.' : para.value === 'particular' && (nombre.value.trim().length < 2 || telefono.value.replace(/\D/g, '').length < 9) ? 'Escribe el nombre y el teléfono de la persona.' : libre && (calle.value.trim().length < 8 || localidad.value.trim().length < 2) ? 'Escribe la dirección y la localidad.' : !serv.value ? 'Elige el servicio.' : desc.value.trim().length < 5 ? 'Describe la incidencia (al menos 5 caracteres).' : !fecha.value ? 'Elige la fecha.' : '';
+      estado.className = 'nota'; const libre = para.value !== 'contrato'; const falta = suma.length && prueba.checked ? 'Una orden de prueba no puede llevar un pendiente real.' : !libre && !piso.value ? 'Elige el piso.' : para.value === 'particular' && (nombre.value.trim().length < 2 || telefono.value.replace(/\D/g, '').length < 9) ? 'Escribe el nombre y el teléfono de la persona.' : libre && (calle.value.trim().length < 8 || localidad.value.trim().length < 2) ? 'Escribe la dirección y la localidad.' : !serv.value ? 'Elige el servicio.' : desc.value.trim().length < 5 ? 'Describe la incidencia (al menos 5 caracteres).' : !fecha.value ? 'Elige la fecha.' : '';
       if (falta) { estado.className = 'err'; estado.textContent = falta; return; }
       crear.disabled = true; estado.textContent = 'Creando la orden…';
       try {
         const r = libre ? await llamar('amj_admin_crear_orden_libre', { p_event: evento, p_clase: para.value, p_servicio: serv.value, p_descripcion: desc.value.trim(), p_fecha: fecha.value, p_hora: hora.value, p_direccion: calle.value.trim(), p_localidad: localidad.value.trim(),
-          p_nombre: nombre.value.trim(), p_telefono: telefono.value.trim(), p_acceso: acceso.value.trim(), p_prueba: prueba.checked }) : await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
+          p_nombre: nombre.value.trim(), p_telefono: telefono.value.trim(), p_acceso: acceso.value.trim(), p_prueba: prueba.checked }) : suma.length ? await crearConPendiente() : await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
           p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
         let textoFotos = '';
         if (fotos.files.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, fotos.files, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
@@ -171,8 +190,8 @@
         /* el Panel refresca la lista solo cada 15 s */
       } catch (e) { estado.className = 'err'; estado.textContent = msg(e); crear.disabled = false; }
     };
-    const cPara = campo('Para quién es', para), deContrato = [campo('Cliente', cli), campo('Piso o lugar', piso)], persona = E('div', { class: 'fila' }, campo('Nombre', nombre), campo('Teléfono', telefono)), sitio = E('div', { class: 'fila' }, campo('Dirección', calle), campo('Localidad', localidad)), nPara = E('div', { class: 'nota', style: 'margin-bottom:10px' });
-    const elegido = () => { const v = para.value; deContrato.forEach((x) => { x.style.display = v === 'contrato' ? '' : 'none'; }); persona.style.display = v === 'particular' ? '' : 'none'; sitio.style.display = v === 'contrato' ? 'none' : '';
+    const cPara = campo('Para quién es', para), deContrato = [campo('Cliente', cli), campo('Piso o lugar', piso), avisoPend], persona = E('div', { class: 'fila' }, campo('Nombre', nombre), campo('Teléfono', telefono)), sitio = E('div', { class: 'fila' }, campo('Dirección', calle), campo('Localidad', localidad)), nPara = E('div', { class: 'nota', style: 'margin-bottom:10px' });
+    const elegido = () => { const v = para.value; deContrato.forEach((x) => { if (x !== avisoPend) x.style.display = v === 'contrato' ? '' : 'none'; }); verPend(); persona.style.display = v === 'particular' ? '' : 'none'; sitio.style.display = v === 'contrato' ? 'none' : '';
       nPara.textContent = v === 'contrato' ? 'Cuenta en su cupo y sale en su informe.' : v === 'particular' ? 'No gasta cupo de ningún cliente. En FINANCE sale en «Particulares».' : 'No gasta cupo ni sale en ningún informe. El técnico cobra como siempre.'; };
     para.onchange = elegido; elegido(); cPara.style.display = nPara.style.display = 'none'; llamar('amj_admin_ordenes_cliente', {}).then(() => { cPara.style.display = nPara.style.display = ''; }).catch(() => {});
     c.append(cPara, nPara, ...deContrato, persona, sitio, campo('Servicio', serv), campo('Incidencia', desc),
