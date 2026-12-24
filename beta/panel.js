@@ -93,7 +93,16 @@ function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; e
 function repEnsBox(){ if(!ENS||!ENS.length) return null; const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), malos=ENS.filter(e=>!e.ok);
   const b=el('div','repmsg'+(malos.length?' reppend':'')); b.append(document.createTextNode('Comprobación automática de informes (sin enviar nada): '+ENS.map(e=>(e.ok?'✅ ':'⛔ ')+(e.cliente==='HELPHOUSING'?'HELPHOUSING':e.cliente)+' '+e.tipo+' ('+hm(e.ensayado_at)+')').join(' · ')+'.'));
   malos.forEach(e=>{ const d=el('div',null,'⛔ '+e.cliente+' · informe '+e.tipo+': '+(e.motivo||'sin detalle')); b.append(d) }); return b }
-function repCtx(){ if(CTX!==undefined||ctxP) return; ctxP=rpc('amj_admin_informe_ordenes',{}).then(a=>{ CTX={}; (a||[]).forEach(x=>CTX[x.id]=x) }).catch(()=>{ CTX=null }).finally(()=>{ ctxP=null; if(sec==='informes') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
+/* Estado del material (AMJ-ARQ-008): lo calcula el servidor. Con ticket, comprado e instalado; una orden cancelada no cuenta. */
+const MATE={instalado:['Comprado e instalado','ok'],autorizado:['Autorizado por AMJ, sin ticket','ok'],en_revision:['Ticket por revisar','s-pending'],declarado:['Declarado, sin comprar','s-pending'],esperando:['Esperando al cliente','s-pending'],aprobado:['Aprobado, falta comprar','s-pending'],rechazado:['El cliente no lo aprueba','no'],descartado:['Ya no hace falta','no'],cancelada:['Orden cancelada: no cuenta','no'],sin_material:['Sin material','ok']};
+const matEstado=m=>badge(MATE[m.estado][0],MATE[m.estado][1]);
+function matFalta(){ if(CTX===undefined) repCtx(); if(CTX===undefined) return [src('Comprobando el material sin comprar…')]; if(!CTX||!Object.values(CTX).some(x=>x.material)) return [];
+  const L=O.filter(o=>!o.test&&CTX[o.id]&&CTX[o.id].material&&['declarado','esperando','aprobado'].includes(CTX[o.id].material.estado)).sort((a,b)=>b.ref-a.ref);
+  return [card('Material sin comprar',['Orden','Cliente','Pieza','Precio que escribió el técnico','Estado','Acción'],L.map(o=>{ const m=CTX[o.id].material, q=AP&&apFin(o), c=AP&&apCasos().find(c=>c.orden===o.id);
+    const caso=c||(AP&&{...apNuevo(o),prefijo:repCli(o),cliente:clName(repCli(o)),texto:m.falta||m.declarado,importe:m.declarado_base,tipo:m.autorizar?'material':'trabajo'}), b=caso&&apBoton(caso);
+    return {cells:['AMJ-'+o.ref,clName(repCli(o)),m.falta||m.declarado,eur(m.declarado_base),matEstado(m),b&&!q&&m.estado!=='aprobado'?b:'—'],onclick:()=>openDr(o)} }),'Todo el material declarado tiene ticket.'),
+    src('Sin ticket no se cobra, no es coste y el informe lo dice como «falta instalar». Al llegar el ticket pasa a comprado e instalado en todas partes.')] }
+function repCtx(){ if(CTX!==undefined||ctxP) return; ctxP=rpc('amj_admin_informe_ordenes',{}).then(a=>{ CTX={}; (a||[]).forEach(x=>CTX[x.id]=x) }).catch(()=>{ CTX=null }).finally(()=>{ ctxP=null; if(sec==='informes'||sec==='materiales') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
 /* Misma definición que el servidor (vista v_kpi_ordenes): la orden se cerró sin poder ejecutar el trabajo. */
 const sinEjecTxt=o=>/^\s*VISITA REALIZADA SIN POSIBILIDAD/i.test(o.report||'')||/no eh podido|no he podido|no fue posible|no se pudo|no ha sido posible/i.test(o.report||'');
 /* Fuente: v_kpi_ordenes.sin_ejecucion, que llega con el contexto del servidor; la regla de texto solo se usa mientras ese contexto no ha llegado. */
@@ -2813,15 +2822,18 @@ function drExtra(o,c){ c.textContent='';
   else if(L===null) bm.append(el('div','muted','No se han podido cargar los materiales. Cierra la ficha y vuelve a abrirla.'));
   else {
     const cant=q=>String(Number(q==null?1:q)).replace('.',',');
-    if(L.length) drTabla(bm,['Declarado por el técnico','Cant.','Total'],[...L.map(m=>[m.description||'—',cant(m.quantity),m.total!=null?eur(m.total):'—']),
-      ...(L.length>1?[{tot:true,c:['Total declarado','',eur(L.reduce((a,m)=>a+Number(m.total||0),0))]}]:[])]);
+    const mt=x&&x.material; if(mt&&MATE[mt.estado]&&mt.estado!=='sin_material') drFila(bm,'Estado',matEstado(mt));
+    /* lo que escribió el técnico, sin sumarle nada: el importe que vale es el del ticket */
+    if(L.length) drTabla(bm,['Declarado por el técnico','Cant.','Precio que escribió'],[...L.map(m=>[m.description||'—',cant(m.quantity),m.subtotal!=null?eur(m.subtotal):'—']),
+      ...(L.length>1?[{tot:true,c:['Suma','',eur(L.reduce((a,m)=>a+Number(m.subtotal||0),0))]}]:[])]);
     else bm.append(el('div','muted','El técnico no ha declarado materiales.'));
     const tk=(RH||[]).filter(r=>r.order_id===o.id&&r.status!=='withdrawn'), js=x&&Array.isArray(x.justificantes)?x.justificantes:null;
     if(tk.length) drTabla(bm,['Ticket','Fecha','Total','Aceptado','Estado'],tk.map(r=>[r.vendor_name||'Sin proveedor',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',drEstado(r.status)]));
     else if(js&&js.length) drTabla(bm,['Ticket','Total','Aceptado','Estado'],js.map((r,i)=>['Ticket '+(i+1),r.total!=null?eur(r.total):'—',r.aceptado!=null?eur(r.aceptado):'—',drEstado(r.estado)]));
     else if(L.length) bm.append(el('div','dsn',RH===null||CTX===undefined?'Comprobando tickets…':'Sin ticket presentado.'));
     const mi=x&&x.mat_informe;
-    if(mi&&mi.fuente&&mi.fuente!=='sin_materiales') drFila(bm,'En el informe al cliente',mi.fuente==='pendiente'?'No entra: falta ticket aprobado o autorización de AMJ':eur(mi.total)+(mi.fuente==='ticket'?' · ticket aprobado':' · autorizado por AMJ, sin ticket'),'tot');
+    if(mt&&mt.estado==='cancelada') bm.append(el('div','dsn','Orden cancelada: su material no se cobra, no es coste y no gasta el límite del contrato.'));
+    else if(mi&&mi.fuente&&mi.fuente!=='sin_materiales') drFila(bm,'En el informe al cliente',mi.fuente==='pendiente'?(mt&&mt.falta?'Sale como «falta instalar», sin sumarlo':'No entra: falta ticket aprobado o autorización de AMJ'):eur(mi.total)+(mi.fuente==='ticket'?' · ticket aprobado':' · autorizado por AMJ, sin ticket'),'tot');
   }
   /* --- pago al técnico: lo mismo que la sección «Pagos a técnicos», para esta orden */
   const bp=drBloque(c,'Pago al técnico');
@@ -3498,6 +3510,7 @@ const SECS={
    return [kpis([[rc.length,'tickets por revisar'],[od.length,'órdenes con materiales pendientes de AMJ']]),
      src('Revisa los tickets y autoriza el importe de materiales en las órdenes que requieren una decisión de AMJ.'),
      ...(receiptApprovalStatus?[Object.assign(src(receiptApprovalStatus),{role:'status'})]:[]),
+     ...matFalta(),
      card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
      card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',orderMaterialsAction(x)]),'No hay órdenes pendientes.'),
      card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
