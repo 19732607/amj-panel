@@ -228,6 +228,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <button type="button" class="nav on" data-sec="ordenes">▤ Órdenes</button>
  <a class="nav" id="solicitudes-web" href="./solicitudes/?sp=gmail2">Solicitudes web</a>
  <button type="button" class="nav" data-sec="pendientes" id="navpd" hidden>◷ Trabajos pendientes <span class="soon" id="pdn"></span></button>
+ <button type="button" class="nav" data-sec="aprobaciones" id="navap" hidden>✓ Presupuestos por aprobar <span class="soon" id="apn"></span></button>
  <button type="button" class="nav" data-sec="hoy">◎ Hoy por zona</button>
  <button type="button" class="nav" data-sec="tecnicos">☺ Técnicos</button>
  <button type="button" class="nav" data-sec="clientes">⌂ Clientes y contratos</button>
@@ -283,7 +284,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=pendientes-20261224b';
+  programa.src = 'panel.js?v=aprobacion-20261224';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
