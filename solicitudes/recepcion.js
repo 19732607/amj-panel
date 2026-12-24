@@ -200,12 +200,12 @@ function isPending(a){
 }
 let seq=0,previous='',jump=true;
 function reset(){
- ++seq;host.replaceChildren();host.hidden=true;previous='';if(inbox)inbox.textContent='Solicitudes web';
+ ++seq;host.replaceChildren();host.hidden=true;previous='';if(inbox)inbox.textContent='Solicitudes de Spotahome';
 }
 async function refresh(){
  if(document.hidden)return;
  if(app?.hidden)return reset();
- const auth=token();if(!auth){reset();if(!front){host.textContent='Abre el panel para renovar tu sesión y vuelve a Solicitudes web.';host.hidden=false}return}
+ const auth=token();if(!auth){reset();if(!front){host.textContent='Abre el panel para renovar tu sesión y vuelve a Solicitudes de Spotahome.';host.hidden=false}return}
  const run=++seq;
  try{
  const data=await consulta('amj_sp_bandeja',{p:{vista:front?'portada':'solicitudes'}},auth);
@@ -230,7 +230,7 @@ async function refresh(){
  const rest=rows.filter(a=>!shown.includes(a));
  const title=make('div',null,'sp-line');
  title.append(make('strong',front?'Spotahome · Solicitudes pendientes · '+sorted.length+' · Expedientes reales activos · '+activos.length:'Spotahome · Solicitudes ('+rows.length+')','sp-title'));
- if(front&&inbox){inbox.textContent='Solicitudes web'+(sorted.length?' ('+sorted.length+')':'');title.append(link('Ver todas',inbox.href))}
+ if(front&&inbox){inbox.textContent='Solicitudes de Spotahome'+(sorted.length?' ('+sorted.length+')':'');title.append(link('Ver todas',inbox.href))}
 
  const block=document.createDocumentFragment();block.append(title,...shown.map(card));
  if(!front&&rest.length){const d=make('details');d.append(make('summary','Pruebas internas y solicitudes cerradas ('+rest.length+')'),...rest.map(card));block.append(d)}
