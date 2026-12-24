@@ -201,7 +201,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .fcdk{display:flex;align-items:center;gap:8px;min-height:44px}.fcdk input{width:20px;height:20px}.fcdv{font-weight:600;overflow-wrap:anywhere}.fcdf{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}.fcd .fcdn{background:#e5f6ec;color:#17532f;border-radius:10px;padding:10px 12px;margin-top:8px}.fcdx{color:var(--redT);font-weight:600}
 .fcdp{display:flex;gap:10px;margin-top:14px}.fcdp button{min-height:46px;padding:0 18px;border:1px solid #c9d3df;border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}.fcdp .go{background:var(--navy);border-color:var(--navy);color:#fff}.fcdp button:disabled{opacity:.5;cursor:default}
 @media(pointer:coarse){.fcb{min-height:44px}}
-.nav[hidden]{display:none}.pdb{padding:0 16px 12px}.pdb>p{margin:0 0 6px}.pdv{color:#17532f}.pda{color:#7a5600}.pdf{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.pdl{margin-top:14px}.pdt{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.pdk{border:0;background:none;padding:0;color:var(--navy);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}.pdf .fcb,.pdb>.fcb{min-height:40px;padding:0 16px;font-size:14px}.go2{background:var(--navy);color:#fff;border-color:var(--navy)}@media(pointer:coarse){.pdf .fcb,.pdb>.fcb{min-height:44px}.pdk{min-height:44px}}
+.nav[hidden]{display:none}.pdb{padding:0 16px 12px}.pdb2{display:flex;flex-wrap:wrap;gap:8px}.pdb2 .fcb{margin:0}.fcdl textarea{font:inherit;padding:9px 10px;border:1px solid #c9d3df;border-radius:8px;resize:vertical;width:100%;box-sizing:border-box}.pdb>p{margin:0 0 6px}.pdv{color:#17532f}.pda{color:#7a5600}.pdf{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.pdl{margin-top:14px}.pdt{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.pdk{border:0;background:none;padding:0;color:var(--navy);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}.pdf .fcb,.pdb>.fcb{min-height:40px;padding:0 16px;font-size:14px}.go2{background:var(--navy);color:#fff;border-color:var(--navy)}@media(pointer:coarse){.pdf .fcb,.pdb>.fcb{min-height:44px}.pdk{min-height:44px}}
 .clh{grid-column:1/-1;border-top:1px solid var(--line);padding-top:12px}.clh p{margin:0}.clw{display:flex;flex-direction:column;gap:2px;min-width:0}.clw .fcn{font-weight:400}.clna{min-height:44px;font-size:13.5px;font-weight:400}.fcdl :disabled{background:#eef1f5;color:#556070}.clb{margin:0 0 12px}.fcde3{grid-template-columns:96px 68px minmax(0,1fr)!important}.fcde3 .b{justify-self:start;align-self:start}
 .pzc{margin-bottom:14px}.pzh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}.pzh .fcdp{margin:10px 0 4px;flex-wrap:wrap}.pzc p{margin:0 0 8px}.pzg{background:#eef1f5;color:#33404f}
 .pz{display:grid;grid-template-columns:130px minmax(0,1fr) auto minmax(170px,250px) auto;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.pz .fcb{margin:0}.pz .b{justify-self:start}.pzd{overflow-wrap:anywhere}
@@ -214,7 +214,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
 <script src="../documentos/marca.js" defer></script>
-<script src="../gestion/gestion.js?v=orden-cliente-20261223" defer></script>
+<script src="../gestion/gestion.js?v=continuacion-20261224" defer></script>
 <link rel="stylesheet" href="../solicitudes/recepcion.css?v=1"><script defer src="../solicitudes/recepcion.js?v=correo-respuestas-20261221"></script></head>
 <body>
 <div class="ensayo-banda">BETA · ficha de la orden con fotos, materiales y pago al técnico · datos reales, solo lectura</div>
@@ -285,7 +285,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=material-20261224';
+  programa.src = 'panel.js?v=continuacion-20261224';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };

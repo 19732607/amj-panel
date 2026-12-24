@@ -40,7 +40,7 @@ def prueba(b, ancho, cap):
     D = p.locator('#fcd'); go = D.locator('.go'); dr = p.locator('#dr'); t = p.locator('#obody'); S = lambda n: D.get_by_label(re.compile('^' + n)).first
     modo['viejo'] = 1; p.goto(BASE); p.wait_for_timeout(1200); assert p.locator('#navpd').evaluate("e=>getComputedStyle(e).display==='none'"), 'sin la función del servidor no aparece la sección'; assert not E, E; modo.clear()
     for base in ('beta/', ''):
-        abre(base, 'pendientes'); x = t.inner_text(); assert re.search(r'2\s*por resolver', x) and re.search(r'1\s*quizá ya resueltos', x) and re.search(r'0\s*resueltos', x), x; assert 'AMJ-593 (16/12): Se sustituyó el termo.' in x and 'Se volvió el 18/12 (AMJ-622) y no se pudo hacer' in x and '15 días' in x and '1 día' in x, x
+        abre(base, 'pendientes'); x = t.inner_text(); assert re.search(r'2\s*sin siguiente paso', x) and re.search(r'1\s*quizá ya resueltos', x) and re.search(r'0\s*resueltos', x), x; assert 'AMJ-593 (16/12): Se sustituyó el termo.' in x and 'Se volvió el 18/12 (AMJ-622) y no se pudo hacer' in x and '15 días' in x and '1 día' in x, x
         assert p.locator('#pdn').inner_text() == '3' or ancho < 900; assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), 'la página desborda'; foto('lista' + base[:4])
         abre(base, 'alertas'); assert 'AMJ-541' in t.inner_text()
         if base: t.locator('.ali', has_text='AMJ-541').first.click(); t.get_by_role('button', name='Resolver el pendiente').click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
