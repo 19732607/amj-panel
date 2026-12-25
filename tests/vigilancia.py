@@ -29,6 +29,10 @@ def prueba(b, ancho, cap):
             if h == 9: return route.fulfill(status=400, json=dict(message='INVOICED_OR_PAID'))
             if a['p_guardar']: assert a['p_revision'] == f'r{h}'; P[0].update(billable_minutes=int((h or 23.5) * 60), adjusted=True); V[:] = [v for v in V if v['clave'] != 'horas:AMJ-586']
             return route.fulfill(json=dict(guardado=a['p_guardar'], revision=f'r{h}', antes='23 h 30 min', despues='2 h', efecto=[dict(area='Pago al técnico', texto='De 465,45 € a 49,21 €, con los materiales')]))
+        if n == 'amj_admin_trabajo':
+            if 'TR' not in modo: return route.fulfill(status=404, json=dict(message='no'))
+            if a['p_accion'] == 'lista': return route.fulfill(json=dict(modo['TR'], por_tecnico=[dict(nombre='Uno', ordenes=9, ubicacion=2, ampliaciones='1', cerradas=1, cortas=0, fotos_repetidas='0', gps_falla=1)] if a['p_valor'].get('resumen') else None))
+            G.append((n, a)); return route.fulfill(json=dict(ok=True))
         if n in ('amj_admin_alerta_decidir', 'amj_admin_ubicacion'): G.append((n, a)); return route.fulfill(json=dict(ok=True))
         W = [{k: v for k, v in x.items() if k not in ('clase', 'conexion', 'prioridad')} for x in V] if modo.get('viejo') else V
         return route.fulfill(json={'amj_admin_orders': O if not a.get('p_before') else [], 'amj_admin_vigilancia': W, 'amj_admin_payouts': P, 'amj_admin_technicians': [dict(id=I(900), name='Técnico Uno', phone='600000000')], 'amj_admin_ficha_clientes': [], 'amj_admin_materials_pending': dict(receipts=[], orders=[]), 'amj_admin_ingresos': dict(fijos=[], extras=[], meses=[], cobros=[])}.get(n, []))
@@ -62,6 +66,18 @@ def prueba(b, ancho, cap):
     p.goto(BASE + '?orden=586'); w(2500); dr = p.locator('#dr'); assert 'AMJ-586' in dr.inner_text() and 'ajustadas por AMJ' in dr.inner_text(), dr.inner_text()[:400]; dr.get_by_role('button', name='Volver a las de la app').click(); D.wait_for(); w(); D.get_by_label('Motivo').fill('Me equivoqué'); go.click(); D.wait_for(state='detached'); assert G[-1][1]['p_horas'] is None and G[-1][1]['p_guardar']
     p.goto(BASE + '?seccion=alertas'); w(2000); assert 'Dinero ·' in t.inner_text()
     abre('', 'pagos'); x = t.inner_text(); assert 'En espera' in x and '28/12' in x, x[900:2200]; foto('pagos')
+    # control del trabajo: pide tiempo, el GPS no le reconoce, cerrada por tiempo, salió y no compró
+    f = lambda **k: dict(dict(aplica=True, limite_min=120, trabajado_seg=6600, paso=None, cerrada_en=None), **k); O += [orden(704, 'Técnico Uno', None, None, 'on_way', piso='ENSO-D1_1'), orden(705, 'Técnico Uno', '2026-12-24T10:00:00Z', None, 'in_progress', piso='ENSO-E1_1')]
+    modo['TR'] = dict(ordenes=[dict(orden=701, estado='in_progress', foto=f(), pide=dict(minutos=45, motivo='Hay que cambiar también el sifón', pedida_en='2026-12-24T11:50:00Z')), dict(orden=704, estado='on_way', foto=f(aplica=False, trabajado_seg=None, paso='pide_paso'), pide=None, foto_portal=I(950), distancia_m=310),
+         dict(orden=705, estado='in_progress', foto=f(trabajado_seg=6000, cerrada_en='2026-12-24T12:15:00Z'), pide=None), dict(orden=703, estado='in_progress', foto=f(), pide=None)])
+    V += [al('tiempo:AMJ-701', 'AMJ-701 · Uno: pide 45 minutos más', 'ordenes', 10, 1), al('tiempo:AMJ-602', 'AMJ-602 · Uno: salió a por material y no compró nada: «Estaba cerrada». Míralo antes de pagar.', 'ordenes', 10, 1), al('tiempo:AMJ-703', 'vieja', 'ordenes', 10, 1)]
+    abre('', 'alertas'); w(); x = t.inner_text(); assert 'Pide 45 minutos más: «Hay que cambiar también el sifón». Lleva 1 h 50' in x and 'a 310 m' in x and 'Cerrada por tiempo' in x and 'Se le contarían 1 h 40' in x and 'Estaba cerrada' in x and 'vieja' not in x and ancho_ok(), x
+    assert x.count('Pide más tiempo') == 1 and '2 lejos del piso' in x and '0 ' not in x.split('Por técnico, este mes')[1].split('Lo lleva')[0], x; foto('control')
+    c = lambda ref: t.locator('.pdf', has_text=f'AMJ-{ref}').filter(has=p.locator('button')).filter(has_text={701: 'Pide', 704: 'portal', 705: 'Se cerró'}[ref]); c(701).get_by_role('button', name='Dar esos minutos').click(); w(); assert G[-1] == ('amj_admin_trabajo', dict(p_accion='ampliar', p_valor=dict(orden=701, minutos=45))) and 'sifón' not in t.inner_text(), G[-1]
+    c(704).get_by_role('button', name='Dejar iniciar').click(); w(); assert G[-1][1] == dict(p_accion='dejar_iniciar', p_valor=dict(orden=704)) and 'portal' not in t.inner_text()
+    N0 = len(G); p.once('dialog', lambda d: d.accept('5')); c(705).get_by_role('button', name='Dar otro tiempo').click(); w(); assert len(G) == N0 and 'entre 15 y 240' in t.inner_text()
+    p.once('dialog', lambda d: d.accept('30')); c(705).get_by_role('button', name='Dar otro tiempo').click(); w(); assert G[-1][1]['p_valor'] == dict(orden=705, minutos=30)
+    del modo['TR']; V[:] = [v for v in V if not v['clave'].startswith('tiempo')]
     # con el servidor de antes no se rompe nada
     modo['viejo'] = 1; abre('', 'alertas'); x = t.inner_text(); assert 'Banco ····1340' in x and 'undefined' not in x and 'Algo que nadie ha clasificado' in x and 'Lo lleva Claude' not in x, 'sin clasificar por el servidor, todo a la vista'; assert p.locator('#navea').is_hidden(); assert not E, E; cx.close()
 with sync_playwright() as q:

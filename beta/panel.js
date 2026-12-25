@@ -629,6 +629,7 @@ async function load(){
     try{ const x=await rpc('amj_admin_aprobaciones',{}); AP=x&&Array.isArray(x.casos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) AP=null }
     try{ const x=await rpc('amj_admin_informados',{}); IE=x&&Array.isArray(x.envios)?x:null; IEO={} }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) IE=null }
     try{ const x=await rpc('amj_admin_banco',{}); BN=x&&Array.isArray(x.por_decidir)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) BN=null }
+    try{ const x=await rpcW('amj_admin_trabajo',{p_accion:'lista',p_valor:{}}); TR=x&&Array.isArray(x.ordenes)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) TR=null }
     try{ const x=await rpc('amj_admin_comercial',{}); CM=x&&Array.isArray(x.contactos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) CM=null }
     const fresh=normalize(all), changed=new Set();
     for(const order of fresh){
@@ -3280,6 +3281,9 @@ function orderMaterialsAction(order){
 let EA;   /* estado de AMJ: undefined = sin leer, null = el servidor aún no lo tiene */
 const INF_SRV=true;   /* 13/12/2026: informes con el PDF y el texto del servidor, en el Panel principal y en beta/ */
 let DEC=null, alMsg='';
+/* Control del trabajo (láminas 63 y 64, 25/12/2026): TR = órdenes en marcha y lo que pide el técnico; TRR = lo que se cuenta cada mes. Sin la función en el servidor, no aparece nada nuevo. */
+let TR=null, TRR, trrEn=0;
+const trDe=ref=>((TR&&TR.ordenes)||[]).find(x=>Number(x.orden)===Number(ref)), trPide=x=>x&&(x.pide||x.foto.paso==='pide_paso'||x.foto.cerrada_en);
 /* claves marcadas como vistas en esta sesión: el vigilante tarda unos minutos en cerrarlas; mientras, no se vuelven a mostrar */
 const ALHIDE=new Set();
 const alGo=s=>{ const n=document.querySelector('.nav[data-sec="'+s+'"]'); if(n) n.click() };
@@ -3288,11 +3292,18 @@ const AL_G={dinero:'Dinero',clientes:'Clientes',ordenes:'Órdenes',tecnico:'Clau
 function alItems(){
   const out=[], byRef=Object.fromEntries(real().map(o=>[String(o.ref),o])), dec=DEC||new Set();
   const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
-  (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')).forEach(a=>{
+  /* lo que pide el técnico no espera a la vigilancia, que pasa cada pocos minutos */
+  const yaPide=((TR&&TR.ordenes)||[]).filter(trPide).map(x=>({clave:'tiempo:AMJ-'+x.orden,clase:'ordenes',prioridad:1,desde:x.pide?x.pide.pedida_en:x.foto.cerrada_en,detalle:''}));
+  [...yaPide,...(Array.isArray(VIG)?VIG:[]).filter(a=>!yaPide.some(y=>y.clave===a.clave))].filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
     else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
     else if(/^ubicacion:/.test(k)) out.push({...base,g:'Órdenes',n:'u',tipo:'Ubicación por revisar',titulo:'AMJ-'+k.slice(14)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?['horas',...(/inició (a [\d,]+ k?m de|en un piso sin punto)/.test(base.texto)?['ubi_punto']:[]),'ubi_ok','abrir']:o?['llamar','whatsapp','abrir']:['claude']});
+    else if(/^tiempo:/.test(k)){ const x=trDe(k.slice(11)), f=x&&x.foto, q=o?' · '+(o.tc||'')+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''):'', ti='AMJ-'+k.slice(11)+q, mi=n=>dur(Math.floor((n||0)/60));
+      if(x&&x.pide) out.push({...base,x,g:'Órdenes',n:'u',tipo:'Pide más tiempo',titulo:ti,texto:'Pide '+x.pide.minutos+' minutos más: «'+x.pide.motivo+'». Lleva '+mi(f.trabajado_seg)+'. Si no respondes, a las '+dur(f.limite_min)+' deja de sumar para el pago.',acc:['tr_dar','tr_otro','tr_no','abrir']});
+      else if(f&&f.paso==='pide_paso') out.push({...base,x,foto:x.foto_portal,g:'Órdenes',n:'u',tipo:'El GPS no le reconoce',titulo:ti,texto:'Dice que está en el piso.'+(x.distancia_m!=null?' El móvil dice que está a '+(x.distancia_m<1000?x.distancia_m+' m':String(Math.round(x.distancia_m/100)/10).replace('.',',')+' km')+'.':'')+' Mira la foto del portal.',acc:['tr_iniciar','tr_noiniciar','llamar']});
+      else if(f&&f.cerrada_en) out.push({...base,x,g:'Órdenes',n:'u',tipo:'Cerrada por tiempo',titulo:ti,texto:'Se cerró el '+fmtT(f.cerrada_en)+' porque no respondió. Se le contarían '+mi(f.trabajado_seg)+'. Falta su parte: no entra en el informe ni en el pago.',acc:['llamar','whatsapp','tr_otro','abrir']});
+      else if(o&&o.st==='completed') out.push({...base,g:'Órdenes',n:'u',tipo:'Tiempo por revisar',titulo:ti,acc:['horas','ubi_ok','abrir']}) }   /* ya resuelta: la vigilancia la quita sola */
     else if(/^pago_tecnico_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Pago a técnico',titulo:(a.detalle||'').split(':')[0],acc:['pagos']});
     else if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
     else if(o&&/^aviso_op_pendiente_visita:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Trabajo pendiente',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['pendiente','abrir']});
@@ -3326,6 +3337,11 @@ const AL_ACC={
   horas_ok:['Son correctas','',false],
   ubi_ok:['Es correcto','Queda anotado; no vuelve a salir',false],
   ubi_punto:['Sí estaba: corregir el punto','El sitio donde inició pasa a ser el punto de este piso',false],
+  tr_dar:['Dar esos minutos','Le llega el aviso y sigue contando',true],
+  tr_otro:['Dar otro tiempo','Escribes los minutos',false],
+  tr_no:['No','Le llega el aviso para que finalice',false],
+  tr_iniciar:['Dejar iniciar','Puede empezar durante las próximas 2 horas',true],
+  tr_noiniciar:['No','Le llega el aviso',false],
   contacto:['Anotar qué toca','Estado, siguiente paso y día; ves qué cambia antes de guardar',true],
   banco:['Abrir Banco','Los propuestos se confirman; los demás te los pregunta',true],
   banco_subir:['Subir el extracto','En Banco, arriba. También vale enviarlo por correo',true],
@@ -3372,6 +3388,12 @@ async function alDo(it,a){
   if(a==='pagos') alGo('pagos');
   if(a==='informes') alGo('informes');
   if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
+  if(/^tr_/.test(a)&&it.x){ let m=it.x.pide?it.x.pide.minutos:60;
+    if(a==='tr_otro'){ const v=prompt('¿Cuántos minutos más le das en AMJ-'+it.x.orden+'? De 15 a 240.',String(m)); if(v===null) return; m=Number(v); if(!Number.isInteger(m)||m<15||m>240){ alMsg='Escribe un número de minutos entre 15 y 240.'; renderSec(); return } }
+    const ac={tr_dar:'ampliar',tr_otro:'ampliar',tr_no:'rechazar',tr_iniciar:'dejar_iniciar',tr_noiniciar:'no_dejar'}[a];
+    try{ await rpcW('amj_admin_trabajo',{p_accion:ac,p_valor:{orden:it.x.orden,...(ac==='ampliar'?{minutos:m}:{})}}); TR.ordenes=TR.ordenes.filter(z=>z!==it.x); if(Array.isArray(VIG)) VIG=VIG.filter(z=>z.clave!==it.key);
+      alMsg='✔ AMJ-'+it.x.orden+': '+({ampliar:'tiene '+m+' minutos más.',rechazar:'no se le da más tiempo.',dejar_iniciar:'ya puede iniciar.',no_dejar:'no se le deja iniciar.'})[ac]+' El técnico recibe el aviso.' }
+    catch(e){ alMsg=/ORDEN_NO_DISPONIBLE/.test(e.message)?'La orden ha cambiado mientras tanto. Recarga la página.':'No se ha podido guardar: '+e.message } }
   /* cambia el punto con el que se mide a todos en ese piso: se pregunta antes */
   if(a==='ubi_punto'&&o){ if(!confirm('¿Seguro que el técnico estaba en el piso? Desde ahora, '+(o.piso||'este piso')+' se medirá desde donde inició AMJ-'+o.ref+'.')) return;
     try{ await rpcW('amj_admin_ubicacion',{p_accion:'punto_desde_orden',p_valor:{orden:o.ref}}); ALHIDE.add(it.key); alMsg='✔ Punto corregido. '+(it.titulo||'La alerta')+' ya no sale en la lista.' }
@@ -3400,16 +3422,25 @@ const AL_TEC={migracion_sin_registrar:'cambios del servidor sin anotar en el reg
 function alertasAcc(){
   const T=alItems(), L=T.filter(x=>x.g!=='Claude'), C=T.filter(x=>x.g==='Claude'), out=[], bl=(t,sub,...l)=>{ const w=el('section','card fcc pdl alb'); w.append(el('h3',null,t)); if(sub) w.append(el('p','fcm',sub)); w.append(...l); return w };
   const fila=x=>{ const f=el('div','pdf'), t=el('div','pdt'), h=el('div'); h.append(el('b',null,x.titulo)); t.append(h,el('div',null,alTexto(x))); const pie=[x.tipo,x.desde&&'desde el '+fmtD(x.desde)].filter(Boolean).join(' · '); if(pie) t.append(el('span','fcn'+(x.n==='u'?' pda':''),pie));
-    const w=el('div','pdb2'); w.append(...x.acc.filter(a=>!/^(llamar|whatsapp)$/.test(a)||alTel(x.o||{})).slice(0,4).map((a,i)=>cmBt(AL_ACC[a][0],()=>alDo(x,a),i===0,x.titulo))); f.append(t,w); return f };
+    const w=el('div','pdb2'); w.append(...x.acc.filter(a=>!/^(llamar|whatsapp)$/.test(a)||alTel(x.o||{})).slice(0,4).map((a,i)=>cmBt(AL_ACC[a][0],()=>alDo(x,a),i===0,x.titulo))); if(x.foto) t.append(trFoto(x.foto)); f.append(t,w); return f };
   const k=kpis([[L.length,L.length===1?'asunto para ti':'asuntos para ti'],[L.filter(x=>x.n==='u').length,'urgentes'],[C.length,'los lleva Claude']]); k.style.marginTop='14px'; out.push(k);
   if(alMsg){ const m=el('div','repmsg',alMsg); m.setAttribute('role','status'); out.push(m) }
   if(!Array.isArray(VIG)) out.push(el('div','repmsg','No se ha podido leer la vigilancia del servidor. Recarga la página: puede faltar algún aviso.'));
   const pri=L.filter(x=>x.n==='u'); if(pri.length) out.push(bl('Primero · '+pri.length,'No pueden esperar',...pri.map(fila)));
   ['Dinero','Clientes','Órdenes'].forEach(g=>{ const G=L.filter(x=>x.g===g&&x.n!=='u'); if(G.length) out.push(bl(g+' · '+G.length,null,...G.map(fila))) });
   if(!L.length&&Array.isArray(VIG)) out.push(el('div','empty','✓ No tienes nada que decidir'));
+  if(TR) out.push(...trMes(bl));
   if(C.length) out.push(bl('Lo lleva Claude · '+C.length,'No cuenta en el número rojo',...Object.entries(C.reduce((m,x)=>{ const k=x.key.split(':')[0]; (m[k]=m[k]||[]).push(x); return m },{})).map(([k,l])=>{ const f=el('div','pdf'); f.append(el('div','pdt',l.length===1?l[0].texto:l.length+' '+(AL_TEC[k]||'avisos iguales. Uno de ellos: '+l[0].texto))); return f })));
   const viejos=C.filter(x=>x.desde&&Date.now()-new Date(x.desde)>864e5); if(viejos.length) out.push(bl('Técnico, sin arreglar desde hace más de un día · '+viejos.length,'Claude no se entera solo: pégale el mensaje en el chat.',cmBt('Copiar mensaje para Claude',()=>alDo({key:'avisos técnicos',texto:viejos.slice(0,12).map(x=>x.key+' · '+x.texto).join(' / ')},'claude'),true)));
   return out }
+/* la foto del portal, por el mismo camino que las demás */
+function trFoto(id){ const h=el('div','rph'); h.append(repThumb({id,object_path:'-',caption:'Foto del portal'})); return h }
+/* Por técnico, este mes. Se lee al entrar en Alertas y como mucho cada 10 minutos. */
+function trMes(bl){
+  if(Date.now()-trrEn>6e5){ trrEn=Date.now(); rpcW('amj_admin_trabajo',{p_accion:'lista',p_valor:{resumen:1}}).then(x=>{ TRR=x.por_tecnico||[]; if(sec==='alertas') renderSec() }).catch(()=>{}) }
+  if(!TRR||!TRR.length) return [];
+  const dice=t=>[[t.ubicacion,'lejos del piso o sin ubicación'],[t.ampliaciones,t.ampliaciones===1?'ampliación pedida':'ampliaciones pedidas'],[t.cerradas,t.cerradas===1?'cerrada por tiempo':'cerradas por tiempo'],[t.cortas,'de menos de 10 minutos'],[t.fotos_repetidas,t.fotos_repetidas===1?'foto repetida de otra orden':'fotos repetidas de otras órdenes'],[t.gps_falla,t.gps_falla===1?'vez que dijo «el GPS falla»':'veces que dijo «el GPS falla»']].filter(z=>Number(z[0])).map(z=>z[0]+' '+z[1]).join(' · ');
+  return [bl('Por técnico, este mes','Un aviso suelto no significa nada; la repetición, sí',...TRR.map(t=>{ const f=el('div','pdf'), d=el('div','pdt'); d.append(el('b',null,(t.nombre||'Técnico')+' · '+t.ordenes+(t.ordenes===1?' orden':' órdenes')),el('div',null,dice(t)||'Nada que revisar')); f.append(d); return f }))] }
 /* El estado de AMJ en una pantalla (AMJ-ARQ-013). Una línea por conexión; con un toque se va a donde se resuelve. */
 const EA_VA=[,'clientes','ordenes','pendientes','aprobaciones','materiales','ordenes','informes','comercial','pagos','alertas'];
 function estadoAmj(){ if(!EA) return [el('div','empty','El servidor todavía no tiene esta pantalla.')];
