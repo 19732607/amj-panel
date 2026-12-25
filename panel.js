@@ -89,7 +89,7 @@ let HILO, hiloP=null;
 function repHilo(){ if(HILO!==undefined||hiloP) return; hiloP=rpc('amj_admin_hilo',{p_desde:'2026-01-01',p_hasta:todayStr()}).then(a=>{ HILO={}; ((a&&a.ordenes)||[]).forEach(x=>HILO[x.ref]=x) }).catch(()=>{ HILO=null }).finally(()=>{ hiloP=null; if(sec==='informes') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
 /* C1 (08/12/2026): estado de la comprobación automática de los informes en curso (lectura; se refresca cada 5 min) */
 let ENS, ensP=null, ensT=0;
-function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes') renderSec() }) }
+function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; const antes=JSON.stringify(ENS); ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes'&&JSON.stringify(ENS)!==antes) renderSec() }) }
 function repEnsBox(){ if(!ENS||!ENS.length) return null; const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), malos=ENS.filter(e=>!e.ok);
   const b=el('div','repmsg'+(malos.length?' reppend':'')); b.append(document.createTextNode('Comprobación automática de informes (sin enviar nada): '+ENS.map(e=>(e.ok?'✅ ':'⛔ ')+(e.cliente==='HELPHOUSING'?'HELPHOUSING':e.cliente)+' '+e.tipo+' ('+hm(e.ensayado_at)+')').join(' · ')+'.'));
   malos.forEach(e=>{ const d=el('div',null,'⛔ '+e.cliente+' · informe '+e.tipo+': '+(e.motivo||'sin detalle')); b.append(d) }); return b }
@@ -685,31 +685,39 @@ const VIEWS=[['ACTIVAS',[['new','Sin técnico',o=>grp(o)==='new'],['pend','Esper
 const VF={}; VIEWS.forEach(g=>g[1].forEach(v=>VF[v[0]]=v[2]));
 const visible=o=>$('fp').checked||!o.test;
 function fillFilters(){ [['ft',O.map(o=>o.tc).filter(Boolean)],['fs',O.map(o=>o.sv).filter(Boolean)],['fc',[...catalogCodes(),...O.map(o=>o.cl)]]].forEach(([id,vals])=>{
-  const sel=$(id), cur=sel.value, first=sel.options[0].text; sel.innerHTML=''; sel.add(new Option(first,''));
-  [...new Set(vals)].sort().forEach(v=>sel.add(new Option(v==='HELP'?'HELPHOUSING':v,v))); sel.value=cur }) }
+  const sel=$(id), cur=sel.value, first=sel.options[0].text, L=[...new Set(vals)].sort(); if(sel.dataset.l===JSON.stringify(L)) return; sel.dataset.l=JSON.stringify(L); sel.innerHTML=''; sel.add(new Option(first,''));
+  L.forEach(v=>sel.add(new Option(v==='HELP'?'HELPHOUSING':v,v))); sel.value=cur }) }
 function filtered(){ const q=$('q').value.toLowerCase(), fd=$('fd').value, today=todayStr();
   return O.filter(o=>visible(o)&&VF[view](o)
    &&(!q||['AMJ-'+o.ref,o.piso,o.work,o.ad,o.tc,o.sv,o.cust].join(' ').toLowerCase().includes(q))
    &&(!$('fc').value||o.cl===$('fc').value)&&(!$('ft').value||o.tc===$('ft').value)&&(!$('fs').value||o.sv===$('fs').value)
    &&(!fd||(fd==='today'?o.day===today:(new Date(today)-new Date(o.day))/864e5<Number(fd)))) }
 function el(tag,cls,text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e }
+/* Sin parpadeo (Antonio, 25/12/2026): la actualización automática solo toca lo que ha cambiado.
+   En «Órdenes», fila a fila; en las demás secciones, si los datos son los mismos no se vuelve a dibujar (como mucho, una vez por hora; en Técnicos y Alertas, cuando cambia un «hace X min»). */
+const dibujado=new WeakMap();
+function ponSolo(c,nuevos){ const antes=new Map(); [...c.childNodes].forEach(n=>{ const h=dibujado.get(n); if(h===undefined) return; if(!antes.has(h)) antes.set(h,[]); antes.get(h).push(n) });
+  const fin=nuevos.map(n=>{ const h=n.outerHTML, v=(antes.get(h)||[]).shift(); if(!v) dibujado.set(n,h); return v||n }), quedan=new Set(fin);
+  [...c.childNodes].forEach(n=>{ if(!quedan.has(n)) n.remove() }); let p=c.firstChild; fin.forEach(x=>{ if(x===p) p=p.nextSibling; else c.insertBefore(x,p) }) }
+let secFirma='';
+const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
 function render(changed){
   const base=O.filter(visible), cnt=k=>base.filter(VF[k]).length;
-  const chips=$('chips'); chips.innerHTML='';
+  const chips=[];
   [['new','sin técnico','c-new'],['pend','esperando técnico','c-pend'],['run','en curso','c-run'],['done','terminadas','c-done'],['alert','con aviso','c-alert']].forEach(([k,l,c])=>{
-    const e=el('div','chip '+c); e.append(el('b',null,cnt(k)),l); e.onclick=()=>{view=k;render()}; chips.append(e) });
-  const vw=$('views'); vw.innerHTML='';
-  VIEWS.forEach(([h,vs])=>{ if(h) vw.append(el('h4',null,h)); vs.forEach(([k,l])=>{ const e=el('div','v'+(view===k?' on':''),l); e.append(el('span',null,cnt(k))); e.onclick=()=>{view=k;render()}; vw.append(e) }) });
-  const tb=$('tb'); tb.innerHTML=''; const rows=filtered();
-  if(!rows.length){ const tr=el('tr'), td=el('td','empty',lastOk?'No hay órdenes en esta vista ahora mismo.':'Cargando órdenes…'); td.colSpan=6; tr.append(td); tb.append(tr) }
-  rows.forEach(o=>{ const tr=el('tr','r'+(changed&&changed.has(o.id)?' flash':'')); tr.onclick=()=>openDr(o);
+    const e=el('div','chip '+c); e.append(el('b',null,cnt(k)),l); e.onclick=()=>{view=k;render()}; chips.push(e) }); ponSolo($('chips'),chips);
+  const vw=[];
+  VIEWS.forEach(([h,vs])=>{ if(h) vw.push(el('h4',null,h)); vs.forEach(([k,l])=>{ const e=el('div','v'+(view===k?' on':''),l); e.append(el('span',null,cnt(k))); e.onclick=()=>{view=k;render()}; vw.push(e) }) }); ponSolo($('views'),vw);
+  const tb=[], rows=filtered();
+  if(!rows.length){ const tr=el('tr'), td=el('td','empty',lastOk?'No hay órdenes en esta vista ahora mismo.':'Cargando órdenes…'); td.colSpan=6; tr.append(td); tb.push(tr) }
+  rows.forEach(o=>{ const tr=el('tr','r'+(changed&&changed.has(o.id)?' flash':'')); tr.onclick=()=>openDr(O.find(x=>x.id===o.id)||o); /* la fila puede ser de una actualización anterior */
     const c=()=>{ const td=el('td'); tr.append(td); return td };
     let td=c(); td.append(el('div','ref','AMJ-'+o.ref), el('span','cl cl-'+(o.cl==='ENSO'||o.cl==='HELP'?o.cl:'X'), o.cl==='HELP'?'HELPHOUSING':o.cl));
     td=c(); td.append(el('div','t1',o.work||'(sin descripción)'), el('div','t2',[o.piso,o.sv,o.ad].filter(Boolean).join(' · ')));
     if(o.tags.length){ const tg=el('div','tags'); o.tags.forEach(([k,l])=>tg.append(el('span','tag tg-'+k,l))); td.append(tg) }
     const s=STATUS[o.st]||[o.st,'s-active']; c().append(el('span','b '+s[1],s[0]));
     c().textContent=o.tc||'Sin asignar'; c().textContent=fmtT(o.appt); c().textContent=o.st==='in_progress'&&o.sa?'En curso · '+ago(o.sa):dur(o.min);
-    tb.append(tr) });
+    tb.push(tr) }); ponSolo($('tb'),tb);
 }
 function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   const x=el('button','x','×'); x.setAttribute('aria-label','Cerrar'); x.onclick=closeDr;
@@ -2009,7 +2017,7 @@ function contrastePago(f,datos){
 }
 let controlTecnicos=null;
 function controlPagos(orden,principal=false){
-  const c=el('section','card');
+  const c=el('section','card'); c.control=[orden,principal];
   c.append(el('h3',null,principal?'Santander · pagos a técnicos':'FINANCE · Pagos a técnicos'));
   const boton=el('button','out','Actualizar');
   boton.type='button';
@@ -2023,6 +2031,7 @@ function controlPagos(orden,principal=false){
   cuerpo.textContent='Consultando pagos registrados…';
   actual.promesa.then(datos=>{
     if(actual!==controlTecnicos||!session) return;
+    c.visto=JSON.stringify(datos);
     const filas=datos.facturas.filter(f=>!orden||f.ordenes.some(o=>o.id===orden.id));
     const valido=datos.cotejo?.version===4&&datos.cotejo?.grupos?.length>0;
     cuerpo.textContent=filas.length||valido&&(orden?datos.cotejo.ordenes[orden.ref]:true)?'':'Sin facturas de mantenimiento pagadas vinculadas.';
@@ -2046,6 +2055,15 @@ function controlPagos(orden,principal=false){
   return c;
 }
 // Fin del control de pagos
+/* La sección ya no se redibuja sola: este cuadro, que lee aparte, se relee cada 30 s y solo se cambia si trae algo distinto o antes había fallado. */
+async function refrescarControl(){
+  if(controlTecnicos&&controlTecnicos.hasta>Date.now()) return;
+  const c=[...$('obody').querySelectorAll('section.card')].find(x=>x.control); if(!c) return;
+  const nuevo={hasta:Date.now()+30000,promesa:rpc('amj_admin_control_pagos_tecnicos',{})};
+  let visto; try{ visto=JSON.stringify(await nuevo.promesa) }catch(e){ return }
+  if(!session||!c.isConnected) return;
+  controlTecnicos=nuevo; if(visto!==c.visto) c.replaceWith(controlPagos(...c.control));
+}
 function urlBancoValida(value){
  return typeof value==='string'&&/^https:\/\/(accounting|connect)\.igdrasil\.se\/(bank-connect|bank-connections|connect-bank|connect|bank)\/[A-Za-z0-9._~-]+(?:[?#][^\s\\]*)?$/.test(value);
 }
@@ -3877,6 +3895,7 @@ function renderSec(modo){
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
   if(sec!=='ingresos') finVistaFirma=null;
   if(isO){if(modo!=='auto'){fillFilters();render()}return}
+  if(modo==='auto'&&sec!=='ingresos'&&secFirma&&secFirma===firmaDatos()){ if(sec==='banco') refrescarBancoProgramado(); if(sec==='banco'||sec==='pagos') refrescarControl(); if(sec==='informes') repEns(); return }
   if(sec==='ingresos'){
     if(modo==='auto'&&ingForm)return;
     firma=firmaFinance();
@@ -3885,7 +3904,7 @@ function renderSec(modo){
   const abiertos=sec==='ingresos'?[...$('obody').querySelectorAll('details[open] > summary')].map(e=>e.textContent):[];
   const [title,fn]=SECS[sec]; $('otitle').textContent=title; const b=$('obody'), focoPestana=b.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='tab';
   if(!lastOk){ b.replaceChildren(el('div','empty','Cargando datos del servidor…')); return }
-  const enBusca=sec==='comercial'&&document.activeElement?.matches?.('.cmb input')?document.activeElement.selectionStart:null, nodos=fn();if(sec==='informes'&&!repView){ const L=ieLista(), q=((IE||{}).cambiadas||[]).filter(c=>!c.como).length; if(q){ const a=el('div','repmsg'); a.append((q===1?'1 orden ha cambiado':q+' órdenes han cambiado')+' después de enviar su informe. ',ieBt('Ver qué hacer',()=>document.getElementById('ie')?.scrollIntoView({behavior:'smooth'}))); nodos.splice(1,0,a) } nodos.push(...L) }if(WARN)nodos.unshift(el('div','banner',WARN));b.replaceChildren(...nodos);if(enBusca!==null){const z=b.querySelector('.cmb input');z?.focus();z?.setSelectionRange(enBusca,enBusca)}if(sec==='ingresos'){finVistaFirma=firma;refrescarFinanceDetalles()}
+  const enBusca=sec==='comercial'&&document.activeElement?.matches?.('.cmb input')?document.activeElement.selectionStart:null, nodos=fn();if(sec==='informes'&&!repView){ const L=ieLista(), q=((IE||{}).cambiadas||[]).filter(c=>!c.como).length; if(q){ const a=el('div','repmsg'); a.append((q===1?'1 orden ha cambiado':q+' órdenes han cambiado')+' después de enviar su informe. ',ieBt('Ver qué hacer',()=>document.getElementById('ie')?.scrollIntoView({behavior:'smooth'}))); nodos.splice(1,0,a) } nodos.push(...L) }if(WARN)nodos.unshift(el('div','banner',WARN));b.replaceChildren(...nodos);secFirma=firmaDatos();if(enBusca!==null){const z=b.querySelector('.cmb input');z?.focus();z?.setSelectionRange(enBusca,enBusca)}if(sec==='ingresos'){finVistaFirma=firma;refrescarFinanceDetalles()}
   if(abiertos.length)for(const e of b.querySelectorAll('details > summary'))if(abiertos.includes(e.textContent))e.parentElement.open=true;
   if(focoPestana) b.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});
 }
@@ -4032,7 +4051,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   /* ?orden=586: el correo de la mañana abre cada orden con un toque */
   const pide=/^\d{1,9}$/.exec(new URLSearchParams(location.search).get('orden')||''); if(pide&&!ordenPedida){ ordenPedida=true; let v=0; const abre=setInterval(()=>{ const o=O.find(x=>Number(x.ref)===Number(pide[0])); if(o||++v>60||!session) clearInterval(abre); if(o) openDr(o) },500) }
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ secFirma='';periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
