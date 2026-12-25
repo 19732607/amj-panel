@@ -3292,6 +3292,7 @@ function alItems(){
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
     else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
+    else if(/^ubicacion:/.test(k)) out.push({...base,g:'Órdenes',n:'u',tipo:'Ubicación por revisar',titulo:'AMJ-'+k.slice(14)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?['horas',...(/inició (a [\d,]+ k?m de|en un piso sin punto)/.test(base.texto)?['ubi_punto']:[]),'ubi_ok','abrir']:o?['llamar','whatsapp','abrir']:['claude']});
     else if(/^pago_tecnico_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Pago a técnico',titulo:(a.detalle||'').split(':')[0],acc:['pagos']});
     else if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
     else if(o&&/^aviso_op_pendiente_visita:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Trabajo pendiente',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['pendiente','abrir']});
@@ -3323,6 +3324,8 @@ const alMias=()=>alItems().filter(x=>x.g!=='Claude');
 const AL_ACC={
   horas:['Corregir las horas','',true],
   horas_ok:['Son correctas','',false],
+  ubi_ok:['Es correcto','Queda anotado; no vuelve a salir',false],
+  ubi_punto:['Sí estaba: corregir el punto','El sitio donde inició pasa a ser el punto de este piso',false],
   contacto:['Anotar qué toca','Estado, siguiente paso y día; ves qué cambia antes de guardar',true],
   banco:['Abrir Banco','Los propuestos se confirman; los demás te los pregunta',true],
   banco_subir:['Subir el extracto','En Banco, arriba. También vale enviarlo por correo',true],
@@ -3369,7 +3372,11 @@ async function alDo(it,a){
   if(a==='pagos') alGo('pagos');
   if(a==='informes') alGo('informes');
   if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
-  if(a==='visto'||a==='revisado'||a==='horas_ok'){
+  /* cambia el punto con el que se mide a todos en ese piso: se pregunta antes */
+  if(a==='ubi_punto'&&o){ if(!confirm('¿Seguro que el técnico estaba en el piso? Desde ahora, '+(o.piso||'este piso')+' se medirá desde donde inició AMJ-'+o.ref+'.')) return;
+    try{ await rpcW('amj_admin_ubicacion',{p_accion:'punto_desde_orden',p_valor:{orden:o.ref}}); ALHIDE.add(it.key); alMsg='✔ Punto corregido. '+(it.titulo||'La alerta')+' ya no sale en la lista.' }
+    catch(e){ alMsg=/POSICION_IMPRECISA/.test(e.message)?'El GPS de ese inicio no era preciso. Usa otra orden de este piso.':'No se ha podido guardar: '+e.message } }
+  if(a==='visto'||a==='revisado'||a==='horas_ok'||a==='ubi_ok'){
     try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a==='visto'?a:'revisado',p_nota:null});
       if(a!=='revisado'){ ALHIDE.add(it.key); if(Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key) }
       if(a==='revisado'){ DEC=DEC||new Set(); DEC.add(it.key) }
