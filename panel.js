@@ -89,7 +89,7 @@ let HILO, hiloP=null;
 function repHilo(){ if(HILO!==undefined||hiloP) return; hiloP=rpc('amj_admin_hilo',{p_desde:'2026-01-01',p_hasta:todayStr()}).then(a=>{ HILO={}; ((a&&a.ordenes)||[]).forEach(x=>HILO[x.ref]=x) }).catch(()=>{ HILO=null }).finally(()=>{ hiloP=null; if(sec==='informes') renderSec();else if(sec==='ingresos') renderSec('auto') }) }
 /* C1 (08/12/2026): estado de la comprobación automática de los informes en curso (lectura; se refresca cada 5 min) */
 let ENS, ensP=null, ensT=0;
-function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes') renderSec() }) }
+function repEns(){ if(ensP||(ENS!==undefined&&Date.now()-ensT<300000)) return; const antes=JSON.stringify(ENS); ensP=rpc('amj_admin_informes_ensayo',{}).then(a=>{ ENS=Array.isArray(a)?a:null }).catch(()=>{ ENS=null }).finally(()=>{ ensP=null; ensT=Date.now(); if(sec==='informes'&&JSON.stringify(ENS)!==antes) renderSec() }) }
 function repEnsBox(){ if(!ENS||!ENS.length) return null; const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), malos=ENS.filter(e=>!e.ok);
   const b=el('div','repmsg'+(malos.length?' reppend':'')); b.append(document.createTextNode('Comprobación automática de informes (sin enviar nada): '+ENS.map(e=>(e.ok?'✅ ':'⛔ ')+(e.cliente==='HELPHOUSING'?'HELPHOUSING':e.cliente)+' '+e.tipo+' ('+hm(e.ensayado_at)+')').join(' · ')+'.'));
   malos.forEach(e=>{ const d=el('div',null,'⛔ '+e.cliente+' · informe '+e.tipo+': '+(e.motivo||'sin detalle')); b.append(d) }); return b }
@@ -694,13 +694,13 @@ function filtered(){ const q=$('q').value.toLowerCase(), fd=$('fd').value, today
    &&(!fd||(fd==='today'?o.day===today:(new Date(today)-new Date(o.day))/864e5<Number(fd)))) }
 function el(tag,cls,text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e }
 /* Sin parpadeo (Antonio, 25/12/2026): la actualización automática solo toca lo que ha cambiado.
-   En «Órdenes», fila a fila; en las demás secciones, si los datos son los mismos no se vuelve a dibujar (como mucho, una vez por hora). */
+   En «Órdenes», fila a fila; en las demás secciones, si los datos son los mismos no se vuelve a dibujar (como mucho, una vez por hora; en Técnicos y Alertas, cuando cambia un «hace X min»). */
 const dibujado=new WeakMap();
 function ponSolo(c,nuevos){ const antes=new Map(); [...c.childNodes].forEach(n=>{ const h=dibujado.get(n); if(h===undefined) return; if(!antes.has(h)) antes.set(h,[]); antes.get(h).push(n) });
   const fin=nuevos.map(n=>{ const h=n.outerHTML, v=(antes.get(h)||[]).shift(); if(!v) dibujado.set(n,h); return v||n }), quedan=new Set(fin);
   [...c.childNodes].forEach(n=>{ if(!quedan.has(n)) n.remove() }); let p=c.firstChild; fin.forEach(x=>{ if(x===p) p=p.nextSibling; else c.insertBefore(x,p) }) }
 let secFirma='';
-const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST]],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
+const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
 function render(changed){
   const base=O.filter(visible), cnt=k=>base.filter(VF[k]).length;
   const chips=[];
@@ -2017,7 +2017,7 @@ function contrastePago(f,datos){
 }
 let controlTecnicos=null;
 function controlPagos(orden,principal=false){
-  const c=el('section','card');
+  const c=el('section','card'); c.control=[orden,principal];
   c.append(el('h3',null,principal?'Santander · pagos a técnicos':'FINANCE · Pagos a técnicos'));
   const boton=el('button','out','Actualizar');
   boton.type='button';
@@ -2031,6 +2031,7 @@ function controlPagos(orden,principal=false){
   cuerpo.textContent='Consultando pagos registrados…';
   actual.promesa.then(datos=>{
     if(actual!==controlTecnicos||!session) return;
+    c.visto=JSON.stringify(datos);
     const filas=datos.facturas.filter(f=>!orden||f.ordenes.some(o=>o.id===orden.id));
     const valido=datos.cotejo?.version===4&&datos.cotejo?.grupos?.length>0;
     cuerpo.textContent=filas.length||valido&&(orden?datos.cotejo.ordenes[orden.ref]:true)?'':'Sin facturas de mantenimiento pagadas vinculadas.';
@@ -2054,6 +2055,15 @@ function controlPagos(orden,principal=false){
   return c;
 }
 // Fin del control de pagos
+/* La sección ya no se redibuja sola: este cuadro, que lee aparte, se relee cada 30 s y solo se cambia si trae algo distinto o antes había fallado. */
+async function refrescarControl(){
+  if(controlTecnicos&&controlTecnicos.hasta>Date.now()) return;
+  const c=[...$('obody').querySelectorAll('section.card')].find(x=>x.control); if(!c) return;
+  const nuevo={hasta:Date.now()+30000,promesa:rpc('amj_admin_control_pagos_tecnicos',{})};
+  let visto; try{ visto=JSON.stringify(await nuevo.promesa) }catch(e){ return }
+  if(!session||!c.isConnected) return;
+  controlTecnicos=nuevo; if(visto!==c.visto) c.replaceWith(controlPagos(...c.control));
+}
 function urlBancoValida(value){
  return typeof value==='string'&&/^https:\/\/(accounting|connect)\.igdrasil\.se\/(bank-connect|bank-connections|connect-bank|connect|bank)\/[A-Za-z0-9._~-]+(?:[?#][^\s\\]*)?$/.test(value);
 }
@@ -3885,7 +3895,7 @@ function renderSec(modo){
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
   if(sec!=='ingresos') finVistaFirma=null;
   if(isO){if(modo!=='auto'){fillFilters();render()}return}
-  if(modo==='auto'&&sec!=='ingresos'&&secFirma&&secFirma===firmaDatos()){ if(sec==='banco') refrescarBancoProgramado(); return }
+  if(modo==='auto'&&sec!=='ingresos'&&secFirma&&secFirma===firmaDatos()){ if(sec==='banco') refrescarBancoProgramado(); if(sec==='banco'||sec==='pagos') refrescarControl(); if(sec==='informes') repEns(); return }
   if(sec==='ingresos'){
     if(modo==='auto'&&ingForm)return;
     firma=firmaFinance();

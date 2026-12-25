@@ -10,7 +10,7 @@ def prueba(b, base):
     D = {'amj_admin_orders': [o(n) for n in range(140, 100, -1)], 'amj_admin_vigilancia': [dict(clave='banco_decidir:1340', detalle='Hay 1 movimiento.', desde='2026-12-24T09:00:00Z', clase='dinero', conexion=9, prioridad=3)],
          'amj_admin_technicians': [dict(id=I(900), name='Técnico Uno', phone='600000000', open_orders=0, available=True)], 'amj_admin_payouts': [dict(reference=140, technician='Técnico Uno', technician_id=I(900), finished_at='2026-12-20T11:00:00Z', service='General', billable_minutes=60, hourly_gross=19.36, labor_total=19.36, materials_total=0, labor_paid=0, materials_paid=0, pending_gross=19.36)],
          'amj_admin_ingresos': dict(fijos=[], extras=[], cobros=[], meses=[], fichas=[]), 'amj_admin_materials_pending': dict(receipts=[], orders=[]), 'amj_admin_pendientes': dict(pendientes=[], dias_espera=7), 'amj_admin_aprobaciones': dict(casos=[], finance=[], clientes=[], compras=[], dias_espera=7, hoy='2026-12-25')}
-    hora = [0]; E = []; cx = b.new_context(viewport=dict(width=1440, height=900), service_workers='block'); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
+    CT = dict(facturas=[], cotejo=None); falla = [1]; hora = [0]; E = []; cx = b.new_context(viewport=dict(width=1440, height=900), service_workers='block'); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
     def r(route):
         u = route.request.url.split('?')[0]
         if u.startswith(BASE):
@@ -19,6 +19,7 @@ def prueba(b, base):
         if '/rpc/' not in u: return route.fulfill(json=[]) if '/rest/v1/' in u else route.abort()
         n = u.rsplit('/', 1)[1]; a = route.request.post_data_json or {}
         if n == 'amj_admin_estado_amj': hora[0] += 1; return route.fulfill(json=dict(ahora=f'2026-12-24T22:00:{hora[0] % 60:02}Z', vigilante='2026-12-24T21:55:00Z', vigilante_ok=True, conexiones=[dict(n=1, nombre='Clientes', que='x', para_ti=0, tecnicas=0)], vigilado=[]))
+        if n == 'amj_admin_control_pagos_tecnicos': return route.fulfill(status=500, json=dict(message='x')) if falla[0] else route.fulfill(json=CT)
         if n == 'amj_admin_orders' and a.get('p_before'): return route.fulfill(json=[])
         return route.fulfill(json=D[n]) if n in D else route.fulfill(status=404, json=dict(message='no')) if n in ('amj_admin_informados', 'amj_admin_banco', 'amj_admin_comercial') else route.fulfill(json=[])
     p.route('**/*', r); p.add_init_script("sessionStorage.setItem('amj.panel.session',JSON.stringify({access_token:'x.y.z',refresh_token:'r',expires_at:Date.now()+9e6,email:'a@b.c'}))")
@@ -38,6 +39,14 @@ def prueba(b, base):
         p.evaluate(f"document.querySelector('.nav[data-sec={s}]').click()"); w(900); assert p.locator('#obody').inner_html(), s; cambios(); n = cambios(); assert n == 0, f'{s}: datos iguales y ha tocado {n}'
     p.evaluate("document.querySelector('.nav[data-sec=alertas]').click()"); w(600); D['amj_admin_vigilancia'].append(dict(D['amj_admin_vigilancia'][0], clave='banco_extracto:9', detalle='Aviso nuevo de prueba.')); assert cambios() > 0 and 'Aviso nuevo de prueba' in p.locator('#obody').inner_text(), 'un dato nuevo sí se ve'
     D['amj_admin_vigilancia'].clear(); cambios(); assert 'Aviso nuevo' not in p.locator('#obody').inner_text(), 'y lo resuelto desaparece'
+    # el control de pagos se recupera solo, y solo se toca si cambia
+    pasa = lambda s: p.evaluate(f"()=>{{const r=Date.now;const d={s}*1000;Date.now=()=>r()+d}}")
+    p.evaluate("document.querySelector('.nav[data-sec=pagos]').click()"); w(900); assert 'No se pudo verificar el pago' in p.locator('#obody').inner_text(); falla[0] = 0; pasa(35); cambios(); x = p.locator('#obody').inner_text(); assert 'No se pudo verificar' not in x and 'Sin facturas de mantenimiento' in x, x[:900]
+    pasa(35); assert cambios() == 0, 'control igual: no se toca'
+    # «hace X min» avanza
+    D['amj_admin_orders'][3].update(status='in_progress', finished_at=None, started_at=p.evaluate("new Date(Date.now()-300000).toISOString()")); p.evaluate("document.querySelector('.nav[data-sec=tecnicos]').click()"); cambios(); assert '· 5 min' in p.locator('#obody').inner_text(), p.locator('#obody').inner_text()[:500]; pasa(1200); cambios(); assert '· 25 min' in p.locator('#obody').inner_text()
+    # salir y volver a entrar
+    p.locator('#logout2').click(); w(200); assert p.locator('#login').is_visible()
     assert not E, E; cx.close()
 with sync_playwright() as q:
     b = q.chromium.launch()
