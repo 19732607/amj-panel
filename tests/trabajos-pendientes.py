@@ -43,12 +43,12 @@ def prueba(b, ancho, cap):
         abre(base, 'pendientes'); x = t.inner_text(); assert re.search(r'2\s*sin siguiente paso', x) and re.search(r'1\s*quizá ya resueltos', x) and re.search(r'0\s*resueltos', x), x; assert 'AMJ-593 (16/12): Se sustituyó el termo.' in x and 'Se volvió el 18/12 (AMJ-622) y no se pudo hacer' in x and '15 días' in x and '1 día' in x, x
         assert p.locator('#pdn').inner_text() == '3' or ancho < 900; assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), 'la página desborda'; foto('lista' + base[:4])
         abre(base, 'alertas'); assert 'AMJ-541' in t.inner_text()
-        if base: t.locator('.ali', has_text='AMJ-541').first.click(); t.get_by_role('button', name='Resolver el pendiente').click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
-        else: t.locator('tr.r', has_text='AMJ-541').first.click(); assert 'Pendiente desde hace 15 días' in dr.inner_text(); foto('ficha'); dr.get_by_role('button', name='Cerrar').click()
+        if base: t.get_by_role('button', name='Resolver el pendiente · AMJ-541').first.click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
+        else: t.locator('.pdf', has_text='AMJ-541').first.get_by_role('button', name=re.compile('Abrir la orden')).click(); assert 'Pendiente desde hace 15 días' in dr.inner_text(); foto('ficha'); dr.get_by_role('button', name='Cerrar').click()
     # confirmar lo propuesto: un toque y guardar, sin escribir nada
     abre('', 'pendientes'); t.get_by_role('button', name='Confirmar el pendiente de AMJ-533').click(); D.wait_for(); p.wait_for_timeout(600); a = L[-1][1]; assert (a['p_como'], a['p_en'], a['p_guardar']) == ('orden', I(593), False), a; assert 'el pago al técnico' in D.inner_text() and go.is_enabled(); foto('confirmar')
     go.click(); D.wait_for(state='detached'); p.wait_for_timeout(500); assert L[-1][1]['p_guardar'] and L[-1][1]['p_revision'] == 'r1'; x = t.inner_text(); assert 'Hecho en AMJ-593' in x and re.search(r'1\s*resueltos', x), x; foto('resuelto')
-    abre('', 'alertas'); x = t.inner_text(); assert 'AMJ-533 · HELPBCN: Pendiente' not in x and 'AMJ-541 · HELPBCN: Pendiente' in x, 'la alerta resuelta desaparece al momento'
+    abre('', 'alertas'); fa = lambda n: t.locator('.pdf', has_text=n).filter(has_text='Trabajo pendiente').count(); assert fa('AMJ-533') == 0 and fa('AMJ-541') == 1, 'la alerta resuelta desaparece al momento'
     # las otras formas
     abre('', 'pendientes'); t.get_by_role('button', name='Resolver el pendiente de AMJ-622').click(); D.wait_for(); n0 = len(L); p.wait_for_timeout(600); assert len(L) == n0 and not S('Orden').is_visible(), 'sin elegir no pregunta'; assert S('Cómo').locator('option').all_inner_texts() == ['Elige una', 'Hecho, sin otra orden', 'Esperando al cliente (sigue pendiente)', 'Lo hace el cliente', 'Ya no hace falta', 'Es el mismo trabajo que otra orden pendiente']
     S('Cómo').select_option('no_hace_falta'); p.wait_for_timeout(600); assert go.is_disabled(), 'ya no hace falta pide el motivo'; S('Cómo').select_option('cliente'); p.wait_for_timeout(600); assert go.is_enabled() and L[-1][1]['p_en'] is None

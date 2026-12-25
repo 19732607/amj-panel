@@ -42,15 +42,15 @@ def prueba(b, ancho, cap):
         abre(base); x = [fila(f'AMJ-90{k}').inner_text() for k in (1, 2, 3)]; assert 'Sin cliente' in x[0] and 'Particulares' in x[1] and 'AMJ-PARTICULAR' not in x[1] and 'ENSO' in x[2] and 'Particulares' not in x[2], x; y = fila('AMJ-904').inner_text(); assert 'Cortinas' in y and '| Cortinas' not in y, y
         if not base: fila('AMJ-902').click(); p.wait_for_timeout(400); assert 'Persona Ejemplo' in dr.inner_text(); dr.get_by_role('button', name='Cerrar').click()
         abre(base, 'alertas'); t = p.locator('#obody'); assert 'AMJ-901' in t.inner_text()
-        if base: t.locator('.ali', has_text='AMJ-901').first.click(); t.get_by_role('button', name='Elegir de quién es').click(); D.wait_for(); D.get_by_role('button', name='Cancelar').click()
-        else: t.locator('tr.r', has_text='AMJ-901').first.click(); dr.get_by_role('button', name='Elegir de quién es').click()
+        t.get_by_role('button', name='Elegir de quién es · AMJ-901').first.click(); D.wait_for()
+        if base: D.get_by_role('button', name='Cancelar').click()
     D.wait_for(); p.wait_for_timeout(500); assert not L, 'sin elegir no pregunta al servidor'; G = lambda n: D.get_by_label(re.compile('^' + n)).first
     G('Cliente').select_option('HELPBCN'); assert G('Piso o lugar').locator('option').count() == 2, 'el piso de baja no sale'; G('Piso o lugar').select_option('PR18_OFI'); p.wait_for_timeout(600)
     a = L[-1][1]; assert (a['p_clase'], a['p_cliente'], a['p_piso'], a['p_orden'], a['p_guardar']) == ('contrato', 'HELPBCN', 'PR18_OFI', O[0]['id'], False), a; assert '30 de 100' in D.inner_text() and 'el pago al técnico' in D.inner_text() and go.is_disabled(); foto('corregir')
     G('Para quién es').select_option('interna'); p.wait_for_timeout(600); assert not G('Cliente').is_visible() and not G('Piso o lugar').is_visible(), 'interna no pide piso'; a = L[-1][1]; assert (a['p_clase'], a['p_cliente'], a['p_piso']) == ('interna', None, None), a
     modo['error'] = 'INFORME_YA_ENVIADO'; G('Para quién es').select_option('contrato'); p.wait_for_timeout(600); assert 'ya se envió al cliente' in D.inner_text() and go.is_disabled(); modo.clear(); G('Para quién es').select_option('contrato'); p.wait_for_timeout(600)
     G('Por qué').fill('Llaves con Mafer'); go.click(); D.wait_for(state='detached'); p.wait_for_timeout(500); assert L[-1][1]['p_guardar'] and L[-1][1]['p_revision'] == 'r1'; t = dr.inner_text(); assert 'De quién es: HELPHOUSING' in t.replace('\n', ' ') or 'HELPBCN' in t, t; assert 'Sin cliente → HELPHOUSING Barcelona' in t and 'Llaves con Mafer' in t and dr.get_by_role('button', name='Elegir de quién es').count() == 0; foto('corregida')
-    assert 'HELPBCN-PR18_OFI' in t; assert not p.locator('#obody tr.r', has_text='AMJ-901 · sin cliente').count(), 'la alerta desaparece'
+    assert 'HELPBCN-PR18_OFI' in t; assert not p.locator('#obody .pdf', has_text='Orden sin cliente').count(), 'la alerta desaparece'
     dr.get_by_role('button', name='Deshacer').click(); D.locator('.fcdf').first.wait_for(); D.get_by_label('Motivo').fill('Era un ensayo'); go.click(); D.wait_for(state='detached'); p.wait_for_timeout(500); assert 'Deshecho el' in dr.inner_text() and dr.get_by_role('button', name='Elegir de quién es').count() == 1
     dr.get_by_role('button', name='Cerrar').click(); p.evaluate("document.querySelector('.nav[data-sec=ingresos]').click()"); p.wait_for_timeout(500); t = p.locator('#obody').inner_text(); assert 'Órdenes fuera de contrato' in t and 'Particulares: 1 orden' in t and 'Sin cliente: 1 orden' in t and 'AMJ-901' in t, t[-1500:]; assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), 'la página desborda'; foto('finance')
     # nueva orden

@@ -599,7 +599,7 @@ function computeTags(){
   O.forEach(o=>{ o.tags=[];
     if(o.test) o.tags.push(['test','Prueba']);
     const g=byPiso[o.piso+o.day]; if(g&&g.length>1&&o.st!=='cancelled') o.tags.push(['piso',g.length+' órdenes en este piso el mismo día']);
-    if(o.min!==null&&o.min>=120) o.tags.push(['long','Más de 2 h de trabajo']);
+    if(o.min!==null&&o.min>240) o.tags.push(['long','Más de 4 h de trabajo']);
     if(o.st==='cancelled'&&o.piso&&O.some(p=>p.piso===o.piso&&p.ref!==o.ref&&p.st!=='cancelled'&&Math.abs(new Date(p.ca)-new Date(o.ca))<864e5)) o.tags.push(['dup','Duplicada']);
     const grp=(STATUS[o.st]||[])[2];
     if(grp==='new'&&now-new Date(o.ca)>30*60000) o.tags.push(['wait','Sin técnico desde hace '+ago(o.ca)]);
@@ -643,7 +643,8 @@ async function load(){
       const awaitingAlerts=new Set(fresh.filter(o=>o.st==='quote_sent').map(o=>'aviso_op_atascada:AMJ-'+o.ref));
       if(Array.isArray(VIG)) VIG=VIG.filter(alert=>!awaitingAlerts.has(alert.clave)&&!pdResuelta(alert.clave)&&!apResuelta(alert.clave)&&!ieResuelta(alert.clave)&&!cmResuelta(alert.clave));
     }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
-    if(ALBETA){ try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null } }
+    try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null }
+    if(sec==='estado'||EA===undefined){ try{ const x=await rpc('amj_admin_estado_amj',{}); EA=x&&Array.isArray(x.conexiones)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404||EA===undefined) EA=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ P=null; if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null,posicion_economica:null}; if(e.message==='ACCESS_DENIED') throw e } }
@@ -997,8 +998,7 @@ const payErrTxt=t=>{ for(const k in PAY_ERR) if(t.indexOf(k)>=0) return PAY_ERR[
 const hoyISO=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 /* 13/12/2026 (Antonio): ciclo de pago de cada técnico: 15 días desde la primera orden recibida sin pagar. El servidor da
    cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». De momento solo en beta/. */
-const ALBETA=location.pathname.includes('/beta/');
-const CICLOS=ALBETA;
+const CICLOS=true;   /* 25/12/2026 (AMJ-ARQ-013): los ciclos de pago y las bajas se ven también en el Panel principal */
 // AMJ: un apunte de transferencia no es una acreditación bancaria.
 function pagoRegistradoCt(r){
   return Math.round(100*(Number(r.labor_paid??r.lp??0)+Number(r.materials_paid??r.mp??0)));
@@ -1035,7 +1035,7 @@ function payBankLabel(r){
   return payBankUnverified(r)?'Sin cotejo bancario':'—';
 }
 function payEstado(r){ if(pagoEnRevision(r)) return badge('En revisión','s-pending'); if(!r.labor_accounting?.bank_status&&pagoContraste(r)==='declarado') return badge('Pago declarado','s-pending'); if(!r.labor_accounting?.bank_status&&payBankUnverified(r)) return badge('Sin cotejo bancario','s-pending'); if(r.ext) return badge('Factura externa','ok'); if(r.gen<=0.004) return badge('Sin importe','no'); if(payBankUnverified(r)) return badge('Registrado · banco no verificable','s-pending'); if(r.pend<=0.004) return badge(r.labor_accounting?.bank_status?'Saldo registrado · '+(r.labor_accounting.bank_status==='acreditado'?'mano de obra acreditada':'banco no verificable'):'Saldo registrado',r.labor_accounting?.bank_status&&r.labor_accounting.bank_status!=='acreditado'?'s-pending':'ok');
-  if(CICLOS&&r.tech_left_at) return badge('Técnico de baja desde '+fmtD(r.tech_left_at),'no');
+  if(CICLOS&&r.tech_left_at) return badge('En espera · de baja desde '+fmtD(r.tech_left_at),'no');
   if(CICLOS&&r.cycle_due) return r.cycle_due<todayStr()?badge('Vencido '+fmtD(r.cycle_due),'no'):badge('En ciclo · vence '+fmtD(r.cycle_due),'s-pending');
   return badge(r.paid>0?'Pago parcial':'Pendiente','s-pending') }
 function payAbrir(r){ const ordenId=(O.find(o=>Number(o.ref)===Number(r.reference))||{}).id;
@@ -3011,6 +3011,7 @@ function drExtra(o,c){ c.textContent='';
       const gen=(lt||0)+(mt||0), paid=lp+mp;
       const pend=r.pending_gross!=null?Number(r.pending_gross):Math.max((lt||0)-lp,0)+Math.max((mt||0)-mp,0);
       drFila(bp,'Horas a pagar',(r.billable_minutes!=null?dur(r.billable_minutes):'—')+(r.adjusted?' · ajustadas por AMJ':''));
+      if(EA&&r.billable_minutes!=null&&paid<0.005&&r.external_invoice!==true&&!r.invoiced){ const w=el('div','pdb2'); w.style.margin='4px 0 8px'; w.append(cmBt('Corregir las horas',()=>hoAbrir(o),false,'AMJ-'+o.ref)); if(r.adjusted) w.append(cmBt('Volver a las de la app',()=>hoAbrir(o,true),false,'AMJ-'+o.ref)); bp.append(w) }
       drFila(bp,'Mano de obra, IVA incluido',lt===null?'Sin tarifa':eur(lt));
       drFila(bp,'Materiales, IVA incluido',mt===null?(r.materials_needs_amj?'Por revisar':'—'):eur(mt));
       drFila(bp,'Total de la orden',eur(gen),'tot');
@@ -3255,22 +3256,26 @@ function orderMaterialsAction(order){
 }
 
 
-/* ---------- 08/12/2026 · Alertas con acciones («integración total», Antonio). Solo activo en /beta/ hasta su visto bueno. ----------
-   Cada alerta se abre en una ficha con sus datos y botones. Las que dependen de un dato (orden sin aceptar, material sin
-   decidir) desaparecen solas al cambiar el dato; las informativas, al marcarlas como vistas; las que calcula el Panel
-   (horas largas, varias órdenes en un piso), al marcarlas como revisadas. Escrituras: amj_admin_alerta_decidir. */
+/* ---------- Alertas con acciones (08/12/2026) · en todo el Panel desde AMJ-ARQ-013 (25/12/2026) ----------
+   El servidor dice de quién es cada aviso (clase) y qué va primero (prioridad); aquí se enseña y se resuelve. Lo técnico va aparte y no cuenta.
+   Las que dependen de un dato desaparecen al cambiarlo; las informativas, al marcarlas. Escrituras: amj_admin_alerta_decidir y las ventanas de cada área. */
+let EA;   /* estado de AMJ: undefined = sin leer, null = el servidor aún no lo tiene */
 const INF_SRV=true;   /* 13/12/2026: informes con el PDF y el texto del servidor, en el Panel principal y en beta/ */
-let DEC=null, alSel='', alFil='Todas', alMsg='';
+let DEC=null, alMsg='';
 /* claves marcadas como vistas en esta sesión: el vigilante tarda unos minutos en cerrarlas; mientras, no se vuelven a mostrar */
 const ALHIDE=new Set();
 const alGo=s=>{ const n=document.querySelector('.nav[data-sec="'+s+'"]'); if(n) n.click() };
 function alTel(o){ const t=(T||[]).find(x=>x.id===o.tid); return t&&t.phone?String(t.phone).replace(/[^\d+]/g,''):'' }
+const AL_G={dinero:'Dinero',clientes:'Clientes',ordenes:'Órdenes',tecnico:'Claude'};
 function alItems(){
   const out=[], byRef=Object.fromEntries(real().map(o=>[String(o.ref),o])), dec=DEC||new Set();
   const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
   (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
-    if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
+    if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
+    else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
+    else if(/^pago_tecnico_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Pago a técnico',titulo:(a.detalle||'').split(':')[0],acc:['pagos']});
+    else if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
     else if(o&&/^aviso_op_pendiente_visita:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Trabajo pendiente',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['pendiente','abrir']});
     else if(o&&/^informe_cambiado:/.test(k)){ const c=ieCam(o), otro=c&&c.cambios.includes('otro_cliente'), ya=o.st==='completed'&&!otro; out.push({...base,g:'Órdenes',n:'d',tipo:'El cliente leyó otra cosa',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:c&&!c.como?[...(otro?[]:['corregir']),...(ya?['corregir_ya']:[]),'no_corregir','abrir']:[...(ya?['corregir_ya']:[]),'abrir']}) }
     else if(/^comercial_/.test(k)){ const c=cmDe(k); out.push({...base,o:null,c,g:'Comercial',n:/_paso/.test(k)?'d':'u',tipo:/_paso/.test(k)?'Toca un siguiente paso':/_correo/.test(k)?'Contacto de la web sin correo':'Contacto sin respuesta',titulo:c?cmNom(c):'Contactos de la web',acc:c?['contacto','contacto_abrir']:['contactos']}) }
@@ -3286,15 +3291,20 @@ function alItems(){
     else if(k.startsWith('factura_')) out.push({...base,g:'Dinero',n:'d',tipo:'Factura de técnico',titulo:(a.detalle||'').slice(0,60),acc:['pagos','claude']});
     else if(/^hilo_|^informe_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Cierres e informes',titulo:(a.detalle||'').split(':')[0],acc:[k.startsWith('informe_')?'informes':'finance','abrir','claude']});
     else if(o) out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso de orden',titulo:'AMJ-'+o.ref,acc:['abrir','reasignar','claude']});
-    else out.push({...base,g:'Sistema',n:'t',tipo:'Aviso técnico',titulo:k.split(':')[0].replace(/_/g,' '),acc:['claude']});
+    else out.push({...base,g:'Órdenes',n:'d',tipo:'Aviso',titulo:(a.detalle||k).split(':')[0].slice(0,80),acc:['claude']});   /* sin clasificar, a la vista */
+    const u=out[out.length-1]; if(a.clase) u.g=AL_G[a.clase]||'Órdenes'; else if(/Comercial/.test(u.g)) u.g='Clientes'; if(a.clase&&a.clase!=='tecnico') u.n=a.prioridad===1?'u':u.n==='u'?'d':u.n;
   });
   real().filter(o=>o.st!=='cancelled').forEach(o=>o.tags.forEach(([t,l])=>{
-    if(t==='wait') out.push({key:'panel:wait:'+o.id,g:'Órdenes',n:'u',tipo:'Sin técnico',titulo:'AMJ-'+o.ref+' · '+clName(o.cl),texto:l+' · '+o.work,o,acc:['reasignar','abrir']});
-    if((t==='long'||t==='piso')&&!dec.has('panel:'+t+':'+o.id)) out.push({key:'panel:'+t+':'+o.id,g:'Operación',n:'d',tipo:t==='long'?'Horas largas':'Varias órdenes en un piso',titulo:'AMJ-'+o.ref+' · '+clName(o.cl),texto:l+' · '+o.work+(o.piso?' ('+o.piso+')':''),o,acc:['abrir','revisado']});
+    if(t==='wait'&&!out.some(x=>x.o===o&&/^aviso_(sin_|op_sin_tecnico)/.test(x.key))) out.push({key:'panel:wait:'+o.id,g:'Órdenes',n:'u',tipo:'Sin técnico',titulo:'AMJ-'+o.ref+' · '+clName(o.cl),texto:l+' · '+o.work,o,acc:['reasignar','abrir']});
+    /* varias en un piso: solo mientras sirve para juntar la visita, con dos o más sin terminar */
+    if(t==='piso'&&!['completed','cancelled'].includes(o.st)&&!dec.has('panel:piso:'+o.id)&&real().some(p=>p!==o&&p.piso===o.piso&&p.day===o.day&&p.ref<o.ref&&!['completed','cancelled'].includes(p.st))) out.push({key:'panel:piso:'+o.id,g:'Órdenes',n:'d',tipo:'Varias órdenes en un piso',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+' · '+o.piso,texto:l+' · '+o.work,o,acc:['abrir','revisado']});
   }));
   return out;
 }
+const alMias=()=>alItems().filter(x=>x.g!=='Claude');
 const AL_ACC={
+  horas:['Corregir las horas','',true],
+  horas_ok:['Son correctas','',false],
   contacto:['Anotar qué toca','Estado, siguiente paso y día; ves qué cambia antes de guardar',true],
   banco:['Abrir Banco','Los propuestos se confirman; los demás te los pregunta',true],
   banco_subir:['Subir el extracto','En Banco, arriba. También vale enviarlo por correo',true],
@@ -3327,6 +3337,7 @@ async function alDo(it,a){
   if(a==='whatsapp'){ const t=alTel(o).replace(/^\+/,''); if(t) window.open('https://wa.me/'+(t.length===9?'34'+t:t),'_blank','noopener'); else alMsg='Este técnico no tiene teléfono en su ficha.'; }
   if(a==='reasignar'&&o){ if(window.AMJGestion) window.AMJGestion.asignar({id:o.id,reference:o.ref,revision:null},()=>{ const m=document.getElementById('gx'); if(m) m.hidden=true; load() }); else alMsg='La gestión de órdenes aún no ha cargado. Recarga la página.'; }
   if(a==='abrir'&&o) openDr(o);
+  if(a==='horas'&&o){ hoAbrir(o); return }
   if(a==='dueno'&&o){ ocAbrir(o); return }
   if(a==='pendiente'&&o){ const x=pdDe(o.ref); if(x&&x.abierto){ x.candidatas?openDr(o):pdAbrir(x); return } alMsg='Este pendiente ya está resuelto. La alerta se quita sola en unos minutos.' }
   if(a==='banco_visto'){ const x=BN&&BN.extractos.find(z=>z.id===it.key.slice(16)); if(x&&x.estado==='rechazado'){ bnQuitar(x); return } alMsg='Ya está visto. La alerta se quita sola en unos minutos.' }
@@ -3340,41 +3351,49 @@ async function alDo(it,a){
   if(a==='pagos') alGo('pagos');
   if(a==='informes') alGo('informes');
   if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
-  if(a==='visto'||a==='revisado'){
-    try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a,p_nota:null});
-      if(a==='visto'){ ALHIDE.add(it.key); if(Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key) }
+  if(a==='visto'||a==='revisado'||a==='horas_ok'){
+    try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a==='visto'?a:'revisado',p_nota:null});
+      if(a!=='revisado'){ ALHIDE.add(it.key); if(Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key) }
       if(a==='revisado'){ DEC=DEC||new Set(); DEC.add(it.key) }
-      alMsg='✔ Hecho. La alerta desaparece de la lista.'; alSel='';
+      alMsg='✔ Hecho. '+(it.titulo||'La alerta')+' ya no sale en la lista.';
     }catch(e){ alMsg='No se ha podido guardar: '+e.message }
   }
   renderSec();
 }
+/* Corregir las horas que se pagan. El servidor enseña el importe antes de guardar; se puede volver a las de la app. */
+const hoPago=o=>(P||[]).find(p=>Number(p.reference)===Number(o.ref));
+function hoAbrir(o,volver){ const r=hoPago(o); let h;
+  return fcVentana({titulo:(volver?'Volver a las horas de la app · ':'Corregir las horas · ')+'AMJ-'+o.ref,cliente:[o.tc,clName(o.cl),o.piso,o.work].filter(Boolean).join(' · '),actual:r&&r.billable_minutes!=null?dur(r.billable_minutes)+' a pagar':null,
+    campos:d=>{ if(volver) return; const l=el('label','fcdl','Horas de trabajo'); h=el('input'); h.type='text'; h.inputMode='decimal'; h.placeholder='Por ejemplo: 2 o 1,5'; l.append(h,el('span','fcn','De cuarto en cuarto de hora: 0,25 · 0,5 · 0,75')); d.append(l) },
+    valor:()=>{ if(volver) return {h:null}; const n=Number(h.value.trim().replace(',','.')); return n>0&&n<=200&&n*4===Math.trunc(n*4)?{h:n}:null }, pista:'Escribe las horas para ver cómo queda el pago.',
+    noToca:'No se toca: la hora de inicio y fin de la app, el informe al cliente, los materiales ni las facturas.',rotuloTexto:'Motivo, solo para AMJ',ayudaTexto:volver?'Por qué vuelves a las de la app':'Por ejemplo: la app siguió contando entre dos visitas',minTexto:5,boton:volver?'Volver a esas horas':'Guardar las horas',
+    alGuardar:()=>{ ALHIDE.add('horas:AMJ-'+o.ref); if(volver) ALHIDE.delete('horas:AMJ-'+o.ref); if($('dr').classList.contains('open')){ const x=O.find(z=>z.id===o.id); if(x) openDr(x) } if(sec==='alertas'){ alMsg='✔ Guardado. AMJ-'+o.ref+' ya no sale en la lista.'; renderSec() } },
+    pedir:(v,g,rv,t)=>rpcW('amj_admin_horas_corregir',{p_orden:o.id,p_horas:v.h,p_motivo:t,p_guardar:g,p_revision:rv})}) }
+/* el aviso del servidor empieza por la orden o el nombre que ya está en el título */
+const alTexto=x=>{ const m=/^([^:]{1,90}): (.+)$/s.exec(x.texto||''), a=m&&m[1].split(' · ')[0]; return m&&x.titulo.includes(a)?m[2][0].toUpperCase()+m[2].slice(1):x.texto };
+const AL_TEC={migracion_sin_registrar:'cambios del servidor sin anotar en el registro',codigo_cambiado:'comprobaciones de código por poner al día',fallo_repetido:'llamadas del servidor que fallan varias veces',cron_parado:'tareas paradas',cron_fallo:'tareas que fallan',pagina_caida:'páginas que no responden',contrato_piso_airtable:'pisos por llegar a Airtable'};
 function alertasAcc(){
-  const L=alItems(), grupos=['Comercial','Órdenes','Dinero','Operación','Sistema'];
-  const wrap=el('div','alw'), lista=el('div','card all'), ficha=el('div','card alf');
-  const fil=el('div','alfil'); ['Todas',...grupos].forEach(g=>{ const n=g==='Todas'?L.length:L.filter(x=>x.g===g).length; if(g!=='Todas'&&!n) return;
-    const b=el('button',g===alFil?'on':null,g+' ('+n+')'); b.onclick=()=>{ alFil=g; renderSec() }; fil.append(b) });
-  lista.append(fil);
-  const V=L.filter(x=>alFil==='Todas'||x.g===alFil);
-  if(!V.length) lista.append(el('div','empty','✓ Nada pendiente'));
-  grupos.forEach(g=>{ const G=V.filter(x=>x.g===g); if(!G.length) return; lista.append(el('div','alg',g));
-    G.forEach(x=>{ const b=el('button','ali'+(x.key===alSel?' sel':'')); const p=el('i','alp '+x.n); const t=el('div'); t.append(el('b',null,x.titulo),el('span',null,x.texto)); b.append(p,t);
-      b.onclick=()=>{ alSel=x.key; alMsg=''; renderSec(); if(innerWidth<900) document.querySelector('.alf')?.scrollIntoView({behavior:'smooth'}) }; lista.append(b) }) });
-  const it=V.find(x=>x.key===alSel)||V[0];
-  if(it){ alSel=it.key;
-    ficha.append(el('span','alt '+it.n,it.tipo),el('h3',null,it.titulo),el('div','alx',it.texto));
-    if(it.desde) ficha.append(el('div','src','Desde '+fmtD(it.desde)));
-    if(it.o){ const d=el('div','src',[it.o.work,it.o.ad,'Técnico: '+(it.o.tc||'sin asignar')].filter(Boolean).join(' · ')); ficha.append(d);
-      const tel=alTel(it.o); if(tel&&it.acc.includes('llamar')){ const r=el('div','altel'); r.append(document.createTextNode('Teléfono del técnico: '),el('b',null,tel)); const c=el('button','chip','Copiar');
-        c.onclick=async()=>{ try{ await navigator.clipboard.writeText(tel); c.textContent='Copiado' }catch(e){} }; r.append(' ',c); ficha.append(r) } }
-    const ac=el('div','alac'); it.acc.forEach(a=>{ const [t,s,p]=AL_ACC[a]; const b=el('button',p?'p':null); b.append(el('b',null,t)); if(s) b.append(el('span',null,s)); b.onclick=()=>alDo(it,a); ac.append(b) });
-    ficha.append(ac);
-    if(alMsg) ficha.append(el('div','alok',alMsg));
-  } else ficha.append(el('div','empty','✓ Todo resuelto'));
-  wrap.append(lista,ficha);
-  return [kpis([[L.length,'alertas abiertas'],[L.filter(x=>x.n==='u').length,'urgentes'],[L.filter(x=>x.g==='Dinero').length,'de dinero']]),
-    src('Pulsa una alerta para ver qué pasa y resolverla desde aquí. Cuando se resuelve, desaparece de la lista.'),wrap];
-}
+  const T=alItems(), L=T.filter(x=>x.g!=='Claude'), C=T.filter(x=>x.g==='Claude'), out=[], bl=(t,sub,...l)=>{ const w=el('section','card fcc pdl alb'); w.append(el('h3',null,t)); if(sub) w.append(el('p','fcm',sub)); w.append(...l); return w };
+  const fila=x=>{ const f=el('div','pdf'), t=el('div','pdt'), h=el('div'); h.append(el('b',null,x.titulo)); t.append(h,el('div',null,alTexto(x))); const pie=[x.tipo,x.desde&&'desde el '+fmtD(x.desde)].filter(Boolean).join(' · '); if(pie) t.append(el('span','fcn'+(x.n==='u'?' pda':''),pie));
+    const w=el('div','pdb2'); w.append(...x.acc.filter(a=>!/^(llamar|whatsapp)$/.test(a)||alTel(x.o||{})).slice(0,4).map((a,i)=>cmBt(AL_ACC[a][0],()=>alDo(x,a),i===0,x.titulo))); f.append(t,w); return f };
+  const k=kpis([[L.length,L.length===1?'asunto para ti':'asuntos para ti'],[L.filter(x=>x.n==='u').length,'urgentes'],[C.length,'los lleva Claude']]); k.style.marginTop='14px'; out.push(k);
+  if(alMsg){ const m=el('div','repmsg',alMsg); m.setAttribute('role','status'); out.push(m) }
+  if(!Array.isArray(VIG)) out.push(el('div','repmsg','No se ha podido leer la vigilancia del servidor. Recarga la página: puede faltar algún aviso.'));
+  const pri=L.filter(x=>x.n==='u'); if(pri.length) out.push(bl('Primero · '+pri.length,'No pueden esperar',...pri.map(fila)));
+  ['Dinero','Clientes','Órdenes'].forEach(g=>{ const G=L.filter(x=>x.g===g&&x.n!=='u'); if(G.length) out.push(bl(g+' · '+G.length,null,...G.map(fila))) });
+  if(!L.length&&Array.isArray(VIG)) out.push(el('div','empty','✓ No tienes nada que decidir'));
+  if(C.length) out.push(bl('Lo lleva Claude · '+C.length,'No cuenta en el número rojo',...Object.entries(C.reduce((m,x)=>{ const k=x.key.split(':')[0]; (m[k]=m[k]||[]).push(x); return m },{})).map(([k,l])=>{ const f=el('div','pdf'); f.append(el('div','pdt',l.length===1?l[0].texto:l.length+' '+(AL_TEC[k]||'avisos iguales. Uno de ellos: '+l[0].texto))); return f })));
+  const viejos=C.filter(x=>x.desde&&Date.now()-new Date(x.desde)>864e5); if(viejos.length) out.push(bl('Técnico, sin arreglar desde hace más de un día · '+viejos.length,'Claude no se entera solo: pégale el mensaje en el chat.',cmBt('Copiar mensaje para Claude',()=>alDo({key:'avisos técnicos',texto:viejos.slice(0,12).map(x=>x.key+' · '+x.texto).join(' / ')},'claude'),true)));
+  return out }
+/* El estado de AMJ en una pantalla (AMJ-ARQ-013). Una línea por conexión; con un toque se va a donde se resuelve. */
+const EA_VA=[,'clientes','ordenes','pendientes','aprobaciones','materiales','ordenes','informes','comercial','pagos','alertas'];
+function estadoAmj(){ if(!EA) return [el('div','empty','El servidor todavía no tiene esta pantalla.')];
+  const bl=(t,sub,...l)=>{ const w=el('section','card fcc pdl alb'); w.append(el('h3',null,t)); if(sub) w.append(el('p','fcm',sub)); w.append(...l); return w }, out=[];
+  if(!EA.vigilante_ok) out.push(el('div','repmsg','La vigilancia no se ejecuta'+(EA.vigilante?' desde el '+fmtT(EA.vigilante):'')+'. Lo que ves puede no estar al día. Avisa a Claude.'));
+  const linea=(cl,t,d,n,f)=>{ const b=el(f?'button':'div','eal'); if(f){ b.type='button'; b.onclick=f } b.append(badge(t,cl),el('span',null,d),el('span','fcn'+(cl==='fcfa'?' pda':''),n)); return b };
+  out.push(bl('Las diez conexiones','Verde, funciona. Ámbar, hay algo que decidir. Azul, lo lleva Claude.',...EA.conexiones.map(c=>linea(c.para_ti?'fcfa':c.tecnicas?'fcre':'fcok',c.n+' · '+c.nombre,c.que,c.para_ti?(c.para_ti===1?'1 por decidir':c.para_ti+' por decidir'):c.tecnicas?'Lo lleva Claude':'Bien',()=>alGo(c.para_ti||c.tecnicas?'alertas':EA_VA[c.n])))));
+  out.push(bl('Lo que se vigila solo',null,...(EA.vigilado||[]).map(v=>linea(v.ok==null?'fcno2':v.ok?'fcok':'fcno',v.nombre,v.detalle||'',v.ok==null?'Aún sin comprobar':(v.ok?'Bien':'No funciona')+(v.cuando?' · '+fmtT(v.cuando):'')))));
+  return out }
 
 /* ---------- ficha única de cliente (23/12/2026, AMJ-ARQ-001 pasos 1 y 2) ----------
    Una sola lectura (amj_admin_ficha_clientes) con lo que usan las demás áreas. Qué falta o no coincide lo decide el servidor
@@ -3432,7 +3451,7 @@ const FC_ED={contrato_inicio:{k:'fecha'},contrato_fin:{k:'fecha',na:'Sin fecha d
   correos_informe:{k:'correos'},aviso_camino:{k:'correo',na:'Este cliente no recibe este aviso'},calendario_informes:{k:'cal',na:'Este cliente no recibe informes'},razon_social:{k:'texto'},domicilio_fiscal:{k:'texto'},nif:{k:'texto'},forma_pago:{k:'pago'}};
 const FC_NOM={contrato_inicio:'Inicio de contrato',contrato_fin:'Fin de contrato',cuota_mensual:'Cuota mensual',cupo_mensual:'Avisos al mes',plazo_llegada_horas:'Plazo de llegada',plazo_urgencia_horas:'Plazo de urgencia',tarifa_hora_bloque:'Hora de bloque',tarifa_hora_fuera_horario:'Hora fuera de horario',
   correos_informe:'Correos de los informes',aviso_camino:'Aviso «técnico en camino»',calendario_informes:'Calendario de informes',razon_social:'Razón social',domicilio_fiscal:'Domicilio fiscal',nif:'NIF',forma_pago:'Forma de pago',cliente:'Cliente'};
-const FC_ERR={MOVIMIENTO_REPETIDO:'El banco trae dos ingresos iguales ese día y con el mismo saldo. Déjalo por decidir y dímelo en el chat.',ELIGE_COBRO:'Esa factura tiene un cobro igual ya anotado. Elige si es ese o uno nuevo.',MOVIMIENTO_NO_EXISTE:'Ese movimiento ya no está en el último extracto. Recarga el Panel.',FACTURA_NO_PENDIENTE:'Esa factura ya no está pendiente. Recarga el Panel.',IMPORTE_NO_COINCIDE:'El importe no es el de esa factura.',COBRO_CAMBIADO:'El cobro de esa factura ha cambiado. Recarga el Panel.',FALTA_TEXTO:'Escribe qué es.',SOLO_CUENTA_PRINCIPAL:'Eso solo se puede elegir en la cuenta principal.',FALTA_GASTO:'Escribe proveedor, concepto y categoría.',REVISAR_POSIBLE_DUPLICADO:'Ya hay un gasto de ese día con ese importe. Compruébalo antes en Gastos.',HAY_DECISIONES:'Ya has decidido movimientos con este extracto. Deshazlos antes.',HAY_UN_EXTRACTO_POSTERIOR:'Hay un extracto más reciente. Quita antes ese.',YA_VINCULADA:'Esa factura ya está enlazada con un pago.',IMPORTE_NO_VALIDO:'Revisa el importe.',DECISION_DATOS:'Falta algún dato. Revísalo.',CONTACTO_ENLAZADO:'Este cliente viene de un contacto. Antes, reabre ese contacto en Comercial.',FECHA_LEJANA:'Esa fecha queda demasiado lejos: revisa el año.',FALTA_PASO:'Escribe qué toca y el día.',FALTA_CLIENTE:'Elige el cliente o escribe el número de su orden.',CLIENTE_NO_EXISTE:'Ese cliente ya no está en la lista.',ORDEN_NO_EXISTE:'No existe una orden con ese número.',FALTA_NOMBRE:'Escribe la empresa o la persona.',CORREO_NO_VALIDO:'Revisa el correo: no está bien escrito.',TEXTO_EN_REDACCION:'Se está redactando el texto para el cliente. Vuelve a probar en unos minutos.',ES_DE_OTRO_CLIENTE:'La orden es de otro cliente: no se corrige en el informe de este.',SIN_CAMBIOS_QUE_CORREGIR:'Hoy dice lo mismo que leyó el cliente: no hay nada que corregir.',YA_DECIDIDO:'Ya está decidido. Para cambiarlo, deshazlo antes: en la ficha de la orden o, si es del banco, en «Decididos».',YA_ENVIADA:'La corrección ya salió en un informe: no se puede deshacer.',YA_TIENE_VISITA:'Este pendiente ya tiene una nueva visita en marcha.',VA_EN_SU_ORDEN:'Este trabajo tiene presupuesto aprobado: va en su propia orden.',SIN_PISO:'Esta orden no tiene cliente y piso. Corrígelo antes en su ficha.',VISITA_TERMINADA:'Esa visita ya terminó. Deshaz el cierre del pendiente en su historial.',OUTSIDE_CONTRACT_DATES:'La fecha está fuera del contrato del cliente.',BCN_CONTRACT_NOT_IN_FORCE:'El servicio de Barcelona debe estar vigente hoy y en la fecha elegida.',HELP_PROPERTY_PENDING_OPENING:'Este piso está pendiente de apertura o de baja.',HELP_PROPERTY_NOT_FOUND:'Este piso no está en el catálogo del cliente.',SIN_CAMBIOS:'Es el mismo valor que ya tiene.',CAMBIA_HISTORICO:'No se puede guardar: cambiaría mediciones o facturas de meses anteriores.',DEJA_DATOS_DISTINTOS:'No se puede guardar: dos áreas quedarían con datos distintos.',VISTA_DESACTUALIZADA:'Algo ha cambiado mientras tanto. Revisa otra vez qué va a cambiar.',
+const FC_ERR={INVOICED_OR_PAID:'Esta orden ya está pagada o facturada: sus horas no se pueden cambiar desde aquí.',ORDER_NOT_COMPLETED:'La orden sigue abierta. Primero hay que terminarla.',FIXED_PRICE_ACTIVE:'Esta orden tiene un precio cerrado, no va por horas.',INVALID_HOURS:'Escribe las horas de cuarto en cuarto: 1, 1,25, 1,5…',SIN_CAMBIOS:'Ya tiene esas horas. No hay nada que cambiar.',NO_TECHNICIAN_EARNINGS:'Esta orden no genera pago al técnico.',ORDEN_SIN_TERMINAR:'La orden sigue contando: no se puede dar por buena todavía.',MOVIMIENTO_REPETIDO:'El banco trae dos ingresos iguales ese día y con el mismo saldo. Déjalo por decidir y dímelo en el chat.',ELIGE_COBRO:'Esa factura tiene un cobro igual ya anotado. Elige si es ese o uno nuevo.',MOVIMIENTO_NO_EXISTE:'Ese movimiento ya no está en el último extracto. Recarga el Panel.',FACTURA_NO_PENDIENTE:'Esa factura ya no está pendiente. Recarga el Panel.',IMPORTE_NO_COINCIDE:'El importe no es el de esa factura.',COBRO_CAMBIADO:'El cobro de esa factura ha cambiado. Recarga el Panel.',FALTA_TEXTO:'Escribe qué es.',SOLO_CUENTA_PRINCIPAL:'Eso solo se puede elegir en la cuenta principal.',FALTA_GASTO:'Escribe proveedor, concepto y categoría.',REVISAR_POSIBLE_DUPLICADO:'Ya hay un gasto de ese día con ese importe. Compruébalo antes en Gastos.',HAY_DECISIONES:'Ya has decidido movimientos con este extracto. Deshazlos antes.',HAY_UN_EXTRACTO_POSTERIOR:'Hay un extracto más reciente. Quita antes ese.',YA_VINCULADA:'Esa factura ya está enlazada con un pago.',IMPORTE_NO_VALIDO:'Revisa el importe.',DECISION_DATOS:'Falta algún dato. Revísalo.',CONTACTO_ENLAZADO:'Este cliente viene de un contacto. Antes, reabre ese contacto en Comercial.',FECHA_LEJANA:'Esa fecha queda demasiado lejos: revisa el año.',FALTA_PASO:'Escribe qué toca y el día.',FALTA_CLIENTE:'Elige el cliente o escribe el número de su orden.',CLIENTE_NO_EXISTE:'Ese cliente ya no está en la lista.',ORDEN_NO_EXISTE:'No existe una orden con ese número.',FALTA_NOMBRE:'Escribe la empresa o la persona.',CORREO_NO_VALIDO:'Revisa el correo: no está bien escrito.',TEXTO_EN_REDACCION:'Se está redactando el texto para el cliente. Vuelve a probar en unos minutos.',ES_DE_OTRO_CLIENTE:'La orden es de otro cliente: no se corrige en el informe de este.',SIN_CAMBIOS_QUE_CORREGIR:'Hoy dice lo mismo que leyó el cliente: no hay nada que corregir.',YA_DECIDIDO:'Ya está decidido. Para cambiarlo, deshazlo antes: en la ficha de la orden o, si es del banco, en «Decididos».',YA_ENVIADA:'La corrección ya salió en un informe: no se puede deshacer.',YA_TIENE_VISITA:'Este pendiente ya tiene una nueva visita en marcha.',VA_EN_SU_ORDEN:'Este trabajo tiene presupuesto aprobado: va en su propia orden.',SIN_PISO:'Esta orden no tiene cliente y piso. Corrígelo antes en su ficha.',VISITA_TERMINADA:'Esa visita ya terminó. Deshaz el cierre del pendiente en su historial.',OUTSIDE_CONTRACT_DATES:'La fecha está fuera del contrato del cliente.',BCN_CONTRACT_NOT_IN_FORCE:'El servicio de Barcelona debe estar vigente hoy y en la fecha elegida.',HELP_PROPERTY_PENDING_OPENING:'Este piso está pendiente de apertura o de baja.',HELP_PROPERTY_NOT_FOUND:'Este piso no está en el catálogo del cliente.',SIN_CAMBIOS:'Es el mismo valor que ya tiene.',CAMBIA_HISTORICO:'No se puede guardar: cambiaría mediciones o facturas de meses anteriores.',DEJA_DATOS_DISTINTOS:'No se puede guardar: dos áreas quedarían con datos distintos.',VISTA_DESACTUALIZADA:'Algo ha cambiado mientras tanto. Revisa otra vez qué va a cambiar.',
   FECHA_PASADA:'La fecha no puede ser anterior a hoy ni al inicio del contrato.',FECHA_MES:'Elige un mes a partir del actual.',FECHA_HOY:'Ha cambiado el día. Cierra y vuelve a abrir.',CONTRATO_NECESITA_FECHA:'Este contrato necesita fecha de fin.',INICIO_BLOQUEADO:'El inicio ya está fijado y no se cambia desde aquí.',INICIO_POSTERIOR_A_CUOTA:'El inicio no puede ser posterior a la primera cuota de FINANCE.',
   CUOTA_YA_FACTURADA:'Ese mes ya está facturado o cobrado. Elige un mes posterior.',CUOTA_NO_VIGENTE:'Esa cuota no está vigente en ese mes. Si ya hay un cambio programado, deshazlo antes; si el contrato termina antes, renuévalo primero.',CUOTA_PROGRAMADA_DESPUES:'Hay un cambio de cuota programado para después de esa fecha. Deshazlo antes.',INFORMES_PENDIENTES:'Hay un informe de este cliente sin enviar. Envíalo antes de cambiar su calendario.',CAMBIO_DUPLICADO:'Este cambio ya se envió con otros datos. Cierra y vuelve a abrir.',AVISO_SIN_CONEXION:'El aviso automático no está conectado para este cliente.',AVISO_EN_USO:'Este aviso está en marcha: no se puede quitar desde aquí.',INGRESO_FIJO_NO_VALIDO:'FINANCE no admite esas fechas o ese importe.',AJUSTE_MANUAL:'Hay un ajuste de mes anotado a mano en FINANCE desde esa fecha. Revísalo antes en FINANCE.',INGRESO_FIJO_SOLAPADO:'Ya hay otro cambio de esta cuota para esas fechas.',INGRESO_FIJO_CON_MESES_FUERA:'Hay meses ya anotados o facturados después de esa fecha.',INGRESO_CON_COBROS:'Hay cobros anotados después de esa fecha.',
   IMPORTE_MENOR_QUE_LO_COBRADO:'El importe quedaría por debajo de lo ya cobrado.',CUPO_CON_PERIODOS:'Este cliente ya tiene cupo en marcha: no se puede quitar desde aquí.',CORREO_NO_VALIDO:'Revisa los correos: alguno no está bien escrito.',NUMERO_NO_VALIDO:'Revisa el número.',TEXTO_NO_VALIDO:'Revisa el texto.',IMPORTE_NO_VALIDO:'Revisa el importe.',FECHA_NO_VALIDA:'Revisa la fecha: no puede ser futura.',FALTA_ACUERDO:'Escribe el acuerdo que respalda el cambio.',FALTA_MOTIVO:'Escribe el motivo.',
@@ -3680,7 +3699,7 @@ const SECS={
      ...avisos,controlPagos(null,true),
      src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden y tarifa asignada. Para las nuevas órdenes Spotahome, cuando existe factura se utiliza su reparto exacto de céntimos. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagos registrados = anotaciones del servidor, no prueba de ingreso o salida bancaria. En las nuevas órdenes Spotahome se indica aparte la evidencia bancaria de mano de obra. Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
      card('Por técnico',['Técnico','Órdenes','Generado','Registrado','Pendiente contable'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
-       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'Sin ciclo (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
+       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'En espera (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
            b.onclick=ev=>{ ev.stopPropagation(); payRep=k; renderSec() }; return b })()]),onclick:()=>{payT=k;renderSec()}}))),
      card('Spotahome · costes ya incluidos en los totales generales',['Órdenes con remuneración','Mano de obra (IVA incluido)','Total pendiente de las órdenes'],[[spRows.length,eur(spRows.reduce((a,r)=>a+Number(r.lt||0),0)),eur(spRows.reduce((a,r)=>a+r.pend,0))]]),
@@ -3832,7 +3851,7 @@ const SECS={
    const out=[seg,
      sec('En el periodo'),kpis([[P_.length,'órdenes en el periodo'],[done.length+(P_.length?' ('+Math.round(100*done.length/P_.length)+' %)':''),'resueltas'],[canc.length,'canceladas'],[fmtH(tAt),'t. medio hasta empezar'],[fmtH(tRes),'t. medio hasta terminar'],[stars===null?'—':stars.toFixed(1)+' ★ ('+RVp.length+')','valoración media']]),
      sec('Ahora mismo'),kpis([[open.length,'activas'],[open.filter(o=>grp(o)==='new').length,'sin técnico'],[open.filter(o=>grp(o)==='pend').length,'esperando al técnico'],[open.filter(o=>['on_way','in_progress'].includes(o.st)).length,'en camino o trabajando'],[open.filter(o=>o.tags.some(t=>t[0]!=='test')).length,'activas con aviso'],[openDays.toFixed(1)+' d','total días sin resolver'],[open.length?(openDays/open.length).toFixed(1)+' d':'—','media días por orden abierta']]),
-     sec('Seguimiento'),kpis([[offHours.length,'creadas fuera de horario (antes de 8, después de 20 o fin de semana)'],[P_.filter(o=>has(o,'piso')).length,'varias órdenes en un piso el mismo día'],[P_.filter(o=>has(o,'long')).length,'más de 2 h de trabajo'],[P_.filter(o=>has(o,'dup')).length,'duplicadas canceladas'],[done.reduce((a,o)=>a+(o.min||0),0)?dur(done.reduce((a,o)=>a+(o.min||0),0)):'—','horas de trabajo (cronómetro)']])];
+     sec('Seguimiento'),kpis([[offHours.length,'creadas fuera de horario (antes de 8, después de 20 o fin de semana)'],[P_.filter(o=>has(o,'piso')).length,'varias órdenes en un piso el mismo día'],[P_.filter(o=>has(o,'long')).length,'más de 4 h de trabajo'],[P_.filter(o=>has(o,'dup')).length,'duplicadas canceladas'],[done.reduce((a,o)=>a+(o.min||0),0)?dur(done.reduce((a,o)=>a+(o.min||0),0)):'—','horas de trabajo (cronómetro)']])];
    // flujo temporal
    const days={}; const add=(s,k)=>{ if(!s) return; const d=dayOf(s); if(!inPer(s)) return; (days[d]=days[d]||{c:0,a:0,r:0,x:0})[k]++ };
    R.forEach(o=>{ add(o.ca,'c'); add(o.sa,'a'); if(o.st==='completed') add(o.fa,'r'); if(o.st==='cancelled') add(o.ca,'x') });
@@ -3850,18 +3869,11 @@ const SECS={
    out.push(card('Valoraciones del periodo',['Orden','Cliente','Técnico','Valoración','Fecha','Comentario'],RVp.map(r=>['AMJ-'+r.reference,r.customer||'—',r.technician||'—','★'.repeat(Number(r.stars))+'☆'.repeat(5-Number(r.stars)),fmtD(r.created_at),r.comment||'—']),RV?'No hay valoraciones en el periodo.':'Cargando…'));
    out.push(src('Datos reales del servidor, sin órdenes de prueba. «Hasta empezar» = de creada a iniciada; «hasta terminar» = de creada a finalizada. Severidad, prioridad, subcategoría, reabiertas y pool no existen en AMJ y no se muestran.'));
    return out }],
- alertas:['Alertas',()=>{ if(ALBETA) return alertasAcc(); const A=real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test'));
-   const by={}; A.forEach(o=>o.tags.filter(t=>t[0]!=='test').forEach(t=>{ const k=t[0]; (by[k]=by[k]||[]).push([o,t[1]]) }));
-   const names={wait:'Sin técnico o rechazadas',long:'Horas largas',piso:'Varias órdenes en un piso el mismo día',dup:'Duplicadas'};
-   const out=[kpis(Object.keys(names).map(k=>[(by[k]||[]).length,names[k].toLowerCase()])),src('Avisos calculados con las órdenes reales cargadas. No hay avisos por la hora de la cita (la hora es orientativa).')];
-   /* 27/11/2026 · la vigilancia del servidor (asignaciones sin aceptar, borradores de factura parados, etc.) se ve aquí: el correo está apagado por decisión de Antonio */
-   out.push(Array.isArray(VIG)?card('Vigilancia del servidor',['Desde','Aviso'],VIG.filter(a=>!bnResuelta(a.clave||'')).map(a=>{ const m=/AMJ-(\d+)/.exec(a.clave||''), o=m&&O.find(x=>String(x.ref)===m[1]), c=[fmtD(a.desde),a.detalle||a.clave]; const k=cmDe(a.clave); return o?{cells:c,onclick:()=>openDr(o)}:k?{cells:c,onclick:()=>cmFicha(k)}:CM&&/^comercial_/.test(a.clave||'')?{cells:c,onclick:()=>alGo('comercial')}:BN&&/^banco_|^factura_revisar$/.test(a.clave||'')?{cells:c,onclick:()=>alGo('banco')}:c }),'El servidor no tiene avisos abiertos.'):card('Vigilancia del servidor',['Aviso'],[],'No se ha podido leer la vigilancia del servidor. Recarga la página.'));
-   Object.keys(names).forEach(k=>{ if(by[k]) out.push(card(names[k],['Orden','Trabajo','Técnico','Aviso'],by[k].map(([o,l])=>({cells:['AMJ-'+o.ref+' · '+clName(o.cl),o.work,o.tc||'Sin asignar',l],onclick:()=>openDr(o)})))) });
-   if(!A.length) out.push(card('Alertas de órdenes',['Orden'],[],'No hay alertas de órdenes ahora mismo.'));
-   return out }]
+ alertas:['Alertas',()=>alertasAcc()],
+ estado:['Estado de AMJ',()=>estadoAmj()]
 };
 function renderSec(modo){
-  const n=ALBETA?alItems().length:real().filter(o=>o.st!=='cancelled'&&o.tags.some(t=>t[0]!=='test')).length+(Array.isArray(VIG)?VIG.length:0); $('alertn').textContent=n?String(n):''; { const m=((PD||{}).pendientes||[]).filter(x=>x.abierto).length, b=$('navpd'); if(b){ b.hidden=!PD; const q=$('seccion-movil')?.querySelector('option[value=pendientes]'); if(q) q.hidden=q.disabled=!PD; $('pdn').textContent=m?String(m):'' } { const nc=$('navcm'); if(nc){ nc.hidden=!CM; const o=$('seccion-movil')?.querySelector('option[value=comercial]'); if(o) o.hidden=o.disabled=!CM; const n3=CM?cmL().filter(cmToca).length:0; $('cmn').textContent=n3?String(n3):''; } } const z=$('navap'); if(z){ const n2=apCasos().filter(c=>/espera|pedir|extra/.test(c.grupo)).length, q2=$('seccion-movil')?.querySelector('option[value=aprobaciones]'); z.hidden=!AP; if(q2) q2.hidden=q2.disabled=!AP; $('apn').textContent=n2?String(n2):'' } }
+  const n=alMias().length; $('alertn').textContent=n?String(n):''; { const b=$('navea'); if(b){ b.hidden=!EA; const q=$('seccion-movil')?.querySelector('option[value=estado]'); if(q) q.hidden=q.disabled=!EA } } { const m=((PD||{}).pendientes||[]).filter(x=>x.abierto).length, b=$('navpd'); if(b){ b.hidden=!PD; const q=$('seccion-movil')?.querySelector('option[value=pendientes]'); if(q) q.hidden=q.disabled=!PD; $('pdn').textContent=m?String(m):'' } { const nc=$('navcm'); if(nc){ nc.hidden=!CM; const o=$('seccion-movil')?.querySelector('option[value=comercial]'); if(o) o.hidden=o.disabled=!CM; const n3=CM?cmL().filter(cmToca).length:0; $('cmn').textContent=n3?String(n3):''; } } const z=$('navap'); if(z){ const n2=apCasos().filter(c=>/espera|pedir|extra/.test(c.grupo)).length, q2=$('seccion-movil')?.querySelector('option[value=aprobaciones]'); z.hidden=!AP; if(q2) q2.hidden=q2.disabled=!AP; $('apn').textContent=n2?String(n2):'' } }
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
   if(sec!=='ingresos') finVistaFirma=null;
   if(isO){if(modo!=='auto'){fillFilters();render()}return}
@@ -4013,9 +4025,12 @@ function nwSummary(){
 }
 
 /* ---------- arranque ---------- */
+let ordenPedida=false;
 function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false;
   const entrada=new URLSearchParams(location.search).get('seccion');
-  if(['gastos','ingresos','informes','clientes','banco','pagos'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
+  if(['gastos','ingresos','informes','clientes','banco','pagos','alertas'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
+  /* ?orden=586: el correo de la mañana abre cada orden con un toque */
+  const pide=/^\d{1,9}$/.exec(new URLSearchParams(location.search).get('orden')||''); if(pide&&!ordenPedida){ ordenPedida=true; let v=0; const abre=setInterval(()=>{ const o=O.find(x=>Number(x.ref)===Number(pide[0])); if(o||++v>60||!session) clearInterval(abre); if(o) openDr(o) },500) }
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
 function logout(){ periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
