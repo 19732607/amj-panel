@@ -608,6 +608,7 @@ function computeTags(){
   });
 }
 function ago(s){ const m=Math.round((Date.now()-new Date(s))/60000); return m<60?m+' min':(m<1440?Math.floor(m/60)+' h':Math.floor(m/1440)+' días') }
+let US;   /* uso irregular del mes, por técnico: undefined = sin leer, null = el servidor aún no lo tiene */
 let VIG=null; /* avisos abiertos de la vigilancia del servidor (amj_admin_vigilancia); null = no se ha podido leer */
 async function load(){
   if(loading||document.hidden) return; loading=true;
@@ -643,6 +644,7 @@ async function load(){
       const awaitingAlerts=new Set(fresh.filter(o=>o.st==='quote_sent').map(o=>'aviso_op_atascada:AMJ-'+o.ref));
       if(Array.isArray(VIG)) VIG=VIG.filter(alert=>!awaitingAlerts.has(alert.clave)&&!pdResuelta(alert.clave)&&!apResuelta(alert.clave)&&!ieResuelta(alert.clave)&&!cmResuelta(alert.clave));
     }catch(e){ if(e.message==='ACCESS_DENIED') throw e; VIG=null }
+    if(sec==='alertas'||US===undefined){ try{ const x=await rpc('amj_admin_uso_irregular',{}); US=x&&Array.isArray(x.por_tecnico)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404||US===undefined) US=null } }
     try{ DEC=new Set(await rpc('amj_admin_alertas_decididas',{})) }catch(e){ if(e.message==='ACCESS_DENIED') throw e; DEC=null }
     if(sec==='estado'||EA===undefined){ try{ const x=await rpc('amj_admin_estado_amj',{}); EA=x&&Array.isArray(x.conexiones)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404||EA===undefined) EA=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
@@ -3292,6 +3294,8 @@ function alItems(){
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
     else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
+    /* uso irregular de la app (láminas 65 y 66): un aviso por orden con todos sus motivos. Solo lo ve AMJ */
+    else if(/^uso:/.test(k)) out.push({...base,g:'Órdenes',n:'u',uso:o&&o.st==='completed'?'fin':'ya',tipo:'Uso irregular de la app',titulo:'AMJ-'+k.slice(8)+(o?' · '+(o.tc||'')+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''):''),acc:!o?['claude']:o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto)?[]:['horas']),'uso_ok','llamar',...(/inició (a [\d,]+ k?m de|en un piso sin punto)/.test(base.texto)?['ubi_punto']:[]),'abrir']:['llamar',/El tiempo está parado/.test(base.texto)?'uso_seguir':'uso_parar','abrir']});
     else if(/^ubicacion:/.test(k)) out.push({...base,g:'Órdenes',n:'u',tipo:'Ubicación por revisar',titulo:'AMJ-'+k.slice(14)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?['horas',...(/inició (a [\d,]+ k?m de|en un piso sin punto)/.test(base.texto)?['ubi_punto']:[]),'ubi_ok','abrir']:o?['llamar','whatsapp','abrir']:['claude']});
     else if(/^pago_tecnico_/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Pago a técnico',titulo:(a.detalle||'').split(':')[0],acc:['pagos']});
     else if(o&&o.oc&&o.oc.corregible&&/^(aviso_op_sin_cliente|informe_orden):/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Orden sin cliente',titulo:'AMJ-'+o.ref+' · '+o.work,acc:['dueno','abrir']});
@@ -3324,6 +3328,9 @@ const alMias=()=>alItems().filter(x=>x.g!=='Claude');
 const AL_ACC={
   horas:['Corregir las horas','',true],
   horas_ok:['Son correctas','',false],
+  uso_ok:['Es correcto','Queda anotado; no vuelve a salir',false],
+  uso_parar:['Parar el tiempo','Deja de contar; al técnico le sale en la app',false],
+  uso_seguir:['Que siga contando','Vuelve a contar; al técnico le sale en la app',false],
   ubi_ok:['Es correcto','Queda anotado; no vuelve a salir',false],
   ubi_punto:['Sí estaba: corregir el punto','El sitio donde inició pasa a ser el punto de este piso',false],
   contacto:['Anotar qué toca','Estado, siguiente paso y día; ves qué cambia antes de guardar',true],
@@ -3374,9 +3381,16 @@ async function alDo(it,a){
   if(a==='claude'){ const t='Revisa la alerta del Panel «'+it.key+'»: '+it.texto; try{ await navigator.clipboard.writeText(t); alMsg='Mensaje copiado. Pégamelo en el chat.' }catch(e){ alMsg=t } }
   /* cambia el punto con el que se mide a todos en ese piso: se pregunta antes */
   if(a==='ubi_punto'&&o){ if(!confirm('¿Seguro que el técnico estaba en el piso? Desde ahora, '+(o.piso||'este piso')+' se medirá desde donde inició AMJ-'+o.ref+'.')) return;
-    try{ await rpcW('amj_admin_ubicacion',{p_accion:'punto_desde_orden',p_valor:{orden:o.ref}}); ALHIDE.add(it.key); alMsg='✔ Punto corregido. '+(it.titulo||'La alerta')+' ya no sale en la lista.' }
+    try{ await rpcW('amj_admin_ubicacion',{p_accion:'punto_desde_orden',p_valor:{orden:o.ref}}); if(!it.uso) ALHIDE.add(it.key); alMsg='✔ Punto corregido. '+(it.uso?'El aviso se pone al día solo en unos minutos; si tenía más motivos, sigue con ellos.':(it.titulo||'La alerta')+' ya no sale en la lista.') }
     catch(e){ alMsg=/POSICION_IMPRECISA/.test(e.message)?'El GPS de ese inicio no era preciso. Usa otra orden de este piso.':'No se ha podido guardar: '+e.message } }
-  if(a==='visto'||a==='revisado'||a==='horas_ok'||a==='ubi_ok'){
+  /* para o reanuda el reloj de una orden abierta: el técnico lo ve en su app, así que se pregunta antes */
+  if((a==='uso_parar'||a==='uso_seguir')&&o){ const para=a==='uso_parar';
+    if(!confirm(para?'¿Parar el tiempo de AMJ-'+o.ref+'? Deja de contar desde ahora y al técnico le sale en la app que AMJ ha parado el trabajo. La orden no se cierra. Se deshace con «Que siga contando».':'¿Que el tiempo de AMJ-'+o.ref+' siga contando? Al técnico le sale en la app que puede continuar.')) return;
+    try{ await (para?rpcW('amj_pagos_parar_trabajo',{p_order:o.id,p_motivo:'techo'}):rpcW('amj_order_resume',{p_order:o.id}));
+      const v=(VIG||[]).find(x=>x.clave===it.key); if(v) v.detalle=String(v.detalle).replace(/ (La orden sigue abierta|El tiempo está parado)[^]*$/,para?' El tiempo está parado.':' La orden sigue abierta: llámale.');
+      alMsg=para?'✔ Tiempo parado en AMJ-'+o.ref+'. Sigue sin cerrar: el aviso se queda hasta que se cierre.':'✔ El tiempo de AMJ-'+o.ref+' vuelve a contar.' }
+    catch(e){ alMsg=/INVALID_TRANSITION/.test(e.message)?'Esta orden ya no está abierta. Recarga la página.':/NOT_STOPPED/.test(e.message)?'El tiempo ya estaba contando.':'No se ha podido guardar: '+e.message } }
+  if(a==='visto'||a==='revisado'||a==='horas_ok'||a==='ubi_ok'||a==='uso_ok'){
     try{ await rpcW('amj_admin_alerta_decidir',{p_clave:it.key,p_accion:a==='visto'?a:'revisado',p_nota:null});
       if(a!=='revisado'){ ALHIDE.add(it.key); if(Array.isArray(VIG)) VIG=VIG.filter(x=>x.clave!==it.key) }
       if(a==='revisado'){ DEC=DEC||new Set(); DEC.add(it.key) }
@@ -3392,10 +3406,18 @@ function hoAbrir(o,volver){ const r=hoPago(o); let h;
     campos:d=>{ if(volver) return; const l=el('label','fcdl','Horas de trabajo'); h=el('input'); h.type='text'; h.inputMode='decimal'; h.placeholder='Por ejemplo: 2 o 1,5'; l.append(h,el('span','fcn','De cuarto en cuarto de hora: 0,25 · 0,5 · 0,75')); d.append(l) },
     valor:()=>{ if(volver) return {h:null}; const n=Number(h.value.trim().replace(',','.')); return n>0&&n<=200&&n*4===Math.trunc(n*4)?{h:n}:null }, pista:'Escribe las horas para ver cómo queda el pago.',
     noToca:'No se toca: la hora de inicio y fin de la app, el informe al cliente, los materiales ni las facturas.',rotuloTexto:'Motivo, solo para AMJ',ayudaTexto:volver?'Por qué vuelves a las de la app':'Por ejemplo: la app siguió contando entre dos visitas',minTexto:5,boton:volver?'Volver a esas horas':'Guardar las horas',
-    alGuardar:()=>{ ALHIDE.add('horas:AMJ-'+o.ref); if(volver) ALHIDE.delete('horas:AMJ-'+o.ref); if($('dr').classList.contains('open')){ const x=O.find(z=>z.id===o.id); if(x) openDr(x) } if(sec==='alertas'){ alMsg='✔ Guardado. AMJ-'+o.ref+' ya no sale en la lista.'; renderSec() } },
+    alGuardar:()=>{ ['horas:AMJ-','uso:AMJ-'].forEach(k=>volver?ALHIDE.delete(k+o.ref):ALHIDE.add(k+o.ref)); if($('dr').classList.contains('open')){ const x=O.find(z=>z.id===o.id); if(x) openDr(x) } if(sec==='alertas'){ alMsg='✔ Guardado. AMJ-'+o.ref+' ya no sale en la lista.'; renderSec() } },
     pedir:(v,g,rv,t)=>rpcW('amj_admin_horas_corregir',{p_orden:o.id,p_horas:v.h,p_motivo:t,p_guardar:g,p_revision:rv})}) }
 /* el aviso del servidor empieza por la orden o el nombre que ya está en el título */
 const alTexto=x=>{ const m=/^([^:]{1,90}): (.+)$/s.exec(x.texto||''), a=m&&m[1].split(' · ')[0]; return m&&x.titulo.includes(a)?m[2][0].toUpperCase()+m[2].slice(1):x.texto };
+/* quién repite este mes y en qué órdenes: cada orden, con un toque, abre su ficha */
+const US_M={corta:'de menos de 10 minutos',horas:'de más de 2 horas',vez:'con otra abierta a la vez',ubicacion:'fuera de ubicación o sin darla',fotos:'con menos de 2 fotos',ticket:'sin ticket ni factura'};
+function usMes(){ const L=((US&&US.por_tecnico)||[]).filter(x=>x.con_algo); if(!L.length) return null;
+  const w=el('section','card fcc pdl alb'), hoy=new Date().toLocaleDateString('es-ES',{timeZone:TZ,day:'numeric',month:'long'}).split(' de '); w.append(el('h3',null,'Por técnico, este mes'),el('p','fcm','Del 1 al '+hoy[0]+' de '+hoy[1]+'. Un aviso suelto puede tener explicación; la repetición, no. Toca una orden para abrirla.'));
+  L.forEach(x=>{ const f=el('div','pdf'), t=el('div','pdt'), h=el('div'), n=el('div','usn'); h.append(el('b',null,x.nombre+' · '+x.con_algo+' de '+x.ordenes+(x.ordenes===1?' orden':' órdenes')));
+    t.append(h,el('div',null,Object.entries(US_M).filter(([k])=>x.motivos[k]).sort((a,b)=>x.motivos[b[0]]-x.motivos[a[0]]).map(([k,v])=>x.motivos[k]+' '+v).join(' · ')));
+    x.casos.forEach(c=>{ const o=O.find(z=>Number(z.ref)===Number(c.orden)), b=el('button','pdk','AMJ-'+c.orden), l=el('div','usl'); b.type='button'; if(o) b.onclick=()=>openDr(o); else b.disabled=true; l.append(b,el('span',null,c.motivos)); n.append(l) }); t.append(n); f.append(t); w.append(f) });
+  return w }
 const AL_TEC={migracion_sin_registrar:'cambios del servidor sin anotar en el registro',codigo_cambiado:'comprobaciones de código por poner al día',fallo_repetido:'llamadas del servidor que fallan varias veces',cron_parado:'tareas paradas',cron_fallo:'tareas que fallan',pagina_caida:'páginas que no responden',contrato_piso_airtable:'pisos por llegar a Airtable'};
 function alertasAcc(){
   const T=alItems(), L=T.filter(x=>x.g!=='Claude'), C=T.filter(x=>x.g==='Claude'), out=[], bl=(t,sub,...l)=>{ const w=el('section','card fcc pdl alb'); w.append(el('h3',null,t)); if(sub) w.append(el('p','fcm',sub)); w.append(...l); return w };
@@ -3404,9 +3426,12 @@ function alertasAcc(){
   const k=kpis([[L.length,L.length===1?'asunto para ti':'asuntos para ti'],[L.filter(x=>x.n==='u').length,'urgentes'],[C.length,'los lleva Claude']]); k.style.marginTop='14px'; out.push(k);
   if(alMsg){ const m=el('div','repmsg',alMsg); m.setAttribute('role','status'); out.push(m) }
   if(!Array.isArray(VIG)) out.push(el('div','repmsg','No se ha podido leer la vigilancia del servidor. Recarga la página: puede faltar algún aviso.'));
-  const pri=L.filter(x=>x.n==='u'); if(pri.length) out.push(bl('Primero · '+pri.length,'No pueden esperar',...pri.map(fila)));
-  ['Dinero','Clientes','Órdenes'].forEach(g=>{ const G=L.filter(x=>x.g===g&&x.n!=='u'); if(G.length) out.push(bl(g+' · '+G.length,null,...G.map(fila))) });
+  const ya=L.filter(x=>x.uso==='ya'), fin=L.filter(x=>x.uso==='fin'); if(ya.length) out.push(bl('Está pasando ahora · '+ya.length,'La orden sigue abierta: puedes llamar. El técnico no recibe este aviso',...ya.map(fila)));
+  const pri=L.filter(x=>x.n==='u'&&!x.uso); if(pri.length) out.push(bl('Primero · '+pri.length,'No pueden esperar',...pri.map(fila)));
+  if(fin.length) out.push(bl('Para revisar antes de pagar · '+fin.length,'Un aviso por orden, con todo lo que tenga. Solo lo ves tú',...fin.map(fila)));
+  ['Dinero','Clientes','Órdenes'].forEach(g=>{ const G=L.filter(x=>x.g===g&&x.n!=='u'&&!x.uso); if(G.length) out.push(bl(g+' · '+G.length,null,...G.map(fila))) });
   if(!L.length&&Array.isArray(VIG)) out.push(el('div','empty','✓ No tienes nada que decidir'));
+  const mes=usMes(); if(mes) out.push(mes);
   if(C.length) out.push(bl('Lo lleva Claude · '+C.length,'No cuenta en el número rojo',...Object.entries(C.reduce((m,x)=>{ const k=x.key.split(':')[0]; (m[k]=m[k]||[]).push(x); return m },{})).map(([k,l])=>{ const f=el('div','pdf'); f.append(el('div','pdt',l.length===1?l[0].texto:l.length+' '+(AL_TEC[k]||'avisos iguales. Uno de ellos: '+l[0].texto))); return f })));
   const viejos=C.filter(x=>x.desde&&Date.now()-new Date(x.desde)>864e5); if(viejos.length) out.push(bl('Técnico, sin arreglar desde hace más de un día · '+viejos.length,'Claude no se entera solo: pégale el mensaje en el chat.',cmBt('Copiar mensaje para Claude',()=>alDo({key:'avisos técnicos',texto:viejos.slice(0,12).map(x=>x.key+' · '+x.texto).join(' / ')},'claude'),true)));
   return out }
