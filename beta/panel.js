@@ -47,6 +47,10 @@ let session=null, WARN='', TEST=new Set(), T=null, M=null, P=null, ING=null, RH=
 function storage(){ try{ return localStorage.getItem(STORE)?localStorage:sessionStorage }catch(e){ return null } }
 function saveSession(s,remember){ session=s; try{ (remember?localStorage:sessionStorage).setItem(STORE,JSON.stringify(s)); (remember?sessionStorage:localStorage).removeItem(STORE) }catch(e){} }
 function loadSession(){ try{ const st=storage(); const v=st&&st.getItem(STORE); return v?JSON.parse(v):null }catch(e){ return null } }
+/* «Salir» cierra también la sesión en el servidor (Antonio, 27/12/2026): antes solo se borraba de este navegador y seguía abierta. Solo esta; las de otros aparatos siguen. Si no hay conexión, se sale igual. */
+async function cierraSesion(s){ if(!s||!SB) return; const h=t=>({apikey:KEY,'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})});
+  try{ let t=s.access_token; if(Date.now()>s.expires_at-5000){ const r=await fetch(SB+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:h(),body:JSON.stringify({refresh_token:s.refresh_token})}); if(!r.ok) return; t=(await r.json()).access_token }
+    await fetch(SB+'/auth/v1/logout?scope=local',{method:'POST',headers:h(t),keepalive:true}) }catch(e){} }
 function clearSession(){ bancoIg=null; controlTecnicos=null; session=null; try{ localStorage.removeItem(STORE); sessionStorage.removeItem(STORE) }catch(e){} }
 async function auth(path,body){ exigeEntorno();
   const r=await fetch(SB+'/auth/v1/'+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -4147,7 +4151,7 @@ $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textC
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }
   catch(err){ $('lerr').textContent=err.status===400?'Correo o contraseña incorrectos.':'No se pudo conectar. Inténtalo de nuevo.' }
   finally{ $('lb').disabled=false } });
-$('logout').onclick=logout; $('logout2').onclick=logout;
+$('logout').onclick=$('logout2').onclick=()=>{ const s=session; logout(); cierraSesion(s) };
 document.querySelectorAll('.nav[data-sec]').forEach(n=>n.onclick=()=>{ sec=n.dataset.sec; if(sec==='pagos'||sec==='materiales'||sec==='ingresos') load(); document.querySelectorAll('.nav[data-sec]').forEach(x=>x.classList.toggle('on',x===n)); renderSec() }); $('sh').onclick=closeDr;
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeDr() });
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&session) load() });
