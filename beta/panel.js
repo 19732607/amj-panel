@@ -573,6 +573,7 @@ function spPayLabel(x){
 }
 /* AMJ-ARQ-005: órdenes cuyo cliente no se lee en su texto (particulares, internas, sin cliente y corregidas). Sin esa función en el servidor, todo sigue como antes. */
 let AP=null; /* 24/12/2026 (AMJ-ARQ-007): respuestas del cliente a los presupuestos. null = el servidor aún no lo tiene */
+let FR=null, CE=null; const FRB=location.pathname.includes('/beta/'); /* 27/12/2026 (AMJ-ARQ-014): facturas recibidas y correos sin contestar. De momento solo en beta. null = el servidor aún no los tiene */
 let BN=null; /* 24/12/2026 (AMJ-ARQ-012): el banco y las facturas recibidas. null = el servidor aún no los tiene */
 let CM=null; /* 24/12/2026 (AMJ-ARQ-011): contactos comerciales. null = el servidor aún no los tiene */
 let IE=null, IEO={}; /* 24/12/2026 (AMJ-ARQ-010): informes enviados, qué leyó el cliente y qué ha cambiado. null = el servidor aún no lo tiene */
@@ -630,6 +631,7 @@ async function load(){
     try{ const x=await rpc('amj_admin_aprobaciones',{}); AP=x&&Array.isArray(x.casos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) AP=null }
     try{ const x=await rpc('amj_admin_informados',{}); IE=x&&Array.isArray(x.envios)?x:null; IEO={} }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) IE=null }
     try{ const x=await rpc('amj_admin_banco',{}); BN=x&&Array.isArray(x.por_decidir)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) BN=null }
+    if(FRB){ try{ const x=await rpc('amj_admin_facturas_control',{}); FR=x&&Array.isArray(x.facturas)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) FR=null } try{ const x=await rpc('amj_admin_correos',{}); CE=x&&Array.isArray(x.correos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) CE=null } }
     try{ const x=await rpc('amj_admin_comercial',{}); CM=x&&Array.isArray(x.contactos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) CM=null }
     const fresh=normalize(all), changed=new Set();
     for(const order of fresh){
@@ -702,7 +704,7 @@ function ponSolo(c,nuevos){ const antes=new Map(); [...c.childNodes].forEach(n=>
   const fin=nuevos.map(n=>{ const h=n.outerHTML, v=(antes.get(h)||[]).shift(); if(!v) dibujado.set(n,h); return v||n }), quedan=new Set(fin);
   [...c.childNodes].forEach(n=>{ if(!quedan.has(n)) n.remove() }); let p=c.firstChild; fin.forEach(x=>{ if(x===p) p=p.nextSibling; else c.insertBefore(x,p) }) }
 let secFirma='';
-const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
+const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,FR,CE,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
 function render(changed){
   const base=O.filter(visible), cnt=k=>base.filter(VF[k]).length;
   const chips=[];
@@ -903,6 +905,36 @@ let bnMsg='', bnSube=false, bnAnt=false;
 const bnListo=()=>{ bnMsg='✔ Guardado.'; renderSec() }, bnPdf=(b64,n)=>{ const u=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)), a=el('a'); a.href=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); a.download=/\.pdf$/i.test(n)?n:n+'.pdf'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),60000) };
 const bnPide=(id,m,d,g,r)=>rpcW('amj_admin_banco_decidir',{p_id:id,p_mov:m.mov,p_datos:d,p_guardar:g,p_revision:r});
 const bnResuelta=k=>{ if(!BN) return false; if(/^banco_decidir:/.test(k)) return !BN.por_decidir.some(m=>m.fin===k.slice(14)); if(/^banco_rechazado:/.test(k)){ const e=BN.extractos.find(x=>x.id===k.slice(16)); return !!e&&e.estado!=='rechazado' } return k==='factura_revisar'&&!BN.revisar.length };
+/* ---------- Facturas recibidas y correos sin contestar (AMJ-ARQ-014, maqueta validada por Antonio el 27/12/2026) ----------
+   El servidor aplica los controles y decide el color. El Panel los enseña. Nada se paga desde aquí y ningún correo sale sin pulsar. */
+let frMsg='', frSec='', frOcupa=''; const frDe=e=>FR.facturas.filter(f=>f.estado===e), frN=f=>[f.emisor||'Sin emisor',f.numero&&'n.º '+f.numero].filter(Boolean).join(' · '), frE=ct=>ct==null?'sin importe':eur(ct/100);
+const FR_ROJO={cuenta_distinta:f=>['La cuenta bancaria ha cambiado','Pide cobrar en la acabada en '+f.cuenta+'. Hasta ahora era la acabada en '+f.cuenta_antes+'. Llámale antes de pagar.'],cuenta_nueva:f=>['Primera vez que vemos su cuenta','Acaba en '+f.cuenta+'. Si la das por buena, las siguientes no preguntan.'],importe:f=>['El importe no cuadra','Pide '+frE(f.total_ct)+'. '+(f.debe_ct>0?'Según AMJ se le deben '+frE(f.debe_ct)+'.':'Según AMJ no se le debe nada.')],repetida:()=>['Puede estar repetida','Ya hay otra con el mismo número de este proveedor.'],proveedor_nuevo:()=>['Es la primera factura de este proveedor','Comprueba que ese trabajo o compra es de AMJ.']};
+const FR_AMAR={proforma:'Es una proforma, no una factura',receptor:'No lleva el NIF de AMJ',sin_numero:'No tiene número',sin_fecha:'No tiene fecha',sin_total:'No se lee el total',sumas:'Las sumas no cuadran'};
+const FR_ERR={SIN_CORREO_DEL_PROVEEDOR:'No tenemos su correo: la factura llegó reenviada o desde una dirección que no recibe. Pídesela tú.',NO_TOCA_CORRECCION:'Ya no hace falta pedirla. Actualiza.',CORREO_YA_ENVIADO:'El correo ya salió y no se puede deshacer.',YA_PAGADA:'Ya está pagada.',YA_DECIDIDA:'Ya estaba decidida. Actualiza.',SIN_CONFIRMAR:'No sabemos si ha salido. Espera 5 minutos y vuelve a pulsar: no se envía dos veces.',NO_ENVIADO:'El correo no ha salido. Vuelve a intentarlo.',ACCESS_DENIED:'Tu usuario no puede hacer esto.'};
+async function frHaz(id,hacer,bien){ if(frOcupa) return; frOcupa=id; frMsg=''; frSec=sec; renderSec(); try{ const r=await hacer(); frMsg='✔ '+(typeof bien==='function'?bien(r):bien) }catch(e){ const k=Object.keys(FR_ERR).find(x=>(e.message||'').includes(x)); frMsg=k?FR_ERR[k]:'No se ha guardado. Vuelve a intentarlo.' } frOcupa=''; await load(); renderSec() }
+const frDecide=(f,a,t)=>frHaz(f.id,()=>rpcW('amj_admin_factura_control_decidir',{p_id:f.id,p_accion:a}),t);
+const frEnvia=f=>frHaz(f.id,async()=>{ const r=await fetch(SB+'/functions/v1/amj-factura-correccion',{method:'POST',headers:{...(await authHdr()),'Content-Type':'application/json'},body:JSON.stringify({id:f.id})}), j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'HTTP '+r.status); return j },r=>r.estado==='prueba'?'Prueba: aquí no sale ningún correo.':'Correo enviado a '+f.remitente+'.');
+async function frPdf(f){ try{ const j=await bnFac(f.bandeja,'pdf'); bnPdf(j.pdf,j.nombre||'factura.pdf') }catch(e){ frSec=sec; frMsg='No se ha podido abrir el PDF.'; renderSec() } }
+const frBloque=(cl,t,sub,L,vacio)=>{ const w=el('section','card fcc pdl'), h=el('h3',null,t+' · '+L.length); if(cl) h.classList.add(cl); w.append(h); if(sub) w.append(el('p','fcm',sub)); w.append(...(L.length?L:[el('p','fcm',vacio)])); return w };
+const frFila=(cab,lin,bs)=>{ const f=el('div','pdf'), t=el('div','pdt'), h=el('div'); h.append(el('b',null,cab[0]),cab[1]?' · '+cab[1]:''); t.append(h,...lin.filter(Boolean)); const w=el('div','pdb2'); bs=bs.filter(Boolean); bs.forEach(b=>{ if(frOcupa) b.disabled=true }); w.append(...bs); f.append(t,w); return f };
+const frAviso=(m)=>{ const d=el('div','repmsg',m); d.setAttribute('role','status'); return d };
+function frLista(){ const R=frDe('rojo'), A=frDe('amarillo'), V=frDe('verde'), P=frDe('pedida'), N=frDe('no_pagar'), out=[kpis([[R.length,'decides tú'],[A.length,'mal hechas'],[V.length,'listas para pagar'],[P.length,'corrección pedida']])];
+  const cab=f=>[f.emisor||'Sin emisor',[f.numero?'n.º '+f.numero:'sin número',f.fecha&&fcFecha(f.fecha),frE(f.total_ct)].filter(Boolean).join(' · ')], pdf=f=>f.bandeja&&cmBt('Ver PDF',()=>frPdf(f),false,frN(f)), lin=(c,t)=>el('div',c,t);
+  const correo=f=>{ const d=el('div','frc'); d.append(el('div','fcn',f.remitente?'Correo para '+f.remitente+':':'Texto para pedirle la corrección:'),el('div','frt',f.correo)); return d }, pide=f=>f.correo&&f.remitente&&cmBt('Enviar este correo',()=>frEnvia(f),f.estado==='amarillo',frN(f)), mal=f=>f.amarillos.map(k=>lin('pda',FR_AMAR[k]||k));
+  if(frSec!==sec) frMsg=''; if(!FR.activo) out.push(frAviso('El control está en pausa. Las facturas siguen entrando en Banco, como siempre.')); if(frMsg) out.push(frAviso(frMsg));
+  out.push(frBloque('frr','Decides tú','No pagues ninguna de estas hasta decidirla.',R.map(f=>frFila(cab(f),[...f.rojos.flatMap(k=>{ const [t,d]=(FR_ROJO[k]||(()=>[k,'']))(f); return [lin('fcn mal',t),lin(null,d)] }),...mal(f),f.correo&&correo(f)],[pdf(f),cmBt('Es correcta',()=>frDecide(f,'buena','Factura correcta. Queda lista para pagar.'),false,frN(f)),pide(f),cmBt('No pagar',()=>frDecide(f,'no_pagar','Anotado: no se paga.'),false,frN(f))])),'✓ Nada que decidir.'));
+  out.push(frBloque('fra','Mal hechas','Hay que pedir otra. El correo sale solo si lo envías tú.',A.map(f=>frFila(cab(f),[...mal(f),f.correo_estado==='fallido'&&lin('fcn mal','El correo no salió'),f.correo&&correo(f),!f.remitente&&lin('fcn','No tenemos su correo. Pídesela tú.')],[pdf(f),pide(f),cmBt('Darla por buena',()=>frDecide(f,'buena','Factura dada por buena.'),false,frN(f))])),'✓ Ninguna.'));
+  out.push(frBloque('frv','Correctas, listas para pagar','Pagas en el banco como siempre. FINANCE las marca pagadas al leer el extracto.',V.map(f=>frFila(cab(f),[f.cuenta&&lin('fcn','Cuenta acabada en '+f.cuenta),f.decidido_en&&lin('fcn','La diste por buena el '+fmtT(f.decidido_en))],[pdf(f),f.decidido_en&&cmBt('Deshacer',()=>frDecide(f,'deshacer','Deshecho.'),false,frN(f))])),'Ninguna pendiente de pago.'));
+  if(P.length||N.length) out.push(frBloque('','Corrección pedida y no pagadas','Últimos 30 días.',[...P,...N].map(f=>frFila(cab(f),[lin('fcn'+(f.correo_estado==='fallido'?' mal':''),f.estado==='no_pagar'?'No se paga · '+fmtT(f.decidido_en):f.correo_estado==='enviado'?'Correo enviado el '+fmtT(f.correo_en)+(f.remitente?' a '+f.remitente:''):f.correo_estado==='fallido'?'El correo no salió':'Sin confirmar si el correo salió')],[pdf(f),f.estado==='pedida'&&f.correo_estado!=='enviado'&&cmBt('Volver a enviar',()=>frEnvia(f),true,frN(f)),f.correo_estado!=='enviado'&&cmBt('Deshacer',()=>frDecide(f,'deshacer','Deshecho.'),false,frN(f))])),''));
+  out.push(frBloqueQue('Qué comprueba en cada factura',['Que va a nombre de A.M.J. con su NIF, B22635239','Que base más IVA, menos retención, da el total','Que no está repetida','Que es una factura y no una proforma','Que el importe cuadra con lo que AMJ debe al técnico','Que la cuenta bancaria es la de siempre'])); return out }
+const frBloqueQue=(t,L)=>{ const w=el('section','card fcc pdl'), u=el('ul','frq'); u.append(...L.map(x=>el('li',null,x))); w.append(el('h3',null,t),u); return w };
+const ceCierra=(c,a,t)=>frHaz(c.hilo,()=>rpcW('amj_admin_correo_cerrar',{p_hilo:c.hilo,p_accion:a}),t), ceHace=s=>{ const h=Math.floor((Date.now()-new Date(s))/36e5); return h<48?h+' horas':Math.floor(h/24)+' días' }, ceQuien=d=>(/^\s*"?([^"<]+?)"?\s*</.exec(d||'')||[])[1]||d||'Sin remitente';
+const ceAbrir=c=>{ const a=el('a','fcb go2 frl','Contestar en Gmail'); a.href='https://mail.google.com/a/amjmaintenance.es/#search/'+encodeURIComponent('rfc822msgid:'+c.mid); a.target='_blank'; a.rel='noopener'; a.setAttribute('aria-label','Contestar en Gmail a '+ceQuien(c.de)); return a };
+function ceLista(){ if(frSec!==sec) frMsg=''; const L=CE.correos, out=[kpis([[L.length,L.length===1?'espera respuesta':'esperan respuesta'],[CE.horas+' h','plazo antes de avisar']])]; if(!CE.activo) out.push(frAviso('La vigilancia de correos está en pausa.')); if(frMsg) out.push(frAviso(frMsg));
+  out.push(frBloque(L.length?'frr':'frv','Sin contestar','Clientes y Spotahome que llevan más de '+CE.horas+' horas esperando. Al contestar, desaparecen solos.',L.map(c=>frFila([ceQuien(c.de),c.buzon==='spotahome'?'Spotahome':'Clientes'],[el('div',null,c.asunto||'Sin asunto'),c.texto&&el('div','fcn',c.texto),el('div','fcn mal','Espera desde hace '+ceHace(c.recibido)+' · '+fmtT(c.recibido))],[c.mid&&ceAbrir(c),cmBt('Ya lo hablé por teléfono',()=>ceCierra(c,'telefono','Anotado: hablado por teléfono.'),false,ceQuien(c.de)),cmBt('No necesita respuesta',()=>ceCierra(c,'no_necesita','Anotado: no necesita respuesta.'),false,ceQuien(c.de))])),'✓ Todo contestado.'));
+  if(CE.cerrados.length) out.push(frBloque('','Cerrados por ti','Últimos 7 días.',CE.cerrados.map(c=>frFila([ceQuien(c.de),c.asunto||'Sin asunto'],[el('div','fcn',(c.cierre==='telefono'?'Hablado por teléfono':'No necesitaba respuesta')+' · '+fmtT(c.en))],[cmBt('Deshacer',()=>ceCierra(c,'deshacer','Deshecho.'),false,ceQuien(c.de))])),''));
+  out.push(frBloqueQue('No avisa de',['Publicidad y boletines','Respuestas automáticas','Avisos de Google','Solicitudes de visita de Spotahome: ya entran como orden'])); return out }
+const frResuelta=k=>k==='factura_control'?!!FR&&!frDe('rojo').length:/^correo_espera:/.test(k)?!!CE&&!CE.correos.some(c=>c.hilo===k.slice(14)):/^factura_correo_fallido:/.test(k)&&!!FR&&!FR.facturas.some(f=>f.id===k.slice(23)&&f.correo_estado!=='enviado');
 /* Qué dice FINANCE de un movimiento, en una frase. */
 function bnProp(m){ const p=m.propuesta, d=p&&p.datos; if(!d) return null; if(d.tipo==='cobro') return 'Propone: cobro de '+clName(d.cliente)+' · factura '+d.documento; if(d.tipo==='factura'){ const f=BN.facturas.find(x=>x.id===d.bandeja); return 'Propone: factura '+(f?[f.numero,f.emisor].filter(Boolean).join(' de '):'recibida') } if(d.tipo==='gasto') return 'Propone: gasto · '+d.proveedor; return d.texto?'Propone: '+d.texto:null }
 /* Decidir un movimiento. Cada opción pide solo lo suyo y enseña qué cambia antes de guardar. */
@@ -3290,7 +3322,7 @@ const AL_G={dinero:'Dinero',clientes:'Clientes',ordenes:'Órdenes',tecnico:'Clau
 function alItems(){
   const out=[], byRef=Object.fromEntries(real().map(o=>[String(o.ref),o])), dec=DEC||new Set();
   const ordenDe=k=>{ const m=/AMJ-(\d+)/.exec(k); return m?byRef[m[1]]:null };
-  (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')).forEach(a=>{
+  (Array.isArray(VIG)?VIG:[]).filter(a=>!ALHIDE.has(a.clave)&&!bnResuelta(a.clave||'')&&!frResuelta(a.clave||'')).forEach(a=>{
     const k=a.clave||'', o=ordenDe(k), base={key:k,desde:a.desde,texto:a.detalle||k,o};
     if(a.clase==='tecnico') out.push({...base,g:'Claude',n:'t',tipo:'',titulo:'',acc:[]});
     else if(/^horas:/.test(k)) out.push({...base,g:'Dinero',n:'u',tipo:'Horas por revisar',titulo:'AMJ-'+k.slice(10)+(o?' · '+(o.tc||'')+' · '+clName(o.cl):''),acc:o&&o.st==='completed'?[...(/no se pueden cambiar/.test(base.texto||'')?[]:['horas']),'horas_ok','abrir']:o?['llamar','whatsapp','abrir']:['pagos']});
@@ -3302,6 +3334,8 @@ function alItems(){
     else if(o&&/^aviso_op_pendiente_visita:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Trabajo pendiente',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['pendiente','abrir']});
     else if(o&&/^informe_cambiado:/.test(k)){ const c=ieCam(o), otro=c&&c.cambios.includes('otro_cliente'), ya=o.st==='completed'&&!otro; out.push({...base,g:'Órdenes',n:'d',tipo:'El cliente leyó otra cosa',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:c&&!c.como?[...(otro?[]:['corregir']),...(ya?['corregir_ya']:[]),'no_corregir','abrir']:[...(ya?['corregir_ya']:[]),'abrir']}) }
     else if(/^comercial_/.test(k)){ const c=cmDe(k); out.push({...base,o:null,c,g:'Comercial',n:/_paso/.test(k)?'d':'u',tipo:/_paso/.test(k)?'Toca un siguiente paso':/_correo/.test(k)?'Contacto de la web sin correo':'Contacto sin respuesta',titulo:c?cmNom(c):'Contactos de la web',acc:c?['contacto','contacto_abrir']:['contactos']}) }
+    else if(/^factura_(control$|correo_fallido:)/.test(k)) out.push({...base,o:null,g:'Dinero',n:'d',tipo:k==='factura_control'?'Facturas por decidir':'Correo que no ha salido',titulo:'Facturas recibidas',acc:FR?['recibidas']:['claude']});
+    else if(/^correo_espera:/.test(k)){ const c2=CE&&CE.correos.find(c=>c.hilo===k.slice(14)); out.push({...base,o:null,g:'Clientes',n:'u',tipo:'Correo sin contestar',titulo:c2?ceQuien(c2.de)+' · '+(c2.asunto||'sin asunto'):'Correo de un cliente',acc:CE?['correos']:['claude']}) }
     else if(/^banco_|^factura_(revisar|lector|error)$/.test(k)) out.push({...base,o:null,g:'Dinero',n:'d',...(([t,ti,x])=>({tipo:t,titulo:ti,acc:x}))(/^banco_decidir/.test(k)?['Movimientos por decidir','Banco ····'+k.slice(14),['banco']]:/^banco_extracto/.test(k)?['Falta el extracto','Banco ····'+k.slice(15),['banco_subir']]:/^banco_rechazado/.test(k)?['Extracto que no ha entrado','Extracto de Santander',['banco_subir','banco_visto','claude']]:/^banco_cobro/.test(k)?['Cobro que no está en el banco','Cobro anotado sin su ingreso',['finance','banco','claude']]:/^banco_stripe/.test(k)?['Transferencia de Stripe sin llegar','Stripe · ····4403',['banco_subir','claude']]:k==='factura_revisar'?['Facturas por revisar','Facturas recibidas',['banco_fac']]:['Lector de facturas','Facturas del correo',['claude']])});
     else if(/^informe_sin_copia:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Informe enviado sin su copia',titulo:(a.detalle||'').split(':')[0]+' · informe enviado',acc:['informes','visto']});
     else if(o&&/^aprobacion_cobro:/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Trabajo aprobado sin su cobro',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['finance','abrir']});
@@ -3337,6 +3371,8 @@ const AL_ACC={
   banco:['Abrir Banco','Los propuestos se confirman; los demás te los pregunta',true],
   banco_subir:['Subir el extracto','En Banco, arriba. También vale enviarlo por correo',true],
   banco_visto:['Dar por visto','El extracto no entra y deja de avisar',false],
+  recibidas:['Ver las facturas','Decides las rojas; cada una dice qué le pasa',true],
+  correos:['Ver el correo','Contestar, o decir que ya está hablado',true],
   banco_fac:['Revisar las facturas','En Banco: ver el PDF, elegir cuál vale o completar',true],
   contactos:['Ver los contactos','Están en Comercial, en «Hay que hacer algo»',true],
   contacto_abrir:['Abrir el contacto','Qué pidió, cómo localizarlo y qué ha pasado',false],
@@ -3369,7 +3405,8 @@ async function alDo(it,a){
   if(a==='dueno'&&o){ ocAbrir(o); return }
   if(a==='pendiente'&&o){ const x=pdDe(o.ref); if(x&&x.abierto){ x.candidatas?openDr(o):pdAbrir(x); return } alMsg='Este pendiente ya está resuelto. La alerta se quita sola en unos minutos.' }
   if(a==='banco_visto'){ const x=BN&&BN.extractos.find(z=>z.id===it.key.slice(16)); if(x&&x.estado==='rechazado'){ bnQuitar(x); return } alMsg='Ya está visto. La alerta se quita sola en unos minutos.' }
-  else if(/^banco/.test(a)){ alGo('banco'); return }
+  if(a==='recibidas'||a==='correos'){ frMsg=''; alGo(a); return }
+  if(/^banco/.test(a)){ alGo('banco'); return }
   if(/^contacto/.test(a)){ if(!it.c){ alGo('comercial'); return } if(a==='contacto') cmPaso(it.c); else cmFicha(it.c); return }
   if(/corregir/.test(a)&&o){ const c=ieCam(o); if(c&&!c.como){ ieDecide(c,a==='no_corregir'?'no_hace_falta':'proximo',a==='corregir_ya'); return } if(c&&a==='corregir_ya'){ repUna(o.ref); return } alMsg='Ya está decidido. La alerta se quita sola en unos minutos.' }
   if(a==='aprobar'){ const z=apClave(it.key); if(z&&z.c){ apAbrir(z.c); return } alMsg='Esta respuesta ya está anotada. La alerta se quita sola en unos minutos.' }
@@ -3679,6 +3716,8 @@ const SECS={
      return out
    })] }],
  gastos:['FINANCE · Gastos extra y pagos con factura',vistaGastos],
+ recibidas:['Facturas recibidas',()=>FR?frLista():[el('div','empty','El servidor todavía no tiene el control de facturas.')]],
+ correos:['Correos sin contestar',()=>CE?ceLista():[el('div','empty','El servidor todavía no vigila los correos.')]],
  banco:['Banco',()=>{if(BN&&!LOCAL){ const d=el('details'); d.id='bn-ant'; d.append(el('summary',null,'Bandeja de facturas, cierres y movimientos anteriores')); if(!ENSAYO) d.append(finBancoDirecto()); d.append(vistaSaldoBanco()); d.open=bnAnt; d.ontoggle=()=>{ bnAnt=d.open }; return [...bnLista(),...(ENSAYO?[]:[(()=>{ const z=el('div'); z.style.margin='14px 0'; z.append(controlPagos()); return z })()]),d] } const h=el('details');h.append(el('summary',null,'Consultar extracto histórico (no es el saldo actual)'),vistaSaldoBanco());return [...(!ENSAYO&&!LOCAL?[finBancoDirecto()]:[]),controlPagos(),h]}],
  ingresos:['FINANCE · por cliente',()=>{
    if(!ING) return [el('div','empty','Cargando FINANCE…')];
@@ -3923,6 +3962,7 @@ const SECS={
  estado:['Estado de AMJ',()=>estadoAmj()]
 };
 function renderSec(modo){
+  [['navfr',FR,'recibidas','frn',()=>frDe('rojo').length+frDe('amarillo').length],['navce',CE,'correos','cen',()=>CE.correos.length]].forEach(([i,D,v,q,f])=>{ const b=$(i); if(!b) return; const x=$('seccion-movil')?.querySelector('option[value='+v+']'); b.hidden=!D; if(x) x.hidden=x.disabled=!D; const m=D?f():0; $(q).textContent=m?String(m):'' });
   const n=alMias().length; $('alertn').textContent=n?String(n):''; { const b=$('navea'); if(b){ b.hidden=!EA; const q=$('seccion-movil')?.querySelector('option[value=estado]'); if(q) q.hidden=q.disabled=!EA } } { const m=((PD||{}).pendientes||[]).filter(x=>x.abierto).length, b=$('navpd'); if(b){ b.hidden=!PD; const q=$('seccion-movil')?.querySelector('option[value=pendientes]'); if(q) q.hidden=q.disabled=!PD; $('pdn').textContent=m?String(m):'' } { const nc=$('navcm'); if(nc){ nc.hidden=!CM; const o=$('seccion-movil')?.querySelector('option[value=comercial]'); if(o) o.hidden=o.disabled=!CM; const n3=CM?cmL().filter(cmToca).length:0; $('cmn').textContent=n3?String(n3):''; } } const z=$('navap'); if(z){ const n2=apCasos().filter(c=>/espera|pedir|extra/.test(c.grupo)).length, q2=$('seccion-movil')?.querySelector('option[value=aprobaciones]'); z.hidden=!AP; if(q2) q2.hidden=q2.disabled=!AP; $('apn').textContent=n2?String(n2):'' } }
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
   if(sec!=='ingresos') finVistaFirma=null;
