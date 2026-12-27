@@ -363,8 +363,13 @@
       const [ts, actual] = await Promise.all([llamar('amj_admin_technicians', {}), o.revision == null ? llamar('amj_admin_orders', { p_filter: 'todas', p_limit: 50 }).then((l) => l.find((x) => x.id === o.id)) : Promise.resolve(o)]);
       if (!actual) throw new Error('No encuentro la orden en la lista. Actualiza y vuelve a intentarlo.');
       o = actual;
-      sel.replaceChildren(E('option', { value: '', text: 'Elige técnico (' + ts.length + ')' }), ...ts.slice().sort((a, b) => (b.available - a.available) || a.name.localeCompare(b.name, 'es'))
-        .map((t) => E('option', { value: t.id, text: t.name + (t.available ? ' · disponible' : ' · no disponible') + ' · ' + t.open_orders + ' abiertas' })));
+      /* AMJ-ARQ-017: primero los técnicos de la ciudad del piso. Si el servidor aún no da localidades, la lista de siempre. */
+      const zonas = ts.some((t) => 'zona' in t) ? await llamar('amj_admin_tecnico_zona', {}).then((r) => r.zonas || [], () => []) : [];
+      const loc = (o.locality || '').toLowerCase(), dir = (o.address || '').toLowerCase().trim();
+      const zona = zonas.find((z) => loc.includes(z.nombre.toLowerCase())) || (loc ? null : zonas.find((z) => dir.endsWith(z.nombre.toLowerCase())));
+      const op = (t) => E('option', { value: t.id, text: t.name + (t.available ? ' · disponible' : ' · no disponible') + ' · ' + t.open_orders + ' abiertas' });
+      const orden = ts.slice().sort((a, b) => (b.available - a.available) || a.name.localeCompare(b.name, 'es')), aqui = zona ? orden.filter((t) => t.zona === zona.codigo) : [];
+      sel.replaceChildren(E('option', { value: '', text: 'Elige técnico (' + ts.length + ')' }), ...(aqui.length ? [E('optgroup', { label: 'De ' + zona.nombre }, ...aqui.map(op)), E('optgroup', { label: 'Los demás' }, ...orden.filter((t) => !aqui.includes(t)).map(op))] : orden.map(op)));
       ok.disabled = false;
     } catch (e) { estado.className = 'err'; estado.textContent = msg(e); }
     ok.onclick = async () => {
