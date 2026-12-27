@@ -5,8 +5,9 @@
 (() => {
 const RAIZ = new URL('.', document.currentScript.src).href;
 window.AMJDiseno = K => { /* lo llama panel.js al terminar de cargarse; K.X son sus datos, siempre los actuales */
-  const { $, el, SECS, STATUS, TZ, AL_ACC, real, repCli, finPer, finMesHoy, finDatos, finPiso, dayOf, todayStr, fmtD, eur, ingR2, repCtx, repHilo, rpc, openDr, alGo, alMias, alDo, alTel, alTexto, ieNom, pestanasClientes } = K, A = $('app');
+  const { $, el, SECS, STATUS, TZ, AL_ACC, real, repCli, finPer, finMesHoy, finDatos, finPiso, dayOf, todayStr, fmtD, ingR2, repCtx, repHilo, rpc, openDr, alGo, alMias, alDo, alTel, alTexto, ieNom, pestanasClientes } = K, A = $('app');
   const MARCA = { ENSO: { logo: 'enso.png', fondo: '#004b2d', ancho: 1 }, HELP: { logo: 'helphousing.png', fondo: '#da0032' }, HELPBCN: { logo: 'helphousing.png', fondo: '#da0032' } };
+  const eur = v => Number(v || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
   const ORDEN = ['ENSO', 'HELP', 'HELPBCN'];
   const GRUPOS = [
     { id: 'ordenes', t: 'Todas las órdenes', s: ['ordenes', 'hoy', 'pendientes', 'aprobaciones', 'materiales'] },
@@ -50,8 +51,8 @@ window.AMJDiseno = K => { /* lo llama panel.js al terminar de cargarse; K.X son 
   const FASE = o => (STATUS[o.st] || [o.st])[0];
 
   function tarjeta(f) {
-    const r = resumen(f), c = el('section', 'dcc'), h = el('button', 'dch'), t = el('div'), b = el('div', 'dcx'), m = MARCA[f.prefijo];
-    h.type = 'button'; h.setAttribute('aria-label', 'Abrir la ficha de ' + nombre(f)); h.onclick = () => irCliente(f.prefijo); if (m) h.style.background = m.fondo;
+    const r = resumen(f), c = el('section', 'dcc dccli'), h = el('button', 'dch'), t = el('div'), b = el('div', 'dcx'), m = MARCA[f.prefijo];
+    if (MARCA[f.prefijo]) c.dataset.cli = f.prefijo; h.type = 'button'; h.setAttribute('aria-label', 'Abrir la ficha de ' + nombre(f)); h.onclick = () => irCliente(f.prefijo); if (m) h.style.background = m.fondo;
     const l = logo(f, 'dcg' + (m && m.ancho ? ' an' : '')); if (l) { l.alt = ''; h.append(l) } t.append(el('b', null, /^HELP/.test(f.prefijo) ? ciudad(f) : nombre(f)), el('span', null, cupo(f))); h.append(t);
     const bl = (k, tx, v, ...L) => { const w = el('div', 'dcf'); w.append(sit(k, tx, v), ...L); b.append(w) };
     const mas = (L, n) => L.length > n ? [linea('y ' + (L.length - n) + ' más')] : [];
@@ -67,7 +68,7 @@ window.AMJDiseno = K => { /* lo llama panel.js al terminar de cargarse; K.X son 
   function inicio() {
     const F = fichas(), out = [], T1 = alMias().sort((a, b) => (a.n === 'u' ? 0 : 1) - (b.n === 'u' ? 0 : 1)), w = el('section', 'dcy' + (T1.length ? '' : ' ok')), g = el('div', 'dcyg');
     w.append(el('h2', null, T1.length ? 'Te toca a ti · ' + T1.length : Array.isArray(K.VIG) ? 'No tienes nada pendiente' : 'No se han podido leer los avisos. Recarga la página.'));
-    T1.slice(0, 6).forEach(x => { const f = el('div', 'dcyc'), a = x.acc.find(k => !/^(llamar|whatsapp)$/.test(k) || alTel(x.o || {})); f.append(el('b', null, (x.tipo ? x.tipo + ' · ' : '') + x.titulo), el('span', null, alTexto(x))); if (a) f.append(bot(AL_ACC[a][0], () => alDo(x, a), 'dcb rojo')); g.append(f) });
+    T1.slice(0, 6).forEach(x => { const f = el('div', 'dcyc'), ci = x.o && repCli(x.o); if (MARCA[ci]) f.dataset.cli = ci; const a = x.acc.find(k => !/^(llamar|whatsapp)$/.test(k) || alTel(x.o || {})); f.append(el('b', null, (x.tipo ? x.tipo + ' · ' : '') + x.titulo), el('span', null, alTexto(x))); if (a) f.append(bot(AL_ACC[a][0], () => alDo(x, a), 'dcb rojo')); g.append(f) });
     if (T1.length) w.append(g); if (T1.length > 6) w.append(bot('Ver los ' + T1.length + ' avisos', () => alGo('alertas'))); out.push(w);
     if (!F.length) { out.push(el('div', 'empty', K.FCE ? 'No se han podido leer los clientes. Recarga la página.' : 'Cargando los clientes…')); return out }
     const r = el('div', 'dcr'); F.forEach(f => r.append(tarjeta(f))); out.push(r);
@@ -77,7 +78,7 @@ window.AMJDiseno = K => { /* lo llama panel.js al terminar de cargarse; K.X son 
 
   function ficha() {
     const f = fichas().find(x => x.prefijo === cli); if (!f) return [el('div', 'empty', 'Cargando el cliente…')];
-    const r = resumen(f), m = MARCA[f.prefijo], h = el('header', 'dchg'), t = el('div'), g = el('div', 'dcr'), caja = x => { const w = el('section', 'dcc'), b = el('div', 'dcx'); b.append(el('h2', null, x)); w.append(b); g.append(w); return b };
+    const r = resumen(f), m = MARCA[f.prefijo], h = el('header', 'dchg'), t = el('div'), g = el('div', 'dcr'), caja = x => { const w = el('section', 'dcc dccli'), b = el('div', 'dcx'); if (m) w.dataset.cli = f.prefijo; b.append(el('h2', null, x)); w.append(b); g.append(w); return b };
     if (m) h.style.background = m.fondo; const l = logo(f, 'dcg gr' + (m && m.ancho ? ' an' : '')); if (l) { l.alt = ''; h.append(l) } t.append(el('b', null, nombre(f)), el('span', null, cupo(f))); h.append(t);
     if (window.AMJGestion && window.AMJGestion.nuevaOrden) h.append(bot('Nueva orden', () => $('newo').click(), 'dcb claro'));
     const a = caja('Órdenes'), fila = o => linea('AMJ-' + o.ref + ' · ' + finPiso(o) + ' · ' + (o.work || ''), (o.tc || 'Sin técnico') + ' · ' + (o.fa ? fmtD(o.fa) : FASE(o)), () => openDr(o)), pend = p => linea('AMJ-' + p.ref + ' · ' + (p.piso || '') + ' · ' + p.texto, 'desde ' + fmtD(p.espera || p.visita), abre(p.id));
@@ -92,19 +93,31 @@ window.AMJDiseno = K => { /* lo llama panel.js al terminar de cargarse; K.X son 
     if (!X) x.append(el('p', 'dcp', 'Cargando…')); else { x.append(el('p', 'dcp', X.length + (X.length === 1 ? ' trabajo · ' : ' trabajos · ') + eur(ingR2(X.reduce((s, i) => s + i.base, 0))) + ' sin IVA. Los materiales van aparte.')); X.forEach(i => { const w = linea(corto(i.concepto), null), v = el('span', 'dcn', eur(i.base)); w.firstChild.append(el('small', null, [i.x && i.x.orden_ref ? 'AMJ-' + i.x.orden_ref : null, i.fac ? 'factura ' + i.fac : null, i.cuando].filter(Boolean).join(' · '))); v.append(el('small', i.e === 'co' ? 'vco' : i.fac ? 'vfp' : 'vpf', i.e === 'co' ? 'Cobrado' : i.fac ? 'Por cobrar' : 'Sin facturar')); w.append(v); x.append(w) }) }
     return [h, g] }
 
-  SECS.inicio = ['Inicio', inicio]; SECS.cliente = ['Cliente', ficha];
+  /* ---------- el color del cliente en todas las pantallas: filas, ficha de la orden, avisos y pestañas ---------- */
+  const DE = { ENSO: 'ENSO', HELPHOUSING: 'HELP', HELP: 'HELP', HELPBCN: 'HELPBCN' }, NOM = { ENSO: 'ENSO', HELP: 'HELPHOUSING Valencia', HELPBCN: 'HELPHOUSING Barcelona' };
+  const pon = (n, c) => { if ((n.dataset.cli || '') === (c || '')) return; if (c) n.dataset.cli = c; else delete n.dataset.cli };
+  const porRef = t => { const m = /AMJ-(\d+)/.exec(t || ''); if (!m) return null; const o = K.O.find(x => Number(x.ref) === Number(m[1])), c = o && repCli(o); return MARCA[c] ? c : null };
+  function pinta() {
+    document.querySelectorAll('#tb tr.r').forEach(n => { const c = porRef(n.querySelector('.ref')?.textContent), e = n.querySelector('.cl'); pon(n, c); if (c && e && e.textContent !== NOM[c]) e.textContent = NOM[c] });
+    const d = $('dr'); pon(d, porRef(d.querySelector('.dh')?.textContent));
+    document.querySelectorAll('#obody .pdf').forEach(n => pon(n, porRef((n.querySelector('.pdk') || n.querySelector('.pdt b'))?.textContent)));
+    document.querySelectorAll('#obody table tr').forEach(n => { if (n.cells && n.cells[0]) pon(n, porRef(n.cells[0].textContent)) });
+    document.querySelectorAll('.pestanas-clientes').forEach(l => { let v = null; [...l.children].forEach(b => { const c = DE[b.querySelector('.nombre-corto')?.textContent]; pon(b, c); if (b.getAttribute('aria-selected') === 'true') v = c }); const f = document.getElementById(l.firstElementChild?.getAttribute('aria-controls')); if (f) pon(f, v) }) }
+  const ojo = new MutationObserver(pinta); [$('tb'), $('dr'), $('obody')].forEach(n => ojo.observe(n, { childList: true, subtree: true })); ojo.observe($('obody'), { attributes: true, attributeFilter: ['aria-selected'], subtree: true, childList: true });
+
+  SECS.inicio = ['Inicio', inicio]; SECS.cliente = ['Ficha de cliente', ficha];
 
   /* ---------- menú: los botones de siempre, agrupados en pestañas ---------- */
   const lado = A.querySelector('.side'), viejo = [...lado.querySelectorAll('.nav')], barra = el('nav', 'dcpest'), menu = el('div', 'dcm');
-  viejo.forEach(b => b.classList.add('dcpb')); barra.setAttribute('aria-label', 'Pantallas de este apartado'); barra.append(...viejo); A.querySelector('.main').insertBefore(barra, A.querySelector('.main').children[2] || null);
+  viejo.forEach(b => { b.classList.add('dcpb'); const t = b.firstChild; if (t && t.nodeType === 3) t.data = t.data.replace(/^[^\p{L}]+/u, '') }); const tit = document.querySelector('#sec-ordenes .title'); if (tit) tit.textContent = 'Órdenes de trabajo'; const banda = document.querySelector('.ensayo-banda'); if (banda) banda.textContent = 'Panel de pruebas · datos reales'; barra.setAttribute('aria-label', 'Pantallas de este apartado'); barra.append(...viejo); A.querySelector('.main').insertBefore(barra, A.querySelector('.main').children[2] || null);
   lado.querySelectorAll('.sec').forEach(x => x.remove()); lado.append(menu); A.classList.add('amjd'); document.body.classList.add('dcbody');
   const deGrupo = b => GRUPOS.find(g => g.s.includes(b.dataset.sec) || (b.id === 'solicitudes-web' && g.id === 'control'));
   let mf = ''; function pintaMenu() {
     const g = GRUPOS.find(x => x.s.includes(K.sec)), F = fichas(), n = alMias().length, fi = JSON.stringify([K.sec, cli, F.map(f => f.prefijo), n]);
     viejo.forEach(b => { b.classList.toggle('dcno', !g || deGrupo(b) !== g) }); barra.hidden = !g; $('sec-other').classList.toggle('dcs0', /^(inicio|cliente)$/.test(K.sec)); if (fi === mf) return; mf = fi;
-    const it = (t, on, fn, im) => { const b = bot('', fn, 'dcmi' + (on ? ' on' : '')); if (im) b.append(im); b.append(el('span', null, t)); if (on) b.setAttribute('aria-current', 'page'); return b };
+    const it = (t, on, fn, im) => { const b = bot('', fn, 'dcmi' + (on ? ' on' : '')); if (im) b.append(im); b.append(el('span', null, t)); if (on) b.setAttribute('aria-current', 'page'); return b }, itc = (f, l) => { const b = it(MARCA[f.prefijo] && f.prefijo !== 'ENSO' ? ciudad(f) : nombre(f), K.sec === 'cliente' && cli === f.prefijo, () => irCliente(f.prefijo), l); if (MARCA[f.prefijo]) b.dataset.cli = f.prefijo; return b };
     const av = it('Avisos y control', g && g.id === 'control', () => alGo('alertas')); if (n) av.append(el('b', 'dcav', String(n)));
-    menu.replaceChildren(it('Inicio', K.sec === 'inicio', () => ir('inicio')), el('div', 'dcmt', 'Clientes'), ...F.map(f => { const l = logo(f, 'dcmg'); if (l) l.alt = ''; return it(MARCA[f.prefijo] && f.prefijo !== 'ENSO' ? ciudad(f) : nombre(f), K.sec === 'cliente' && cli === f.prefijo, () => irCliente(f.prefijo), l) }), el('div', 'dcmt', 'AMJ'), ...GRUPOS.filter(x => x.id !== 'control').map(x => it(x.t, g === x, () => alGo(x.s[0]))), av);
+    menu.replaceChildren(it('Inicio', K.sec === 'inicio', () => ir('inicio')), el('div', 'dcmt', 'Clientes'), ...F.map(f => { const l = logo(f, 'dcmg'); if (l) l.alt = ''; return itc(f, l) }), el('div', 'dcmt', 'AMJ'), ...GRUPOS.filter(x => x.id !== 'control').map(x => it(x.t, g === x, () => alGo(x.s[0]))), av);
     const s = $('seccion-movil'); let og = s.querySelector('optgroup'); if (!og) { og = document.createElement('optgroup'); og.label = 'Inicio y clientes'; s.prepend(og) } const v = s.value; og.replaceChildren(new Option('Inicio', 'inicio'), ...F.map(f => new Option(nombre(f), 'cli:' + f.prefijo))); s.value = K.sec === 'cliente' ? 'cli:' + cli : K.sec === 'inicio' ? 'inicio' : v }
   $('seccion-movil').addEventListener('change', e => { const v = e.target.value; if (v === 'inicio') { e.stopImmediatePropagation(); ir('inicio') } else if (v.startsWith('cli:')) { e.stopImmediatePropagation(); irCliente(v.slice(4)) } }, true);
   const antes = K.renderSec; K.renderSec = function (m) { antes(m); pintaMenu(); if (K.sec === 'inicio') $('otitle').textContent = hoyTxt(); if (/^(inicio|cliente)$/.test(K.sec) && K.lastOk) extra() };
