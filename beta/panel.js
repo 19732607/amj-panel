@@ -611,6 +611,7 @@ function computeTags(){
 function ago(s){ const m=Math.round((Date.now()-new Date(s))/60000); return m<60?m+' min':(m<1440?Math.floor(m/60)+' h':Math.floor(m/1440)+' días') }
 let US;   /* uso irregular del mes, por técnico: undefined = sin leer, null = el servidor aún no lo tiene */
 let VIG=null; /* avisos abiertos de la vigilancia del servidor (amj_admin_vigilancia); null = no se ha podido leer */
+let disT=0;
 async function load(){
   if(loading||document.hidden) return; loading=true;
   try{
@@ -651,7 +652,8 @@ async function load(){
     if(sec==='estado'||EA===undefined){ try{ const x=await rpc('amj_admin_estado_amj',{}); EA=x&&Array.isArray(x.conexiones)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404||EA===undefined) EA=null } }
     try{ RV=await rpc('amj_admin_reviews',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     if(sec==='pagos'||sec==='ingresos'||P===null){ try{ P=await rpc('amj_admin_payouts',{}) }catch(e){ P=null; if(e.message==='ACCESS_DENIED') throw e } }
-    if(sec==='ingresos'||sec==='informes'||ING===null){ try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null,posicion_economica:null}; if(e.message==='ACCESS_DENIED') throw e } }
+    const toca=/^(inicio|cliente)$/.test(sec)&&Date.now()-disT>300000; /* Inicio y ficha de cliente: el dinero se relee cada 5 minutos */
+    if(sec==='ingresos'||sec==='informes'||ING===null||toca){ if(toca){ disT=Date.now(); if(CTX) try{ CTX=Object.fromEntries((await rpc('amj_admin_informe_ordenes',{})||[]).map(x=>[x.id,x])) }catch(e){ if(e.message==='ACCESS_DENIED') throw e } } try{ ING=await rpc('amj_admin_ingresos',{}) }catch(e){ if(ING)ING={...ING,cotejo_bancario:null,posicion_economica:null}; if(e.message==='ACCESS_DENIED') throw e } }
     if(sec==='ingresos'&&!ingForm){
       try{
         const orders=await rpc('amj_admin_informe_ordenes',{});
@@ -4157,6 +4159,11 @@ entornoListo.then(()=>{
   if(ENSAYO||LOCAL){ const b=el('div','ensayo-banda'+(ENT?' ok':' alto'),ENT?'ENSAYO · AMJ-Pruebas ('+(ENT.dobles?'servicios simulados en este ordenador':REF_PRUEBAS)+')'+(ENT.fase?' · fase '+ENT.fase+(ENT.fase==='A'?': envío apagado':''):'')+' · no es producción':'PANEL DETENIDO · '+ENT_ERR); b.id='ensayo-banda'; document.body.prepend(b);
     if(ENT) bloqueaEntrada(false); else $('lerr').textContent=ENT_ERR }
   session=ENT?loadSession():null; if(session) start() });
+
+/* Diseño por cliente y situación (27/12/2026): solo si la página ha cargado diseno/clientes.js; de momento, solo beta/. */
+if(window.AMJDiseno) window.AMJDiseno({$,el,SECS,STATUS,TZ,AL_ACC,real,repCli,finPer,finMesHoy,finDatos,finPiso,dayOf,todayStr,fmtD,eur,ingR2,repCtx,repHilo,rpc,openDr,alGo,alMias,alDo,alTel,alTexto,ieNom,pestanasClientes,
+ get O(){return O},get FC(){return FC},get FCE(){return FCE},get PD(){return PD},get IE(){return IE},get ING(){return ING},get VIG(){return VIG},get CTX(){return CTX},get ctxP(){return ctxP},get hiloP(){return hiloP},get lastOk(){return lastOk},get session(){return session},
+ get sec(){return sec},set sec(v){sec=v},get renderSec(){return renderSec},set renderSec(f){renderSec=f}});
 
 /* Plan Director · expediente integral y FINANCE real, solo lectura. */
 function mostrarRespuestasAMJ(z,lista){

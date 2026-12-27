@@ -273,11 +273,12 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <div id="nwbody"></div>
  <div class="nwf" id="nwfoot"></div>
 </div></div>
+<script src="../diseno/clientes.js?v=1"></script>
 <script>
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=pagadas-20261227';
+  programa.src = 'panel.js?v=clientes-20261227';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
@@ -287,5 +288,6 @@ if (panelPublicado) {
   acceso.textContent = 'Abre el panel desde la dirección oficial de AMJ.';
 }
 </script>
+<link rel="stylesheet" href="../diseno/clientes.css?v=1">
 </body>
 </html>

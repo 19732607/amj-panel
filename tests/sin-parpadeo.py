@@ -27,7 +27,7 @@ def prueba(b, base):
     def cambios():   # lo que toca una actualización automática
         p.evaluate("()=>{window.n=0;window.ob&&ob.disconnect();window.ob=new MutationObserver(l=>l.forEach(x=>n+=x.addedNodes.length+x.removedNodes.length));for(const i of ['tb','chips','views','obody','ft','fs','fc'])ob.observe(document.getElementById(i),{childList:true,subtree:true})}")
         p.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); w(1000); return p.evaluate('n')
-    p.goto(BASE + base); w(1300); assert p.locator('#tb tr.r').count() == 40 and p.locator('#chips .chip').count() == 5 and p.locator('#views .v').count() == 10
+    p.goto(BASE + base + '?seccion=ordenes'); w(1300); assert p.locator('#tb tr.r').count() == 40 and p.locator('#chips .chip').count() == 5 and p.locator('#views .v').count() == 10
     assert cambios() == 0, 'órdenes: datos iguales, nada se toca'
     assert not p.evaluate("document.getAnimations().filter(a=>a.playState==='running').length"), 'nada parpadea en reposo'
     D['amj_admin_orders'][5] = o(135, 'in_progress', rev=2); n = cambios(); assert 2 <= n <= 60 and p.locator('#tb tr.flash').count() == 1 and 'AMJ-135' in p.locator('#tb tr.flash').inner_text(), n
