@@ -612,6 +612,15 @@ function ago(s){ const m=Math.round((Date.now()-new Date(s))/60000); return m<60
 let US;   /* uso irregular del mes, por técnico: undefined = sin leer, null = el servidor aún no lo tiene */
 let VIG=null; /* avisos abiertos de la vigilancia del servidor (amj_admin_vigilancia); null = no se ha podido leer */
 let disT=0;
+/* Localidad del técnico (AMJ-ARQ-017). El servidor ya la pone en el nombre («Jorge Oña - VLC») en órdenes y técnicos; en pagos y tickets llega el nombre limpio y se añade aquí, solo al enseñarlo. */
+let ZN=null, znMsg='';
+const conZ=(n,id)=>{ const t=id&&(T||[]).find(x=>x.id===id); return n&&t&&t.zona?n+' - '+t.zona:n };
+const tcDe=r=>{ const o=O.find(x=>Number(x.ref)===Number(r.reference)); return (o&&o.tc)||r.technician };
+const znFalta=()=>ZN?(T||[]).filter(t=>t.zona===null&&!/prueba|NO ASIGNAR|revisor/i.test(t.name||'')):[];
+function znSel(t){ if(!ZN||!('zona' in t)) return '—'; const s=el('select'); s.style.cssText='border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;min-height:44px;background:#fff'; s.setAttribute('aria-label','Localidad de '+t.nombre);
+  if(!t.zona) s.append(new Option('Elegir…','')); ZN.forEach(z=>s.append(new Option(z.codigo+' · '+z.nombre,z.codigo))); s.value=t.zona||'';
+  s.onchange=async()=>{ const z=s.value; if(!z||!confirm('¿Poner '+z+' a '+t.nombre+'? Saldrá como «'+t.nombre+' - '+z+'» en el Panel y en la app de gestión. No cambia sus pagos ni sus facturas.')){ s.value=t.zona||''; return }
+    s.disabled=true; try{ await rpcW('amj_admin_tecnico_zona',{p_tecnico:t.id,p_zona:z}); znMsg='Guardado: '+t.nombre+' - '+z; await load() }catch(e){ znMsg='No se ha guardado ('+(e.message||'sin conexión')+'). Vuelve a intentarlo.' } renderSec() }; return s }
 async function load(){
   if(loading||document.hidden) return; loading=true;
   try{
@@ -641,6 +650,7 @@ async function load(){
     if(O.length) fresh.forEach(o=>{ if(prevRev[o.id]!==o.rev) changed.add(o.id) });
     prevRev={}; fresh.forEach(o=>prevRev[o.id]=o.rev); O=fresh; computeTags();
     try{ T=await rpc('amj_admin_technicians',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
+    if(!ZN&&(T||[]).some(t=>'zona' in t)){ try{ ZN=(await rpc('amj_admin_tecnico_zona',{})).zonas }catch(e){ if(e.message==='ACCESS_DENIED') throw e } }
     try{ M=await rpc('amj_admin_materials_pending',{}) }catch(e){ if(e.message==='ACCESS_DENIED') throw e }
     try{
       VIG=await rpc('amj_admin_vigilancia',{});
@@ -3360,6 +3370,7 @@ function alItems(){
     /* varias en un piso: solo mientras sirve para juntar la visita, con dos o más sin terminar */
     if(t==='piso'&&!['completed','cancelled'].includes(o.st)&&!dec.has('panel:piso:'+o.id)&&real().some(p=>p!==o&&p.piso===o.piso&&p.day===o.day&&p.ref<o.ref&&!['completed','cancelled'].includes(p.st))) out.push({key:'panel:piso:'+o.id,g:'Órdenes',n:'d',tipo:'Varias órdenes en un piso',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+' · '+o.piso,texto:l+' · '+o.work,o,acc:['abrir','revisado']});
   }));
+  znFalta().forEach(t=>out.push({key:'panel:zona:'+t.id,g:'Órdenes',n:'d',tipo:'Técnico sin localidad',titulo:t.name,texto:'No consta en qué ciudad trabaja. Elígela en Técnicos para que salga junto a su nombre.',acc:['zona']}));
   return out;
 }
 const alMias=()=>alItems().filter(x=>x.g!=='Claude');
@@ -3389,6 +3400,7 @@ const AL_ACC={
   llamar:['📞 Llamar al técnico','En el iPhone llama directo; en el Mac, a través del iPhone',true],
   whatsapp:['💬 WhatsApp al técnico','Abre el chat con el técnico',false],
   reasignar:['🔁 Asignar o cambiar técnico','Elige técnico; le llega el aviso en la app',true],
+  zona:['Elegir su localidad','En Técnicos, en la columna «Localidad»',true],
   abrir:['Abrir la orden','Ficha con fotos, materiales y pago',false],
   materiales:['Decidir en Materiales y tickets','Autorizar o rechazar el importe',true],
   visto:['👁 Marcar como visto','Queda anotado quién y cuándo',true],
@@ -3415,6 +3427,7 @@ async function alDo(it,a){
   if(/corregir/.test(a)&&o){ const c=ieCam(o); if(c&&!c.como){ ieDecide(c,a==='no_corregir'?'no_hace_falta':'proximo',a==='corregir_ya'); return } if(c&&a==='corregir_ya'){ repUna(o.ref); return } alMsg='Ya está decidido. La alerta se quita sola en unos minutos.' }
   if(a==='aprobar'){ const z=apClave(it.key); if(z&&z.c){ apAbrir(z.c); return } alMsg='Esta respuesta ya está anotada. La alerta se quita sola en unos minutos.' }
   if(a==='materiales') alGo('materiales');
+  if(a==='zona'){ alGo('tecnicos'); return }
   if(a==='cliente'){ pestanasClientes.elegir?.('clientes',it.cli); alGo('clientes') }
   if(a==='finance') alGo('ingresos');
   if(a==='pagos') alGo('pagos');
@@ -3687,10 +3700,11 @@ const SECS={
  tecnicos:['Técnicos',()=>{ const R=real(), list=(T||[]).filter(t=>!/prueba|NO ASIGNAR/i.test(t.name));
    const rows=list.map(t=>{ const mine=R.filter(o=>o.tid===t.id), done30=mine.filter(o=>o.st==='completed'&&daysAgo(o.fa)<=30);
      const mins=done30.reduce((a,o)=>a+(o.min||0),0), last=mine.filter(o=>o.fa).sort((a,b)=>new Date(b.fa)-new Date(a.fa))[0], now=mine.find(o=>o.st==='in_progress');
-     const nm=el('div'); nm.append(el('div','t1',t.name),el('div','t2',t.email||'')); return [nm,badge(t.available?'Disponible':'No disponible',t.available?'ok':'no'),t.open_orders,now?'AMJ-'+now.ref+' · '+ago(now.sa):'—',done30.length,dur(mins||null),last?fmtD(last.fa):'—'] });
+     const nm=el('div'); nm.append(el('div','t1',t.name),el('div','t2',t.email||'')); return [nm,...(ZN?[znSel(t)]:[]),badge(t.available?'Disponible':'No disponible',t.available?'ok':'no'),t.open_orders,now?'AMJ-'+now.ref+' · '+ago(now.sa):'—',done30.length,dur(mins||null),last?fmtD(last.fa):'—'] });
    return [kpis([[list.length,'técnicos aprobados'],[list.filter(t=>t.available).length,'disponibles ahora'],[list.reduce((a,t)=>a+Number(t.open_orders||0),0),'órdenes abiertas asignadas'],[R.filter(o=>o.st==='in_progress').length,'trabajando ahora']]),
      src('Técnicos aprobados en el servidor (sin cuentas de prueba ni de revisión de Google Play). Horas = cronómetro de la app en órdenes terminadas los últimos 30 días (sin los ajustes de horas que hace AMJ).'),
-     card('Equipo',['Técnico','Estado','Abiertas','Trabajando ahora','Terminadas 30 días','Horas 30 días','Último trabajo'],rows,T?'No hay técnicos aprobados.':'Cargando…')] }],
+     ...(znMsg?[(()=>{ const m=el('div','repmsg',znMsg); m.setAttribute('role','status'); return m })()]:[]),
+     card('Equipo',['Técnico',...(ZN?['Localidad']:[]),'Estado','Abiertas','Trabajando ahora','Terminadas 30 días','Horas 30 días','Último trabajo'],rows,T?'No hay técnicos aprobados.':'Cargando…')] }],
  pendientes:['Trabajos pendientes',()=>pdLista()],
  aprobaciones:['Presupuestos por aprobar',()=>apLista()],
  clientes:['Clientes y contratos',()=>{ const R=real().filter(o=>o.st!=='cancelled');
@@ -3767,10 +3781,10 @@ const SECS={
         y respeta las reglas de materiales del bloque 1. Solo si el servidor no lo diera se calcula aquí. */
      const pend=x.pending_gross!=null?Number(x.pending_gross):Math.max((lt||0)-lp,0)+Math.max((mt||0)-mp,0);
      return {...x, lt, mt, lp, mp, ext:x.external_invoice===true, gen:(lt||0)+(mt||0), paid:lp+mp, pend} });
-   const byT={}; rows.forEach(r=>{ const k=r.technician||'(sin técnico)'; const g=byT[k]=byT[k]||{n:0,gen:0,paid:0,pend:0,mpend:0,ext:0,last:null,vence:null}; if(CICLOS&&r.tech_left_at) g.baja=r.tech_left_at; if(CICLOS&&r.pend>0.004&&r.cycle_due&&(!g.vence||r.cycle_due<g.vence)) g.vence=r.cycle_due; g.n++; g.gen+=r.gen; g.paid+=r.paid; g.pend+=r.pend; if(r.ext) g.ext++; if(r.mt===null&&r.materials_needs_amj) g.mpend++; if(r.last_paid_at&&(!g.last||r.last_paid_at>g.last)) g.last=r.last_paid_at });
+   const byT={}; rows.forEach(r=>{ const k=r.technician||'(sin técnico)'; const g=byT[k]=byT[k]||{id:r.technician_id,n:0,gen:0,paid:0,pend:0,mpend:0,ext:0,last:null,vence:null}; if(CICLOS&&r.tech_left_at) g.baja=r.tech_left_at; if(CICLOS&&r.pend>0.004&&r.cycle_due&&(!g.vence||r.cycle_due<g.vence)) g.vence=r.cycle_due; g.n++; g.gen+=r.gen; g.paid+=r.paid; g.pend+=r.pend; if(r.ext) g.ext++; if(r.mt===null&&r.materials_needs_amj) g.mpend++; if(r.last_paid_at&&(!g.last||r.last_paid_at>g.last)) g.last=r.last_paid_at });
    const tot=rows.reduce((a,r)=>({gen:a.gen+r.gen,paid:a.paid+r.paid,pend:a.pend+r.pend}),{gen:0,paid:0,pend:0});
    const sel=el('select'); sel.style.cssText='border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;margin-bottom:12px';
-   sel.add(new Option('Todos los técnicos','')); Object.keys(byT).sort().forEach(k=>sel.add(new Option(k,k))); sel.value=payT; sel.onchange=()=>{payT=sel.value;renderSec()};
+   sel.add(new Option('Todos los técnicos','')); Object.keys(byT).sort().forEach(k=>sel.add(new Option(conZ(k,byT[k].id),k))); sel.value=payT; sel.onchange=()=>{payT=sel.value;renderSec()};
    const channel=el('select');channel.setAttribute('aria-label','Canal de contratación');channel.style.cssText=sel.style.cssText;
    channel.add(new Option('Todos los canales',''));channel.add(new Option('Spotahome','SPOTAHOME'));channel.add(new Option('Otros canales','OTHER'));
    channel.value=payChannel;channel.onchange=()=>{payChannel=channel.value;renderSec()};
@@ -3792,13 +3806,13 @@ const SECS={
      ...avisos,controlPagos(null,true),
      src('Órdenes terminadas (sin pruebas). Mano de obra = horas de la orden y tarifa asignada. Para las nuevas órdenes Spotahome, cuando existe factura se utiliza su reparto exacto de céntimos. Materiales = el importe validado del ticket, IVA incluido, sin sumar otro 21 % (regla desde el 21/11/2026; las órdenes anteriores conservan su importe). Pagos registrados = anotaciones del servidor, no prueba de ingreso o salida bancaria. En las nuevas órdenes Spotahome se indica aparte la evidencia bancaria de mano de obra. Pendiente = el que calcula el servidor: las órdenes facturadas por el técnico fuera de la app quedan a cero.'),
      card('Por técnico',['Técnico','Órdenes','Generado','Registrado','Pendiente contable'].concat(CICLOS?['Ciclo de pago vence']:[],['Factura externa','Materiales por revisar','Último pago','Informe']),
-       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(k+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():k,g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'En espera (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
+       Object.entries(byT).sort((a,b)=>b[1].pend-a[1].pend).map(([k,g])=>({cells:[g.baja?(()=>{ const d=el('span'); d.append(conZ(k,g.id)+' ',badge('Baja '+fmtD(g.baja),'no')); return d })():conZ(k,g.id),g.n,eur(g.gen),eur(g.paid),eur(g.pend)].concat(CICLOS?[g.baja?'En espera (de baja)':g.vence?(g.vence<todayStr()?badge('Vencido '+fmtD(g.vence),'no'):fmtD(g.vence)):'—']:[],[g.ext||'—',g.mpend||'—',g.last?fmtD(g.last):'—',
          (()=>{ const b=el('button',null,'Informe de trabajos'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;white-space:nowrap';
            b.onclick=ev=>{ ev.stopPropagation(); payRep=k; renderSec() }; return b })()]),onclick:()=>{payT=k;renderSec()}}))),
      card('Spotahome · costes ya incluidos en los totales generales',['Órdenes con remuneración','Mano de obra (IVA incluido)','Total pendiente de las órdenes'],[[spRows.length,eur(spRows.reduce((a,r)=>a+Number(r.lt||0),0)),eur(spRows.reduce((a,r)=>a+r.pend,0))]]),
      sel,channel,
      card('Detalle por orden'+(payT?' · '+payT:''),['Fecha','Orden','Técnico','Canal / tarifa','Horas','Mano de obra','Materiales','Total','Registrado','Estado','Evidencia bancaria','Transferencia'],
-       detail.map(r=>[fmtD(r.finished_at),'AMJ-'+r.reference+(r.adjusted?' · horas ajustadas':'')+(r.ext?' · factura externa':(r.invoiced?' · facturada':'')),r.technician||'—',spPayLabel(r.spotahome_compensation),r.billable_minutes!=null?dur(r.billable_minutes):'—',r.lt===null?'Sin tarifa':eur(r.lt),
+       detail.map(r=>[fmtD(r.finished_at),'AMJ-'+r.reference+(r.adjusted?' · horas ajustadas':'')+(r.ext?' · factura externa':(r.invoiced?' · facturada':'')),conZ(r.technician,r.technician_id)||'—',spPayLabel(r.spotahome_compensation),r.billable_minutes!=null?dur(r.billable_minutes):'—',r.lt===null?'Sin tarifa':eur(r.lt),
          r.mt===null?(r.materials_needs_amj?'Por revisar':'—'):eur(r.mt),eur(r.gen),eur(r.paid),
          payEstado(r),payBankLabel(r),
          (r.ext||r.pend<=0.004)?'—':(()=>{ const b=el('button',null,pagoEnRevision(r)?'Revisar':'Anotar'); b.style.cssText='border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer';
@@ -3808,9 +3822,9 @@ const SECS={
      src('Revisa los tickets y autoriza el importe de materiales en las órdenes que requieren una decisión de AMJ.'),
      ...(receiptApprovalStatus?[Object.assign(src(receiptApprovalStatus),{role:'status'})]:[]),
      ...matFalta(),
-     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
-     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,x.technician||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',orderMaterialsAction(x)]),'No hay órdenes pendientes.'),
-     card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,r.technician||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
+     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,tcDe(r)||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
+     card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,tcDe(x)||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',orderMaterialsAction(x)]),'No hay órdenes pendientes.'),
+     card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,tcDe(r)||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
  informes:['Informes',()=>{ if(!repDay) repDay=todayStr();
    const MS=repPer==='mes', QN=repPer==='qui', WK=repPer==='sem'||QN||MS, PW=MS?'mes':QN?'quincena':'semana', DELA=MS?'del mes':'de la '+PW, ADJ=MS?'mensual':QN?'quincenal':'semanal';
    const fichas=(ING?.fichas||[]).filter(f=>!repCl||f.codigo===repCodigoCli(repCl));
@@ -3959,7 +3973,7 @@ const SECS={
    const byT={}; P_.forEach(o=>{ const k=o.tc||'Sin asignar'; const g=byT[k]=byT[k]||{a:0,r:0,x:0,m:0}; if(o.st==='completed'){g.r++; g.m+=o.min||0} else if(o.st==='cancelled') g.x++; else g.a++ });
    out.push(barChart('Carga por técnico (órdenes del periodo)',byT));
    // valoraciones
-   out.push(card('Valoraciones del periodo',['Orden','Cliente','Técnico','Valoración','Fecha','Comentario'],RVp.map(r=>['AMJ-'+r.reference,r.customer||'—',r.technician||'—','★'.repeat(Number(r.stars))+'☆'.repeat(5-Number(r.stars)),fmtD(r.created_at),r.comment||'—']),RV?'No hay valoraciones en el periodo.':'Cargando…'));
+   out.push(card('Valoraciones del periodo',['Orden','Cliente','Técnico','Valoración','Fecha','Comentario'],RVp.map(r=>['AMJ-'+r.reference,r.customer||'—',tcDe(r)||'—','★'.repeat(Number(r.stars))+'☆'.repeat(5-Number(r.stars)),fmtD(r.created_at),r.comment||'—']),RV?'No hay valoraciones en el periodo.':'Cargando…'));
    out.push(src('Datos reales del servidor, sin órdenes de prueba. «Hasta empezar» = de creada a iniciada; «hasta terminar» = de creada a finalizada. Severidad, prioridad, subcategoría, reabiertas y pool no existen en AMJ y no se muestran.'));
    return out }],
  alertas:['Alertas',()=>alertasAcc()],
