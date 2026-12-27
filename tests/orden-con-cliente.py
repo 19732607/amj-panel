@@ -33,7 +33,7 @@ def prueba(b, ancho, cap):
     D = p.locator('#fcd'); go = D.locator('.go'); dr = p.locator('#dr')
     fila = lambda t: p.locator('#sec-ordenes tr', has_text=t).first
     def abre(base, sec='ordenes'):
-        p.goto(BASE + base); p.wait_for_function("document.querySelectorAll('#sec-ordenes').length&&/al día/.test(document.body.innerText)")
+        p.goto(BASE + base + '?seccion=ordenes'); p.wait_for_function("document.querySelectorAll('#sec-ordenes').length&&/al día/.test(document.body.innerText)")
         if sec == 'ordenes': p.evaluate("[...document.querySelectorAll('#views .v')].find(e=>e.textContent.startsWith('Todas')).click()")
         else: p.evaluate(f"document.querySelector('.nav[data-sec={sec}]').click()")
         p.wait_for_timeout(200)
