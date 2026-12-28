@@ -720,7 +720,7 @@ function ponSolo(c,nuevos){ const antes=new Map(); [...c.childNodes].forEach(n=>
   const fin=nuevos.map(n=>{ const h=n.outerHTML, v=(antes.get(h)||[]).shift(); if(!v) dibujado.set(n,h); return v||n }), quedan=new Set(fin);
   [...c.childNodes].forEach(n=>{ if(!quedan.has(n)) n.remove() }); let p=c.firstChild; fin.forEach(x=>{ if(x===p) p=p.nextSibling; else c.insertBefore(x,p) }) }
 let secFirma='';
-const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,FR,CE,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
+const firmaDatos=()=>JSON.stringify([sec,todayStr(),new Date().getHours(),O,T,M,VIG,DEC&&[...DEC],RV,P,ING,CTX,RH,PD,AP,IE,BN,FR,CE,CM,CP,FC,FCE,OCM,EA,WARN,TEST&&[...TEST],/tecnicos|alertas/.test(sec)&&O.filter(o=>o.tags.length||o.st==='in_progress').map(o=>[o.sa&&o.st==='in_progress'&&ago(o.sa),o.tags.map(t=>t[1])])],(k,v)=>k==='ahora'||k==='visto'?undefined:k==='tags'&&Array.isArray(v)?v.map(t=>t[0]):v);
 function render(changed){
   const base=O.filter(visible), cnt=k=>base.filter(VF[k]).length;
   const chips=[];
