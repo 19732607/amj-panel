@@ -19,6 +19,7 @@ def prueba(b, base):
         if '/rpc/' not in u: return route.fulfill(json=[]) if '/rest/v1/' in u else route.abort()
         n = u.rsplit('/', 1)[1]; a = route.request.post_data_json or {}
         if n == 'amj_admin_estado_amj': hora[0] += 1; return route.fulfill(json=dict(ahora=f'2026-12-24T22:00:{hora[0] % 60:02}Z', vigilante='2026-12-24T21:55:00Z', vigilante_ok=True, conexiones=[dict(n=1, nombre='Clientes', que='x', para_ti=0, tecnicas=0)], vigilado=[]))
+        if n == 'amj_admin_vigilancia': hora[0] += 1; return route.fulfill(json=[{**x, 'visto': f'2026-12-28T14:22:{hora[0] % 60:02}.{hora[0]:06}Z'} for x in D[n]])   # «codigo_cambiado» llega con la hora de cada consulta (28/12/2026)
         if n == 'amj_admin_control_pagos_tecnicos': return route.fulfill(status=500, json=dict(message='x')) if falla[0] else route.fulfill(json=CT)
         if n == 'amj_admin_orders' and a.get('p_before'): return route.fulfill(json=[])
         return route.fulfill(json=D[n]) if n in D else route.fulfill(status=404, json=dict(message='no')) if n in ('amj_admin_informados', 'amj_admin_banco', 'amj_admin_comercial') else route.fulfill(json=[])
@@ -34,7 +35,7 @@ def prueba(b, base):
     assert p.locator('#tb tr.r').first.evaluate('(e)=>e.dataset.x=1') == 1; D['amj_admin_orders'].insert(0, o(141)); cambios()
     assert [x.split('\n')[0] for x in p.locator('#tb .ref').all_inner_texts()][:3] == ['AMJ-141', 'AMJ-140', 'AMJ-139'] and p.locator('#tb tr.r').count() == 41 and p.locator('#tb tr[data-x]').count() == 1, 'entra arriba y la fila de antes es la misma'
     D['amj_admin_orders'].pop(); cambios(); assert p.locator('#tb tr.r').count() == 40, 'la que desaparece se va'
-    p.locator('#tb tr.r', has_text='AMJ-140').click(); assert 'AMJ-140' in p.locator('#dr').inner_text(); p.keyboard.press('Escape'); p.locator('#q').fill('AMJ-139'); assert p.locator('#tb tr.r').count() == 1; p.locator('#q').fill(''); assert p.locator('#tb tr.r').count() == 40
+    p.locator('#tb tr.r', has_text='AMJ-140').click(); w(500); assert 'AMJ-140' in p.locator('#dr').inner_text(); p.keyboard.press('Escape'); p.locator('#q').fill('AMJ-139'); assert p.locator('#tb tr.r').count() == 1; p.locator('#q').fill(''); assert p.locator('#tb tr.r').count() == 40
     for s in SECS:
         p.evaluate(f"document.querySelector('.nav[data-sec={s}]').click()"); w(900); assert p.locator('#obody').inner_html(), s; cambios(); n = cambios(); assert n == 0, f'{s}: datos iguales y ha tocado {n}'
     p.evaluate("document.querySelector('.nav[data-sec=alertas]').click()"); w(600); D['amj_admin_vigilancia'].append(dict(D['amj_admin_vigilancia'][0], clave='banco_extracto:9', detalle='Aviso nuevo de prueba.')); assert cambios() > 0 and 'Aviso nuevo de prueba' in p.locator('#obody').inner_text(), 'un dato nuevo sí se ve'
