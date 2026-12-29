@@ -3037,8 +3037,8 @@ function ingPanel(clientes){ const f=ingForm; if(!f) return null; const c=el('di
   bar.append(ingBoton(ingBusy?'Guardando…':(f.tipo==='anular'?'Anular':'Guardar'),ingEnviar,true),ingBoton('Cancelar',ingCerrar)); c.append(bar); return c }
 const DRM={}, DRT={}, DRV={}; let drId=null;
 /* Vídeos de la orden (Antonio, 29/12/2026): solo en la ficha, nunca en los informes. Se piden aparte de las fotos (si fallan, las fotos siguen) y
-   cada vídeo se descarga solo al pulsarlo. De momento solo en beta. */
-const VIDB=location.pathname.includes('/beta/'), VIDU={};
+   cada vídeo se descarga solo al pulsarlo. */
+const VIDU={};
 const vidNombre=(m,ref)=>'AMJ-'+ref+'-'+String(m.id).slice(0,8)+(m.content_type==='video/quicktime'?'.mov':'.mp4');
 function vidArchivo(m,ref){ return VIDU[m.id]||(VIDU[m.id]=(async()=>{ /* por el almacén, como las fotos: la función amj-service-media solo atiende a la app, no a un navegador (29/12/2026) */ const r=await fetch(SB+'/storage/v1/object/authenticated/amj-service-media/'+m.object_path.split('/').map(encodeURIComponent).join('/'),{headers:await authHdr()}); if(!r.ok) throw new Error('vídeo '+r.status);
   return new File([await r.blob()],vidNombre(m,ref),{type:m.content_type}) })().catch(e=>{ delete VIDU[m.id]; throw e })) }
@@ -3065,7 +3065,7 @@ function drExtra(o,c){ c.textContent='';
   else if(!F.length) bf.append(el('div','muted','Esta orden no tiene fotos.'));
   else { const w=el('div','rph'); F.forEach(m=>w.append(repThumb(m))); bf.append(w,el('div','dsn','Pulsa una foto para verla en grande.')) }
   /* --- vídeos */
-  const V=DRV[o.id]; if(VIDB&&(V===null||V&&V.length)){ const bv=drBloque(c,'Vídeos'+(V?' · '+V.length:'')); if(V===null) bv.append(el('div','muted','No se han podido cargar los vídeos. Cierra la ficha y vuelve a abrirla.')); else V.forEach((m,i)=>bv.append(m._n||(m._n=vidBloque(o,m,i)))) }
+  const V=DRV[o.id]; if(V===null||V&&V.length){ const bv=drBloque(c,'Vídeos'+(V?' · '+V.length:'')); if(V===null) bv.append(el('div','muted','No se han podido cargar los vídeos. Cierra la ficha y vuelve a abrirla.')); else V.forEach((m,i)=>bv.append(m._n||(m._n=vidBloque(o,m,i)))) }
   /* --- materiales: lo declarado por el técnico, sus tickets y lo que entra en el informe al cliente */
   const L=DRT[o.id], x=CTX&&CTX[o.id], bm=drBloque(c,'Materiales');
   if(L===undefined) bm.append(el('div','muted','Cargando materiales…'));
@@ -3110,7 +3110,7 @@ function drExtra(o,c){ c.textContent='';
       else if(r.invoiced) bp.append(el('div','dsn','Incluida en una factura del técnico.')) } }
 }
 function drCarga(o,c){ drId=o.id; const pinta=()=>{ if(drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c) }; pinta();
-  if(VIDB) rest('amj_service_media?select=id,object_path,content_type,created_at,caption,uploader_id,byte_count&state=eq.verified&content_type=like.video%2F*&order_id=eq.'+o.id+'&order=created_at')
+  rest('amj_service_media?select=id,object_path,content_type,created_at,caption,uploader_id,byte_count&state=eq.verified&content_type=like.video%2F*&order_id=eq.'+o.id+'&order=created_at')
    .then(v=>{ if(!Array.isArray(v)) throw new Error('respuesta incompleta'); const antes=DRV[o.id]||[]; DRV[o.id]=v.map(x=>antes.find(y=>y.id===x.id)||x) }).catch(()=>{ if(!Array.isArray(DRV[o.id])) DRV[o.id]=null }).then(pinta);
   const inl='('+o.id+')';
   Promise.all([rest('amj_service_media?select=id,order_id,object_path,content_type,created_at,caption&state=eq.verified&content_type=like.image%2F*&order_id=in.'+inl+'&order=created_at'),
