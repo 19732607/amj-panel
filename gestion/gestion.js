@@ -121,7 +121,8 @@
     return res;
   }
 
-  /* 29/12/2026 (Antonio: «debe admitir pegado»): fotos y vídeos pegados con Ctrl+V / Cmd+V o con el botón «Pegar foto», además de elegidos.
+  /* 29/12/2026 (Antonio: «debe admitir pegado»): fotos y vídeos pegados en el recuadro (Ctrl+V, Cmd+V o botón derecho › Pegar), además de elegidos.
+     El botón «Pegar foto» solo sale donde el navegador deja leer lo copiado; el de la app de Claude no deja.
      Se ven en miniatura y se quitan antes de crear la orden. De momento solo en beta/; el principal sigue como estaba. */
   const PEGAR = /\/beta\//.test(location.pathname);
   function adjuntos(entrada, vivo) {
@@ -135,15 +136,22 @@
       aviso.textContent = !valen.length ? 'Eso no es una foto ni un vídeo MP4 o MOV.' : caben.length < valen.length ? 'Solo caben 20. Las demás no se han añadido.' : lista.length + ' de 20'; };
     entrada.addEventListener('change', () => { if (entrada.files.length) suma(Array.from(entrada.files)); entrada.value = ''; });
     const alPegar = (e) => { if (!vivo().isConnected) { document.removeEventListener('paste', alPegar); return; } if (document.getElementById('gx').hidden) return;
-      const d = e.clipboardData, fs = Array.from((d && d.files) || []); if (!fs.length) return;
+      const d = e.clipboardData, enZona = zona.contains(e.target); let fs = Array.from((d && d.files) || []);
+      if (!fs.length) fs = Array.from((d && d.items) || []).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+      if (!fs.length) { if (enZona) { e.preventDefault(); aviso.textContent = 'Lo copiado no trae la foto ni el vídeo. En WhatsApp, botón derecho sobre la foto › Copiar imagen. Si es un vídeo, guárdalo y elígelo.'; } return; }
       /* al copiar texto de Word o Excel llega también una imagen: en un campo de escribir manda el texto */
-      if (d.getData('text/plain') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
+      if (!enZona && d.getData('text/plain') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
       e.preventDefault(); if (activo) suma(fs, true); };
     let activo = true; document.addEventListener('paste', alPegar);
-    const boton = E('button', { type: 'button', class: 'bt s', text: 'Pegar foto', onclick: async () => {
+    /* recuadro donde se puede pegar con el ratón: es editable solo para que el navegador ofrezca «Pegar»; no se puede escribir en él */
+    const zona = E('div', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Pega aquí la foto o el vídeo', class: 'pegar-zona', inputmode: 'none', spellcheck: 'false', style: 'margin:8px 0;padding:18px 12px;min-height:60px;box-sizing:border-box;border:2px dashed #7d93b5;border-radius:10px;background:#f5f8fc;text-align:center;font-weight:600;color:#0d2140;caret-color:transparent;cursor:pointer', text: 'Haz clic aquí y pega la foto o el vídeo (Ctrl+V o botón derecho › Pegar)' });
+    zona.addEventListener('beforeinput', (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); }); zona.addEventListener('drop', (e) => e.preventDefault());
+    const boton = E('button', { type: 'button', class: 'bt s', text: 'Pegar foto', hidden: true, onclick: async () => {
       try { const fs = []; for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => /^image\//.test(x)); if (t) fs.push(await it.getType(t)); }
-        if (fs.length) suma(fs, true); else aviso.textContent = 'No hay ninguna foto copiada.'; } catch (_) { aviso.textContent = 'El navegador no deja leer lo copiado. Pulsa Ctrl+V (en Mac, Cmd+V) o elige el archivo.'; } } });
-    const caja = E('div', { style: 'margin-bottom:10px' }, tira, navigator.clipboard && navigator.clipboard.read ? boton : null, aviso);
+        if (fs.length) suma(fs, true); else aviso.textContent = 'No hay ninguna foto copiada.'; } catch (_) { boton.hidden = true; zona.focus(); aviso.textContent = 'Aquí el botón no está permitido. Pega en el recuadro con Ctrl+V o con el botón derecho.'; } } });
+    /* si el navegador lo tiene prohibido, el botón no llega a salir */
+    if (navigator.clipboard && navigator.clipboard.read) Promise.resolve().then(() => navigator.permissions.query({ name: 'clipboard-read' })).then((x) => { boton.hidden = x.state === 'denied'; }, () => { boton.hidden = false; });
+    const caja = E('div', { style: 'margin-bottom:10px' }, zona, boton, aviso, tira);
     return { lista, caja, cierra: () => { activo = false; caja.remove(); } };
   }
 
@@ -224,7 +232,7 @@
     para.onchange = elegido; elegido(); cPara.style.display = nPara.style.display = 'none'; llamar('amj_admin_ordenes_cliente', {}).then(() => { cPara.style.display = nPara.style.display = ''; }).catch(() => {});
     c.append(cPara, nPara, ...deContrato, persona, sitio, campo('Servicio', serv), campo('Incidencia', desc),
       E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
-      campo(adj ? 'Fotos y vídeos: cópialos en WhatsApp o donde estén y pega aquí (Ctrl+V, en Mac Cmd+V). También puedes elegirlos' : 'Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos), ...(adj ? [adj.caja] : []),
+      campo(adj ? 'Fotos y vídeos (los verá el técnico)' : 'Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos), ...(adj ? [adj.caja] : []),
       E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),
       E('div', { class: 'nota', text: 'La orden entra en el mismo circuito que las de la app: sale en el Panel y en la app al momento. Después asignas el técnico aquí mismo.' }),
       E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, crear, estado));
