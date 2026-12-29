@@ -33,8 +33,7 @@ def prueba(b, ancho, cap):
     g = p.locator('#gx'); dr = p.locator('#dr'); bt = lambda n: g.get_by_role('button', name=n, exact=True); foto = lambda n: OUT and p.screenshot(path=OUT / f'{cap}-{n}.png')
     def abre(base): p.goto(BASE + base); p.wait_for_function('window.AMJGestion'); p.wait_for_timeout(900)
     fila = lambda ref: g.locator('.ord', has_text=f'AMJ-{ref}')
-    abre(''); p.evaluate("AMJGestion.gestionar('todas')"); fila(901).wait_for(); assert g.get_by_role('button', name='Cancelar orden').count() == 0, 'el principal sigue igual'
-    abre('beta/'); p.evaluate("AMJGestion.gestionar('todas')"); fila(901).wait_for()
+    abre('' if ancho > 600 else 'beta/'); p.evaluate("AMJGestion.gestionar('todas')"); fila(901).wait_for()
     assert [fila(x).get_by_role('button', name='Cancelar orden').count() for x in (901, 902, 903, 904, 905)] == [1, 1, 0, 0, 1] and [fila(x).get_by_role('button', name='Añadir fotos').count() for x in (901, 903, 904)] == [1, 0, 0], 'solo las de AMJ sin cerrar'
     # cancelar: motivo, confirmación y aviso
     fila(901).get_by_role('button', name='Cancelar orden').click(); bt('Cancelar la orden').wait_for(); t = g.inner_text(); assert 'A Técnico le llega el aviso' in t and 'No gasta cupo' in t and 'No se puede recuperar' in t and 'ya ha empezado' not in t, t
@@ -45,7 +44,7 @@ def prueba(b, ancho, cap):
     bt('Cerrar').last.click(); fila(902).get_by_role('button', name='Cancelar orden').click(); bt('Cancelar la orden').wait_for(); assert 'ya ha empezado' in g.inner_text() and 'no cobra ese tiempo' in g.inner_text(); foto('cancelar-empezada')
     n = len(L); O[1]['status'] = 'completed'; p.evaluate(f"AMJGestion.cancelar({{id:'{I(2)}',reference:902}},()=>{{}})"); g.get_by_text('ya no se puede cancelar').wait_for(); p.evaluate(f"AMJGestion.cancelar({{id:'{I(3)}',reference:903}},()=>{{}})"); g.get_by_text('puede cobrarle al cliente').wait_for(); assert bt('Cancelar la orden').count() == 0 and len(L) == n
     # desde la ficha: fotos
-    p.reload(); p.wait_for_function('window.AMJGestion'); p.wait_for_timeout(900); p.goto(BASE + 'beta/?orden=905'); p.wait_for_timeout(2500); f = dr.get_by_role('button', name='Añadir fotos o vídeos'); f.wait_for(); f.click(); bt('Subir').wait_for(); bt('Subir').click(); assert 'al menos una foto' in g.inner_text()
+    p.reload(); p.wait_for_function('window.AMJGestion'); p.wait_for_timeout(900); p.goto(BASE + ('' if ancho > 600 else 'beta/') + '?orden=905'); p.wait_for_timeout(2500); f = dr.get_by_role('button', name='Añadir fotos o vídeos'); f.wait_for(); f.click(); bt('Subir').wait_for(); bt('Subir').click(); assert 'al menos una foto' in g.inner_text()
     p.evaluate(PEGA); p.evaluate(PEGA); assert g.locator('.adj').count() == 2 and 'No le llega aviso' in g.inner_text(); foto('fotos'); assert p.evaluate("document.documentElement.scrollWidth<=innerWidth"); bt('Subir').click(); g.get_by_text('2 de 2 subidas a AMJ-905').wait_for(); assert len(S) == 2 and all('order=' + I(5) in x for x in S), S
     bt('Cerrar').last.click(); p.wait_for_timeout(900); assert g.is_hidden() and 'AMJ-905' in dr.inner_text()
     modo['lleno'] = 1; dr.get_by_role('button', name='Añadir fotos o vídeos').click(); bt('Subir').wait_for(); p.evaluate(PEGA); bt('Subir').click(); g.get_by_text('ya tiene 20 archivos').wait_for(); bt('Cerrar').last.click(); p.wait_for_timeout(600)
@@ -53,4 +52,4 @@ def prueba(b, ancho, cap):
     assert 'Cancelada' in dr.inner_text() and dr.get_by_role('button', name='Cancelar orden').count() == 0, dr.inner_text()[:300]; assert not E, E; cx.close()
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox']); prueba(b, 1360, 'pc'); prueba(b, 390, 'movil'); b.close()
-print('PASA: cancelar una orden y añadirle fotos, desde la lista y desde la ficha; ordenador y móvil. El principal, igual.')
+print('PASA: cancelar una orden y añadirle fotos, desde la lista y desde la ficha; ordenador y móvil. Principal y beta.')
