@@ -137,13 +137,13 @@
     const alPegar = (e) => { if (!vivo().isConnected) { document.removeEventListener('paste', alPegar); return; } if (document.getElementById('gx').hidden) return;
       const d = e.clipboardData, enZona = zona.contains(e.target); let fs = Array.from((d && d.files) || []);
       if (!fs.length) fs = Array.from((d && d.items) || []).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
-      if (!fs.length) { if (enZona) { e.preventDefault(); aviso.textContent = 'Lo copiado no trae la foto ni el vídeo. En WhatsApp, botón derecho sobre la foto › Copiar imagen. Si es un vídeo, guárdalo y elígelo.'; } return; }
+      if (!fs.length) { if (enZona) { e.preventDefault(); aviso.textContent = 'Lo copiado no trae la foto ni el vídeo. En WhatsApp, botón derecho sobre la foto › Copiar imagen. Si es un vídeo, guárdalo y súbelo con «Elegir archivos».'; } return; }
       /* al copiar texto de Word o Excel llega también una imagen: en un campo de escribir manda el texto */
       if (!enZona && d.getData('text/plain') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
       e.preventDefault(); if (activo) suma(fs, true); };
     let activo = true; document.addEventListener('paste', alPegar);
     /* recuadro donde se puede pegar con el ratón: es editable solo para que el navegador ofrezca «Pegar»; no se puede escribir en él */
-    const zona = E('div', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Pega aquí la foto o el vídeo', class: 'pegar-zona', inputmode: 'none', spellcheck: 'false', style: 'margin:8px 0;padding:18px 12px;min-height:60px;box-sizing:border-box;border:2px dashed #7d93b5;border-radius:10px;background:#f5f8fc;text-align:center;font-weight:600;color:#0d2140;caret-color:transparent;cursor:pointer', text: 'Haz clic aquí y pega la foto o el vídeo (Ctrl+V o botón derecho › Pegar)' });
+    const zona = E('div', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Pega aquí la foto', class: 'pegar-zona', inputmode: 'none', spellcheck: 'false', style: 'margin:8px 0;padding:18px 12px;min-height:60px;box-sizing:border-box;border:2px dashed #7d93b5;border-radius:10px;background:#f5f8fc;text-align:center;font-weight:600;color:#0d2140;caret-color:transparent;cursor:pointer', text: 'Pega aquí la foto (Ctrl+V o botón derecho › Pegar). Los vídeos, guárdalos y súbelos con «Elegir archivos»' });
     zona.addEventListener('beforeinput', (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); }); zona.addEventListener('drop', (e) => e.preventDefault());
     const boton = E('button', { type: 'button', class: 'bt s', text: 'Pegar foto', hidden: true, onclick: async () => {
       try { const fs = []; for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => /^image\//.test(x)); if (t) fs.push(await it.getType(t)); }
@@ -453,14 +453,13 @@
     };
   }
 
-  /* ---------- Cancelar una orden y añadirle fotos (29/12/2026, OK de Antonio a las 20:52; de momento solo en beta/) ----------
+  /* ---------- Cancelar una orden y añadirle fotos (29/12/2026; validado por Antonio con la AMJ-691, 21:33: beta y principal) ----------
      Cancelar usa la misma acción que la app (amj_service_action · cancel, con motivo). Añadir fotos usa la misma subida que «Nueva orden».
      Solo órdenes de la cuenta de AMJ: en las de la web, cancelar puede cobrarle al cliente la tarjeta retenida, y una foto de AMJ saldría como del técnico. */
-  const BETA = /\/beta\//.test(location.pathname);
   const deAMJ = (o) => o.customer_kind === 'company' && /^AMJ MAINTENANCE$/i.test((o.customer_name || '').trim());
   const viva = (o) => !['draft', 'completed', 'cancelled'].includes(o.status);
   const empezada = (o) => !!o.started_at || ['in_progress', 'materials_pending_approval', 'materials_approved', 'materials_rejected'].includes(o.status);
-  const gestionable = (o) => BETA && !pilotoSP(o) && deAMJ(o) && viva(o);
+  const gestionable = (o) => !pilotoSP(o) && deAMJ(o) && viva(o);
   /* la orden tal como está ahora en el servidor: el estado y la revisión pueden haber cambiado desde que se abrió la lista */
   const actual = async (o) => { const l = await llamar('amj_admin_orders', { p_filter: 'todas', p_limit: 1, p_before: Number(o.reference) + 1 }); const x = l.find((z) => z.id === o.id); if (!x) throw new Error('No encuentro la orden. Recarga el Panel.'); return x; };
   const pie = (...n) => E('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px' }, ...n);
@@ -517,7 +516,7 @@
       const g = E('button', { class: (nuevo.className || '') + ' gestion-btn', id: 'gestion-btn', text: 'Gestionar órdenes', onclick: () => gestionar('sin_tecnico') });
       nuevo.after(g);
     }
-    window.AMJGestion = { comercialSP, financeSP, nuevaOrden, gestionar, asignar, accion, ...(BETA ? { cancelar, fotosOrden } : {}) };
+    window.AMJGestion = { comercialSP, financeSP, nuevaOrden, gestionar, asignar, accion, cancelar, fotosOrden };
     return true;
   }
   if (!conectar()) { const t = setInterval(() => { if (conectar()) clearInterval(t); }, 300); setTimeout(() => clearInterval(t), 60000); }

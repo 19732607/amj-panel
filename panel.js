@@ -760,7 +760,7 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
   else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
   if(!o.test&&!LOCAL)c.append(finExpedienteReal(Number(o.ref)));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
-/* Cancelar y añadir fotos desde la ficha (29/12/2026, OK de Antonio a las 20:52). Lo hace gestion/gestion.js, que solo lo ofrece en beta/ de momento;
+/* Cancelar y añadir fotos desde la ficha (29/12/2026, OK de Antonio a las 20:52). Lo hace gestion/gestion.js;
    al terminar se vuelve a leer la orden. Solo órdenes de la cuenta de AMJ sin cerrar: el servidor y gestion.js lo vuelven a comprobar. */
 function orAcc(o){ const G=window.AMJGestion; if(!G||!G.cancelar||['draft','completed','cancelled'].includes(o.st)||!/^AMJ MAINTENANCE$/i.test((o.cust||'').trim())) return null;
   const x={id:o.id,reference:o.ref}, fin=async()=>{ const m=$('gx'); if(m) m.hidden=true; delete DRM[o.id]; delete DRV[o.id]; await load(); const n=O.find(z=>z.id===o.id); if(n&&drId===o.id) openDr(n) };
