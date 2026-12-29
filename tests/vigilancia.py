@@ -1,6 +1,6 @@
 """Vigilancia (AMJ-ARQ-013): alertas con botones en los dos Paneles, horas, estado de AMJ, bajas en espera y enlaces directos. Navegador real, servidor simulado, nada sale a Internet.
 Uso: python3 tests/vigilancia.py [carpeta para capturas]"""
-import mimetypes, pathlib, sys
+import re, mimetypes, pathlib, sys
 from playwright.sync_api import sync_playwright
 R = pathlib.Path(__file__).resolve().parent.parent; OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None; BASE = 'https://19732607.github.io/amj-panel/'
 I = lambda n: f'00000000-0000-4000-8000-000000000{n}'
