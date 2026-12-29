@@ -1056,7 +1056,7 @@ const PAY_ERR={
 const payErrTxt=t=>{ for(const k in PAY_ERR) if(t.indexOf(k)>=0) return PAY_ERR[k]; return 'El servidor no ha aceptado el pago. Nada se ha anotado.' };
 const hoyISO=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 /* 13/12/2026 (Antonio): ciclo de pago de cada técnico: 15 días desde la primera orden recibida sin pagar. El servidor da
-   cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». De momento solo en beta/. */
+   cycle_due en cada orden pendiente; aquí solo se muestra: «En ciclo · vence dd/mm» o «Vencido dd/mm». */
 const CICLOS=true;   /* 25/12/2026 (AMJ-ARQ-013): los ciclos de pago y las bajas se ven también en el Panel principal */
 // AMJ: un apunte de transferencia no es una acreditación bancaria.
 function pagoRegistradoCt(r){
@@ -3379,7 +3379,7 @@ function alItems(){
     else if(/^aprobacion(_espera)?:/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:/_espera/.test(k)?'El cliente no contesta':'Falta la aprobación del cliente',titulo:o?'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''):(a.detalle||'').split(':')[0]+' · extra sin orden',acc:o?['aprobar','abrir']:['aprobar','finance']});
     else if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
     /* a alguien le falla la app (29/12/2026): si es técnico, se le llama desde aquí. Se cierra solo cuando le funciona. De momento solo en beta/. */
-    else if(k.startsWith('movil_aviso:')&&/\/beta\//.test(location.pathname)){ const t=(T||[]).find(x=>String(x.id).startsWith(k.split(':')[2])); out.push({...base,o:o||(t&&{tid:t.id}),g:'Órdenes',n:'d',tipo:'No le funciona la app',titulo:(a.detalle||'').split(':')[0],acc:t?['llamar','whatsapp','claude']:['claude']}); }
+    else if(k.startsWith('movil_aviso:')){ const t=(T||[]).find(x=>String(x.id).startsWith(k.split(':')[2])); out.push({...base,o:o||(t&&{tid:t.id}),g:'Órdenes',n:'d',tipo:'No le funciona la app',titulo:(a.detalle||'').split(':')[0],acc:t?['llamar','whatsapp','claude']:['claude']}); }
     else if(k.startsWith('hilo_material_sin_decidir')) out.push({...base,g:'Dinero',n:'d',tipo:'Material sin decidir',titulo:k.replace('hilo_material_sin_decidir:',''),acc:['materiales','abrir']});
     else if(k.startsWith('hilo_asumido:')) out.push({...base,g:'Dinero',n:'i',tipo:'Informativo',titulo:(a.detalle||'').split(':')[0],acc:['visto']});
     else if(k.startsWith('contrato_ficha:')) out.push({...base,g:'Dinero',n:'d',tipo:'Datos de cliente que no coinciden',titulo:k.replace('contrato_ficha:',''),cli:k.replace('contrato_ficha:',''),acc:['cliente','claude']});
