@@ -7,7 +7,7 @@ T = pathlib.Path(tempfile.mkdtemp())
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:d=3:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', T/'v.mp4'], check=True); MP4 = (T/'v.mp4').read_bytes()
 I = lambda n: f'00000000-0000-4000-8000-000000000{n}'; TEC = I(900)
 ORD = dict(id=I(688), reference=688, revision=1, status='completed', service='Fontanería', description='HELPBCN-EN1_2 | Orden ficticia', address='Calle 1', locality='Barcelona', technician_id=TEC, technician_name='Técnico Uno', created_at='2026-12-29T09:00:00Z', started_at='2026-12-29T10:00:00Z', finished_at='2026-12-29T11:00:00Z')
-vid = lambda n, tipo, quien: dict(id=I(n), content_type=tipo, created_at='2026-12-29T12:08:22Z', caption=None, uploader_id=quien, byte_count=len(MP4))
+vid = lambda n, tipo, quien: dict(id=I(n), object_path=f'{I(688)}/{I(n)}', content_type=tipo, created_at='2026-12-29T12:08:22Z', caption=None, uploader_id=quien, byte_count=len(MP4))
 def prueba(b, base, ancho):
     beta = bool(base); pedidos = []; modo = {}; E = []; cx = b.new_context(viewport=dict(width=ancho, height=900), service_workers='block', accept_downloads=True); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
     def r(route):
@@ -16,7 +16,8 @@ def prueba(b, base, ancho):
         if u.startswith(BASE):
             f = R / (u[len(BASE):] or 'index.html'); f = f / 'index.html' if f.is_dir() else f
             return route.fulfill(body=f.read_bytes(), content_type=mimetypes.guess_type(f.name)[0] or 'text/plain') if f.is_file() else route.fulfill(status=404, body='')
-        if u.endswith('/functions/v1/amj-service-media'):
+        if u.endswith('/functions/v1/amj-service-media'): return route.fulfill(status=401, json=dict(error='AUTH_REQUIRED'))   # como el servidor real: sin permiso para navegadores
+        if '/storage/v1/object/authenticated/amj-service-media/' in u:
             pedidos.append(q.url); return route.fulfill(status=503, body='') if modo.get('falla') else route.fulfill(body=MP4, content_type='video/mp4', headers={'Access-Control-Allow-Origin': '*'})
         if u.endswith('/rest/v1/amj_service_media'):
             if 'video' in q.url: return route.fulfill(status=500, json={}) if modo.get('lista') else route.fulfill(json=[vid(1, 'video/mp4', TEC), vid(2, 'video/quicktime', I(3))])
@@ -33,7 +34,7 @@ def prueba(b, base, ancho):
     if OUT: v.scroll_into_view_if_needed(); p.screenshot(path=str(OUT/f'videos-{ancho}.png'))
     with p.expect_download() as d: v.get_by_role('button', name='Descargar').click()
     assert d.value.suggested_filename == 'AMJ-688-00000000.mp4' and pathlib.Path(d.value.path()).read_bytes() == MP4
-    v.get_by_role('button', name='Reenviar').click(); p.wait_for_function('env.length===1'); assert p.evaluate('env[0]') == ['AMJ-688-00000000.mp4', 'video/mp4', len(MP4)]; assert len(pedidos) == 1, 'se descarga una sola vez'
+    v.get_by_role('button', name='Reenviar').click(); p.wait_for_function('env.length===1'); assert p.evaluate('env[0]') == ['AMJ-688-00000000.mp4', 'video/mp4', len(MP4)]; assert len(pedidos) == 1 and pedidos[0].endswith(f'/amj-service-media/{I(688)}/{I(1)}'), 'se descarga una sola vez, por el almacén'
     modo['falla'] = 1; w = D.locator('.vid').nth(1); w.get_by_role('button', name='Descargar').click(); p.wait_for_timeout(500); assert 'No se ha podido cargar' in w.inner_text(); modo.clear()
     with p.expect_download() as d: w.get_by_role('button', name='Descargar').click()
     assert d.value.suggested_filename.endswith('.mov'), 'reintento tras un fallo'

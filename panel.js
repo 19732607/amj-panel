@@ -3040,7 +3040,7 @@ const DRM={}, DRT={}, DRV={}; let drId=null;
    cada vídeo se descarga solo al pulsarlo. De momento solo en beta. */
 const VIDB=location.pathname.includes('/beta/'), VIDU={};
 const vidNombre=(m,ref)=>'AMJ-'+ref+'-'+String(m.id).slice(0,8)+(m.content_type==='video/quicktime'?'.mov':'.mp4');
-function vidArchivo(m,ref){ return VIDU[m.id]||(VIDU[m.id]=(async()=>{ const r=await fetch(SB+'/functions/v1/amj-service-media?file='+encodeURIComponent(m.id),{headers:await authHdr()}); if(!r.ok) throw new Error('vídeo '+r.status);
+function vidArchivo(m,ref){ return VIDU[m.id]||(VIDU[m.id]=(async()=>{ /* por el almacén, como las fotos: la función amj-service-media solo atiende a la app, no a un navegador (29/12/2026) */ const r=await fetch(SB+'/storage/v1/object/authenticated/amj-service-media/'+m.object_path.split('/').map(encodeURIComponent).join('/'),{headers:await authHdr()}); if(!r.ok) throw new Error('vídeo '+r.status);
   return new File([await r.blob()],vidNombre(m,ref),{type:m.content_type}) })().catch(e=>{ delete VIDU[m.id]; throw e })) }
 function vidBloque(o,m,i){ const c=el('div','vid'), msg=el('div','dsn'), bs=el('div','vidb'), hora=new Date(m.created_at).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}), tam=m.byte_count?' · '+(m.byte_count/1e6).toFixed(1).replace('.',',')+' MB':'';
   const quien=m.uploader_id&&o.tid?(m.uploader_id===o.tid?'del técnico':'del cliente o AMJ'):''; c.append(el('div','vidt','Vídeo '+(i+1)+(quien?' '+quien:'')+' · '+hora+tam)); if(m.caption) c.append(el('div','dsn',m.caption));
@@ -3110,7 +3110,7 @@ function drExtra(o,c){ c.textContent='';
       else if(r.invoiced) bp.append(el('div','dsn','Incluida en una factura del técnico.')) } }
 }
 function drCarga(o,c){ drId=o.id; const pinta=()=>{ if(drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c) }; pinta();
-  if(VIDB) rest('amj_service_media?select=id,content_type,created_at,caption,uploader_id,byte_count&state=eq.verified&content_type=like.video%2F*&order_id=eq.'+o.id+'&order=created_at')
+  if(VIDB) rest('amj_service_media?select=id,object_path,content_type,created_at,caption,uploader_id,byte_count&state=eq.verified&content_type=like.video%2F*&order_id=eq.'+o.id+'&order=created_at')
    .then(v=>{ if(!Array.isArray(v)) throw new Error('respuesta incompleta'); const antes=DRV[o.id]||[]; DRV[o.id]=v.map(x=>antes.find(y=>y.id===x.id)||x) }).catch(()=>{ if(!Array.isArray(DRV[o.id])) DRV[o.id]=null }).then(pinta);
   const inl='('+o.id+')';
   Promise.all([rest('amj_service_media?select=id,order_id,object_path,content_type,created_at,caption&state=eq.verified&content_type=like.image%2F*&order_id=in.'+inl+'&order=created_at'),
