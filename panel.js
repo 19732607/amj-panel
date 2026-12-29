@@ -756,9 +756,16 @@ function openDr(o){ const d=$('dr'); d.innerHTML=''; const h=el('div','dh');
     c.append(el('div','note','Spotahome TEST · Asignación bloqueada. Sin desplazamiento.'));
     const sp=el('button','out','Abrir en FINANCE · Spotahome');
     sp.onclick=()=>{closeDr();window.AMJGestion.financeSP(o.id)};c.append(sp)
-  }else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
+  }else if(orAcc(o)) c.append(orAcc(o));
+  else c.append(el('div','note','Consulta las acciones disponibles en Gestionar órdenes.'));
   if(!o.test&&!LOCAL)c.append(finExpedienteReal(Number(o.ref)));
   d.append(h,c); d.classList.add('open'); $('sh').classList.add('on'); d.scrollTop=0; drCarga(o,extra) }
+/* Cancelar y añadir fotos desde la ficha (29/12/2026, OK de Antonio a las 20:52). Lo hace gestion/gestion.js, que solo lo ofrece en beta/ de momento;
+   al terminar se vuelve a leer la orden. Solo órdenes de la cuenta de AMJ sin cerrar: el servidor y gestion.js lo vuelven a comprobar. */
+function orAcc(o){ const G=window.AMJGestion; if(!G||!G.cancelar||['draft','completed','cancelled'].includes(o.st)||!/^AMJ MAINTENANCE$/i.test((o.cust||'').trim())) return null;
+  const x={id:o.id,reference:o.ref}, fin=async()=>{ const m=$('gx'); if(m) m.hidden=true; delete DRM[o.id]; delete DRV[o.id]; await load(); const n=O.find(z=>z.id===o.id); if(n&&drId===o.id) openDr(n) };
+  const w=el('div','orac'); w.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:12px'; const b=(t,f)=>{ const y=el('button','fcb',t); y.type='button'; y.onclick=f; w.append(y) };
+  b('Añadir fotos o vídeos',()=>G.fotosOrden(x,fin)); b('Cancelar orden',()=>G.cancelar(x,fin)); return w }
 /* ¿De quién es la orden? El servidor enseña qué cambia antes de guardar; con historial y deshacer. */
 const ocAbre=id=>()=>{ CTX=undefined; const o=O.find(x=>x.id===id); if(o) openDr(o) }, ocNoToca='No se toca: el pago al técnico, las horas, las fotos, el informe del técnico ni las facturas emitidas.';
 function ocBloque(o){ const w=el('section','card fcc'), x=o.oc; w.style.marginTop='12px'; const sin=x.clase==='sin_cliente';

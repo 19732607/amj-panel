@@ -378,6 +378,7 @@
         if(pilotoSP(o))return E('div',{class:'ord'},E('b',{text:'AMJ-'+o.reference+' · Spotahome TEST · Asignación bloqueada'}),E('button',{class:'bt s',text:'Ver en FINANCE',onclick:()=>financeSP(o.id)}));
         if (ASIGNABLES.has(o.status)) acc.append(E('button', { class: 'bt', text: o.technician_id && o.status !== 'rejected' ? 'Cambiar técnico' : 'Asignar técnico', onclick: () => asignar(o, () => gestionar(filtro)) }));
         disponibles(o.status).forEach((a) => acc.append(E('button', { class: 'bt s', text: ACCIONES[a][0], onclick: () => accion(o, a, () => gestionar(filtro)) })));
+        if (gestionable(o)) acc.append(E('button', { class: 'bt s', text: 'Añadir fotos', onclick: () => fotosOrden(o, () => gestionar(filtro)) }), E('button', { class: 'bt s', text: 'Cancelar orden', onclick: () => cancelar(o, () => gestionar(filtro)) }));
         return E('div', { class: 'ord' },
           E('div', { class: 't' }, E('b', { text: 'AMJ-' + o.reference + ' · ' + (o.service || '') }), E('span', { text: ESTADOS[o.status] || o.status })),
           E('div', { class: 'nota', text: [o.address, o.locality, o.confirmed_time ? 'hora ' + fmt(o.confirmed_time) : (o.preferred_date ? 'pedida ' + o.preferred_date + ' ' + (o.preferred_time || '') : ''),
@@ -452,6 +453,59 @@
     };
   }
 
+  /* ---------- Cancelar una orden y añadirle fotos (29/12/2026, OK de Antonio a las 20:52; de momento solo en beta/) ----------
+     Cancelar usa la misma acción que la app (amj_service_action · cancel, con motivo). Añadir fotos usa la misma subida que «Nueva orden».
+     Solo órdenes de la cuenta de AMJ: en las de la web, cancelar puede cobrarle al cliente la tarjeta retenida, y una foto de AMJ saldría como del técnico. */
+  const BETA = /\/beta\//.test(location.pathname);
+  const deAMJ = (o) => o.customer_kind === 'company' && /^AMJ MAINTENANCE$/i.test((o.customer_name || '').trim());
+  const viva = (o) => !['draft', 'completed', 'cancelled'].includes(o.status);
+  const empezada = (o) => !!o.started_at || ['in_progress', 'materials_pending_approval', 'materials_approved', 'materials_rejected'].includes(o.status);
+  const gestionable = (o) => BETA && !pilotoSP(o) && deAMJ(o) && viva(o);
+  /* la orden tal como está ahora en el servidor: el estado y la revisión pueden haber cambiado desde que se abrió la lista */
+  const actual = async (o) => { const l = await llamar('amj_admin_orders', { p_filter: 'todas', p_limit: 1, p_before: Number(o.reference) + 1 }); const x = l.find((z) => z.id === o.id); if (!x) throw new Error('No encuentro la orden. Recarga el Panel.'); return x; };
+  const pie = (...n) => E('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px' }, ...n);
+
+  async function cancelar(o, volver) {
+    const c = modal('Cancelar orden · AMJ-' + o.reference), evento = uuid(), estado = E('div', { class: 'nota', role: 'status', text: 'Comprobando la orden…' }); c.append(estado);
+    let x; try { x = await actual(o); } catch (e) { estado.className = 'err'; estado.textContent = msg(e); c.append(pie(E('button', { class: 'bt s', text: 'Volver', onclick: volver }))); return; }
+    if (!gestionable(x)) { estado.className = 'err'; estado.textContent = !viva(x) ? 'Esta orden está ' + (ESTADOS[x.status] || x.status).toLowerCase() + ': ya no se puede cancelar.' : 'Es una orden de la web: cancelarla puede cobrarle al cliente. Hazlo desde la app de AMJ Empresas.'; c.append(pie(E('button', { class: 'bt s', text: 'Volver', onclick: volver }))); return; }
+    const tec = (x.technician_name || '').split(' ')[0], motivo = E('textarea', { maxlength: 500, placeholder: 'Por ejemplo: el cliente ya no lo necesita' });
+    const ok = E('button', { class: 'bt', text: 'Cancelar la orden' }), no = E('button', { class: 'bt s', text: 'Volver', onclick: volver }); let seguro = false;
+    estado.textContent = '';
+    c.prepend(E('div', { class: 'nota', text: [ESTADOS[x.status] || x.status, x.description, x.address].filter(Boolean).join(' · ') }),
+      E('div', { class: 'caja' }, E('b', { text: 'Qué pasa si la cancelas' }), E('ul', { style: 'margin:6px 0 0;padding-left:18px' },
+        E('li', { text: tec ? 'A ' + tec + ' le llega el aviso de que está cancelada.' : 'No tiene técnico: no se avisa a nadie.' }), E('li', { text: 'No gasta cupo del cliente ni genera pago al técnico.' }), E('li', { text: 'No se puede recuperar: habría que crear otra.' }))),
+      empezada(x) ? E('div', { class: 'caja err', text: (tec || 'El técnico') + ' ya ha empezado. Si la cancelas, no cobra ese tiempo. Si estuvo allí, usa «Cerrar como no realizada» o «Cerrar con horas manuales».' }) : '', campo('Motivo', motivo));
+    motivo.oninput = () => { if (seguro) { seguro = false; ok.textContent = 'Cancelar la orden'; estado.textContent = ''; } };
+    c.append(pie(ok, no));
+    ok.onclick = async () => {
+      const t = motivo.value.trim(); if (t.length < 3) { estado.className = 'err'; estado.textContent = 'Escribe el motivo.'; return; }
+      if (!seguro) { seguro = true; ok.textContent = 'Sí, cancelar AMJ-' + x.reference; estado.className = 'nota'; estado.textContent = 'No se puede deshacer. Pulsa otra vez para confirmar.'; return; }
+      ok.disabled = motivo.disabled = true; estado.className = 'nota'; estado.textContent = 'Cancelando…';
+      try { await llamar('amj_service_action', { p_id: x.id, p_revision: x.revision, p_event: evento, p_action: 'cancel', p_input: { reason: t } });
+        estado.className = 'ok'; estado.textContent = '✔ AMJ-' + x.reference + ' cancelada.'; no.remove(); ok.replaceWith(E('button', { class: 'bt', text: 'Cerrar', onclick: volver }));
+      } catch (e) { estado.className = 'err'; estado.textContent = /STALE_REVISION/.test(e.message) ? 'La orden ha cambiado mientras tanto. Vuelve y ábrela otra vez.' : msg(e); ok.disabled = motivo.disabled = false; seguro = false; ok.textContent = 'Cancelar la orden'; }
+    };
+  }
+
+  async function fotosOrden(o, volver) {
+    const c = modal('Añadir fotos o vídeos · AMJ-' + o.reference), estado = E('div', { class: 'nota', role: 'status', text: 'Comprobando la orden…' }); c.append(estado);
+    const atras = E('button', { class: 'bt s', text: 'Volver', onclick: volver });
+    let x; try { x = await actual(o); } catch (e) { estado.className = 'err'; estado.textContent = msg(e); c.append(pie(atras)); return; }
+    if (!gestionable(x)) { estado.className = 'err'; estado.textContent = !viva(x) ? 'Esta orden está ' + (ESTADOS[x.status] || x.status).toLowerCase() + ': ya no admite fotos.' : 'Es una orden de la web: las fotos las suben el cliente y el técnico.'; c.append(pie(atras)); return; }
+    const fotos = E('input', { type: 'file', accept: 'image/*,video/mp4,video/quicktime', multiple: true }), ok = E('button', { class: 'bt', text: 'Subir' }), adj = adjuntos(fotos, () => ok);
+    estado.textContent = '';
+    c.prepend(E('div', { class: 'nota', text: [ESTADOS[x.status] || x.status, x.description, x.address].filter(Boolean).join(' · ') }), campo('Fotos y vídeos', fotos), adj.caja,
+      E('div', { class: 'nota', text: 'Le salen al técnico en la orden como enviadas por el cliente. No le llega aviso: si ya va de camino, díselo. Las fotos entran en el informe al cliente.' }));
+    c.append(pie(ok, atras));
+    ok.onclick = async () => {
+      const l = adj.lista.slice(); if (!l.length) { estado.className = 'err'; estado.textContent = 'Pega o elige al menos una foto.'; return; }
+      ok.disabled = fotos.disabled = true; estado.className = 'nota'; const s = await subirFotos(x.id, l, (i, n) => { estado.textContent = 'Subiendo ' + i + ' de ' + n + '…'; });
+      adj.cierra(); estado.className = s.errores.length ? 'err' : 'ok'; estado.textContent = (s.errores.length ? '' : '✔ ') + s.ok + ' de ' + s.total + ' subidas a AMJ-' + x.reference + '.' + (s.errores.length ? ' No se pudo: ' + s.errores.join('; ').replace(/MEDIA_LIMIT/g, 'la orden ya tiene 20 archivos') : '');
+      atras.remove(); ok.replaceWith(E('button', { class: 'bt', text: 'Cerrar', onclick: volver }));
+    };
+  }
+
   /* ---------- Conexión con el Panel ---------- */
   function conectar() {
     const nuevo0 = document.getElementById('newo');
@@ -463,7 +517,7 @@
       const g = E('button', { class: (nuevo.className || '') + ' gestion-btn', id: 'gestion-btn', text: 'Gestionar órdenes', onclick: () => gestionar('sin_tecnico') });
       nuevo.after(g);
     }
-    window.AMJGestion = { comercialSP, financeSP, nuevaOrden, gestionar, asignar, accion };
+    window.AMJGestion = { comercialSP, financeSP, nuevaOrden, gestionar, asignar, accion, ...(BETA ? { cancelar, fotosOrden } : {}) };
     return true;
   }
   if (!conectar()) { const t = setInterval(() => { if (conectar()) clearInterval(t); }, 300); setTimeout(() => clearInterval(t), 60000); }
