@@ -9,7 +9,7 @@ I = lambda n: f'00000000-0000-4000-8000-000000000{n}'; TEC = I(900)
 ORD = dict(id=I(688), reference=688, revision=1, status='completed', service='Fontanería', description='HELPBCN-EN1_2 | Orden ficticia', address='Calle 1', locality='Barcelona', technician_id=TEC, technician_name='Técnico Uno', created_at='2026-12-29T09:00:00Z', started_at='2026-12-29T10:00:00Z', finished_at='2026-12-29T11:00:00Z')
 vid = lambda n, tipo, quien: dict(id=I(n), object_path=f'{I(688)}/{I(n)}', content_type=tipo, created_at='2026-12-29T12:08:22Z', caption=None, uploader_id=quien, byte_count=len(MP4))
 def prueba(b, base, ancho):
-    beta = bool(base); pedidos = []; modo = {}; E = []; cx = b.new_context(viewport=dict(width=ancho, height=900), service_workers='block', accept_downloads=True); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
+    pedidos = []; modo = {}; E = []; cx = b.new_context(viewport=dict(width=ancho, height=900), service_workers='block', accept_downloads=True); p = cx.new_page(); p.on('pageerror', lambda e: E.append(str(e)))
     def r(route):
         q = route.request; u = q.url.split('?')[0]
         if u.startswith('blob:'): return route.continue_()
@@ -28,7 +28,6 @@ def prueba(b, base, ancho):
     p.add_init_script("sessionStorage.setItem('amj.panel.session',JSON.stringify({access_token:'x.y.z',refresh_token:'r',expires_at:Date.now()+9e6,email:'a@b.c'}));window.env=[];navigator.canShare=()=>true;navigator.share=async d=>{env.push([d.files[0].name,d.files[0].type,d.files[0].size])}")
     abre = lambda: (p.keyboard.press('Escape'), p.wait_for_timeout(300), p.locator('#tb tr.r', has_text='AMJ-688').click(), p.wait_for_timeout(700)); D = p.locator('#dr')
     p.goto(BASE + base + '?seccion=ordenes'); p.wait_for_timeout(1300); abre()
-    if not beta: assert 'Vídeos' not in D.inner_text(), 'en el principal todavía no'; assert not E, E; cx.close(); return
     t = D.inner_text(); assert 'Vídeo 1 del técnico' in t and 'Vídeo 2 del cliente o AMJ' in t and 'Esta orden no tiene fotos' in t, t; assert not pedidos, 'no descarga nada hasta pulsar'
     v = D.locator('.vid').first; v.get_by_role('button', name='Ver').click(); p.wait_for_function("document.querySelector('#dr video')&&document.querySelector('#dr video').currentTime>0.2"); assert v.locator('video').evaluate('v=>v.videoWidth') == 320
     if OUT: v.scroll_into_view_if_needed(); p.screenshot(path=str(OUT/f'videos-{ancho}.png'))
@@ -42,5 +41,5 @@ def prueba(b, base, ancho):
     assert not E, E; cx.close()
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--autoplay-policy=no-user-gesture-required'])
-    prueba(b, '', 1360); prueba(b, 'beta/', 1360); prueba(b, 'beta/', 390); b.close()
-print('PASA: vídeos en la ficha (beta), ordenador y móvil; el principal no cambia.')
+    [prueba(b, x, n) for x in ('', 'beta/') for n in (1360, 390)]; b.close()
+print('PASA: vídeos en la ficha; ordenador y móvil, Panel principal y beta.')
