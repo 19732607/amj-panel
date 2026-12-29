@@ -123,8 +123,7 @@
 
   /* 29/12/2026 (Antonio: «debe admitir pegado»): fotos y vídeos pegados en el recuadro (Ctrl+V, Cmd+V o botón derecho › Pegar), además de elegidos.
      El botón «Pegar foto» solo sale donde el navegador deja leer lo copiado; el de la app de Claude no deja.
-     Se ven en miniatura y se quitan antes de crear la orden. De momento solo en beta/; el principal sigue como estaba. */
-  const PEGAR = /\/beta\//.test(location.pathname);
+     Se ven en miniatura y se quitan antes de crear la orden. Validado por Antonio con la AMJ-690 (29/12/2026, 20:44): beta y principal. */
   function adjuntos(entrada, vivo) {
     const lista = [], tira = E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }), aviso = E('div', { class: 'nota', role: 'status' }); let n = 0;
     const pinta = () => tira.replaceChildren(...lista.map((f) => { const quita = E('button', { type: 'button', 'aria-label': 'Quitar ' + f.name, text: '×', style: 'position:absolute;top:2px;right:2px;width:28px;height:28px;border:0;border-radius:14px;background:#0d2140;color:#fff;font-size:18px;line-height:1;cursor:pointer', onclick: () => { lista.splice(lista.indexOf(f), 1); pinta(); aviso.textContent = lista.length ? lista.length + ' de 20' : ''; } });
@@ -177,7 +176,7 @@
     const fotos = E('input', { type: 'file', accept: 'image/*,video/mp4,video/quicktime', multiple: true });
     const estado = E('div', { class: 'nota' });
     const crear = E('button', { class: 'bt', text: 'Crear orden' });
-    const adj = PEGAR ? adjuntos(fotos, () => crear) : null;
+    const adj = adjuntos(fotos, () => crear);
     async function cargarPisos() {
       piso.replaceChildren(E('option', { value: '', text: 'Cargando pisos…' })); piso.disabled = true;
       try {
@@ -215,7 +214,7 @@
           p_nombre: nombre.value.trim(), p_telefono: telefono.value.trim(), p_acceso: acceso.value.trim(), p_prueba: prueba.checked }) : suma.length ? await crearConPendiente() : await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
           p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
         let textoFotos = '';
-        const archivos = adj ? adj.lista.slice() : fotos.files; if (adj) { fotos.disabled = true; adj.cierra(); }
+        const archivos = adj.lista.slice(); fotos.disabled = true; adj.cierra();
         if (archivos.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, archivos, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
           textoFotos = ' Fotos: ' + sub.ok + ' de ' + sub.total + ' subidas' + (sub.errores.length ? ' (no se pudo: ' + sub.errores.join('; ') + ')' : '') + '.'; }
         estado.className = 'ok'; estado.textContent = '✔ AMJ-' + r.reference + ' creada' + (r.replayed ? ' (ya estaba creada; no se ha duplicado)' : '') + '. Estado: ' + (ESTADOS[r.status] || r.status) + '.' + textoFotos;
@@ -232,7 +231,7 @@
     para.onchange = elegido; elegido(); cPara.style.display = nPara.style.display = 'none'; llamar('amj_admin_ordenes_cliente', {}).then(() => { cPara.style.display = nPara.style.display = ''; }).catch(() => {});
     c.append(cPara, nPara, ...deContrato, persona, sitio, campo('Servicio', serv), campo('Incidencia', desc),
       E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
-      campo(adj ? 'Fotos y vídeos (los verá el técnico)' : 'Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos), ...(adj ? [adj.caja] : []),
+      campo('Fotos y vídeos (opcional, hasta 20; los verá el técnico)', fotos), adj.caja,
       E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),
       E('div', { class: 'nota', text: 'La orden entra en el mismo circuito que las de la app: sale en el Panel y en la app al momento. Después asignas el técnico aquí mismo.' }),
       E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, crear, estado));

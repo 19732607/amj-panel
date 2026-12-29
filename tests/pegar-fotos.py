@@ -29,7 +29,7 @@ def prueba(b, ancho, cap):
     p.route('**/*', r); p.add_init_script("sessionStorage.setItem('amj.panel.session',JSON.stringify({access_token:'x.y.z',refresh_token:'r',expires_at:Date.now()+36e5,email:'e@e.invalid'}))")
     g = p.locator('#gx'); C = lambda n: g.get_by_label(re.compile('^' + n)).first; mini = g.locator('.adj'); boton = lambda n: g.get_by_role('button', name=n, exact=True)
     def abre(base): p.goto(BASE + base); p.wait_for_function('window.AMJGestion'); p.wait_for_timeout(500); p.evaluate('AMJGestion.nuevaOrden()'); C('Piso o lugar').locator('option', has_text='PR18').wait_for(state='attached')
-    abre(''); assert boton('Pegar foto').count() == 0 and not p.evaluate(PEGA, [1, '', '#gx textarea', None]) and mini.count() == 0, 'el principal sigue igual'
+    abre(''); assert p.evaluate(PEGA, [1, '', '.pegar-zona', None]) and mini.count() == 1, 'también en el principal'
     abre('beta/')
     assert p.evaluate(PEGA, [1, '', '#gx textarea', None]) and mini.count() == 1, 'una captura pegada, aunque se esté escribiendo'
     assert not p.evaluate(PEGA, [1, 'texto de Word', '#gx textarea', None]) and mini.count() == 1, 'el texto se pega como texto'
@@ -52,4 +52,4 @@ def prueba(b, ancho, cap):
     assert not E, E; cx.close()
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox']); bloqueado(b); prueba(b, 1360, 'pc'); prueba(b, 390, 'movil'); b.close()
-print('PASA: pegar fotos y vídeos en «Nueva orden»: teclado, botón, quitar, límite y subida; ordenador y móvil. El principal, igual.')
+print('PASA: pegar fotos y vídeos en «Nueva orden»: teclado, botón, quitar, límite y subida; ordenador y móvil. Beta y principal.')
