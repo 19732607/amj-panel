@@ -76,6 +76,13 @@ def prueba(b, ancho, cap):
     p.goto(BASE + '?orden=586'); w(2500); dr = p.locator('#dr'); assert 'AMJ-586' in dr.inner_text() and 'ajustadas por AMJ' in dr.inner_text(), dr.inner_text()[:400]; dr.get_by_role('button', name='Volver a las de la app').click(); D.wait_for(); w(); D.get_by_label('Motivo').fill('Me equivoqué'); go.click(); D.wait_for(state='detached'); assert G[-1][1]['p_horas'] is None and G[-1][1]['p_guardar']
     p.goto(BASE + '?seccion=alertas'); w(2000); assert 'Dinero ·' in t.inner_text()
     abre('', 'pagos'); x = t.inner_text(); assert 'En espera' in x and '28/12' in x, x[900:2200]; foto('pagos')
+    # a un técnico le falla la app: se le puede llamar desde el aviso; si no es técnico, no se ofrece
+    V.extend([dict(clave='movil_aviso:clave:'+I(900)[:8], detalle='Técnico Uno: no consigue guardar su contraseña nueva en la app. Ha fallado 30 veces.', desde='2026-12-29T09:00:00Z', visto='2026-12-29T09:00:00Z', clase='ordenes', conexion=10, prioridad=3),
+          dict(clave='movil_aviso:entrar:ffffffff', detalle='Cliente Ejemplo: no consigue entrar en la app. Ha fallado 6 veces.', desde='2026-12-29T09:00:00Z', visto='2026-12-29T09:00:00Z', clase='ordenes', conexion=10, prioridad=3)])
+    for base in ('beta/', ''):
+        abre(base, 'alertas'); x = t.inner_text(); assert 'no consigue guardar su contraseña' in x and 'Cliente Ejemplo' in x and 'undefined' not in x, x[:1500]
+        assert t.get_by_role('button', name=re.compile('Llamar al técnico.*Técnico Uno')).count() == 1 and t.get_by_role('button', name=re.compile('WhatsApp al técnico.*Técnico Uno')).count() == 1 and t.get_by_role('button', name=re.compile('Llamar.*Cliente Ejemplo')).count() == 0, 'botones'
+    foto('movil-falla'); del V[-2:]
     # con el servidor de antes no se rompe nada
     modo['viejo'] = 1; abre('', 'alertas'); x = t.inner_text(); assert 'Banco ····1340' in x and 'undefined' not in x and 'Algo que nadie ha clasificado' in x and 'Lo lleva Claude' not in x, 'sin clasificar por el servidor, todo a la vista'; assert p.locator('#navea').is_hidden(); assert not E, E; cx.close()
 with sync_playwright() as q:
