@@ -3035,7 +3035,22 @@ function ingPanel(clientes){ const f=ingForm; if(!f) return null; const c=el('di
   if(f.error){ const e=el('div',null,f.error); e.style.cssText='color:var(--no,#b4232a);font-size:13px;margin:4px 0 10px'; c.append(e) }
   const bar=el('div'); bar.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:4px';
   bar.append(ingBoton(ingBusy?'Guardando…':(f.tipo==='anular'?'Anular':'Guardar'),ingEnviar,true),ingBoton('Cancelar',ingCerrar)); c.append(bar); return c }
-const DRM={}, DRT={}; let drId=null;
+const DRM={}, DRT={}, DRV={}; let drId=null;
+/* Vídeos de la orden (Antonio, 29/12/2026): solo en la ficha, nunca en los informes. Se piden aparte de las fotos (si fallan, las fotos siguen) y
+   cada vídeo se descarga solo al pulsarlo. De momento solo en beta. */
+const VIDB=location.pathname.includes('/beta/'), VIDU={};
+const vidNombre=(m,ref)=>'AMJ-'+ref+'-'+String(m.id).slice(0,8)+(m.content_type==='video/quicktime'?'.mov':'.mp4');
+function vidArchivo(m,ref){ return VIDU[m.id]||(VIDU[m.id]=(async()=>{ const r=await fetch(SB+'/functions/v1/amj-service-media?file='+encodeURIComponent(m.id),{headers:await authHdr()}); if(!r.ok) throw new Error('vídeo '+r.status);
+  return new File([await r.blob()],vidNombre(m,ref),{type:m.content_type}) })().catch(e=>{ delete VIDU[m.id]; throw e })) }
+function vidBloque(o,m,i){ const c=el('div','vid'), msg=el('div','dsn'), bs=el('div','vidb'), hora=new Date(m.created_at).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}), tam=m.byte_count?' · '+(m.byte_count/1e6).toFixed(1).replace('.',',')+' MB':'';
+  const quien=m.uploader_id&&o.tid?(m.uploader_id===o.tid?'del técnico':'del cliente o AMJ'):''; c.append(el('div','vidt','Vídeo '+(i+1)+(quien?' '+quien:'')+' · '+hora+tam)); if(m.caption) c.append(el('div','dsn',m.caption));
+  const bt=(t,f)=>{ const b=ingBoton(t,()=>{}); b.disabled=false; b.type='button'; b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; msg.textContent='Cargando el vídeo…'; try{ msg.textContent=await f()||'' }catch(e){ msg.textContent=e.name==='AbortError'?'':'No se ha podido cargar el vídeo. Vuelve a pulsar.' } b.disabled=false }; bs.append(b); return b };
+  const url=f=>f._u||(f._u=URL.createObjectURL(f));
+  const baja=f=>{ const a=el('a'); a.href=url(f); a.download=f.name; document.body.append(a); a.click(); a.remove(); return 'Descargado: '+f.name+'. Ya puedes adjuntarlo en un correo o en WhatsApp.' };
+  const ver=bt('▶ Ver',async()=>{ const f=await vidArchivo(m,o.ref); let v=c.querySelector('video'); if(!v){ v=el('video'); v.controls=true; v.playsInline=true; v.src=url(f); v.onerror=()=>{ v.remove(); ver.hidden=false; msg.textContent='Este navegador no puede reproducir el formato del vídeo. Descárgalo y ábrelo en el ordenador.' }; bs.before(v) } ver.hidden=true; v.play().catch(()=>{}) });
+  bt('Descargar',async()=>baja(await vidArchivo(m,o.ref)));
+  if(navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.mp4',{type:'video/mp4'})]})) bt('Reenviar',async()=>{ const f=await vidArchivo(m,o.ref); try{ await navigator.share({files:[f],title:'AMJ-'+o.ref}) }catch(e){ if(e.name==='NotAllowedError') return 'Vídeo listo. Pulsa «Reenviar» otra vez.'; throw e } });
+  c.append(bs,msg); return c }
 function drBloque(c,titulo){ c.append(el('h4','dsh',titulo)); const b=el('div','dsb'); c.append(b); return b }
 function drFila(b,k,v,cls){ const r=el('div','row'+(cls?' '+cls:'')), s=el('span'); if(v instanceof Node) s.append(v); else s.textContent=v; r.append(el('span',null,k),s); b.append(r) }
 function drTabla(b,head,rows){ const t=el('table','dtb'), tr=el('tr'); head.forEach(x=>tr.append(el('th',null,x))); t.append(tr);
@@ -3049,6 +3064,8 @@ function drExtra(o,c){ c.textContent='';
   else if(F===null) bf.append(el('div','muted','No se han podido cargar las fotos. Cierra la ficha y vuelve a abrirla.'));
   else if(!F.length) bf.append(el('div','muted','Esta orden no tiene fotos.'));
   else { const w=el('div','rph'); F.forEach(m=>w.append(repThumb(m))); bf.append(w,el('div','dsn','Pulsa una foto para verla en grande.')) }
+  /* --- vídeos */
+  const V=DRV[o.id]; if(VIDB&&(V===null||V&&V.length)){ const bv=drBloque(c,'Vídeos'+(V?' · '+V.length:'')); if(V===null) bv.append(el('div','muted','No se han podido cargar los vídeos. Cierra la ficha y vuelve a abrirla.')); else V.forEach((m,i)=>bv.append(m._n||(m._n=vidBloque(o,m,i)))) }
   /* --- materiales: lo declarado por el técnico, sus tickets y lo que entra en el informe al cliente */
   const L=DRT[o.id], x=CTX&&CTX[o.id], bm=drBloque(c,'Materiales');
   if(L===undefined) bm.append(el('div','muted','Cargando materiales…'));
@@ -3093,6 +3110,8 @@ function drExtra(o,c){ c.textContent='';
       else if(r.invoiced) bp.append(el('div','dsn','Incluida en una factura del técnico.')) } }
 }
 function drCarga(o,c){ drId=o.id; const pinta=()=>{ if(drId===o.id&&$('dr').classList.contains('open')) drExtra(o,c) }; pinta();
+  if(VIDB) rest('amj_service_media?select=id,content_type,created_at,caption,uploader_id,byte_count&state=eq.verified&content_type=like.video%2F*&order_id=eq.'+o.id+'&order=created_at')
+   .then(v=>{ if(!Array.isArray(v)) throw new Error('respuesta incompleta'); const antes=DRV[o.id]||[]; DRV[o.id]=v.map(x=>antes.find(y=>y.id===x.id)||x) }).catch(()=>{ if(!Array.isArray(DRV[o.id])) DRV[o.id]=null }).then(pinta);
   const inl='('+o.id+')';
   Promise.all([rest('amj_service_media?select=id,order_id,object_path,content_type,created_at,caption&state=eq.verified&content_type=like.image%2F*&order_id=in.'+inl+'&order=created_at'),
     rest('amj_order_materials?select=order_id,position,description,quantity,unit_price,subtotal,iva,total&order_id=in.'+inl+'&order=position')])
@@ -4145,7 +4164,7 @@ function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden
   /* ?orden=586: el correo de la mañana abre cada orden con un toque */
   const pide=/^\d{1,9}$/.exec(new URLSearchParams(location.search).get('orden')||''); if(pide&&!ordenPedida){ ordenPedida=true; let v=0; const abre=setInterval(()=>{ const o=O.find(x=>Number(x.ref)===Number(pide[0])); if(o||++v>60||!session) clearInterval(abre); if(o) openDr(o) },500) }
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }
-function logout(){ secFirma='';periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
+function logout(){ secFirma='';periodoPagos='';desplegadosPago.clear();payForm=null;payMsg=null;P=null;FC=undefined;FCE=false;payT='';payRep='';finMesCotejo='';bancoIg=null;refrescarBancoProgramado=()=>{};refrescarDetalleBanco=async()=>{};finVistaFirma=null;finExpedientesVista=null;finExternasVista=null;borradoresFin.clear(); ingForm=null; ingMsg=null; finMes={}; pestanasClientes.limpiar(); banco={estado:'inicial',extracto:null,detalle:false}; gastos=nuevoEstadoGastos(); clearSession(); clearInterval(timer); O=[]; prevRev={}; lastOk=0; $('app').hidden=true; $('login').hidden=false; $('fab').hidden=true; nwClose(); repSendClose(); /* al salir se cierra la ventana del informe y se liberan sus archivos */ repSel=new Set(); repSelW=new Set(); repView=false; CTX=undefined; PERS=undefined; for(const k in CUP) delete CUP[k]; PEND=undefined; pendP=null; for(const k in MED) delete MED[k]; for(const k in VIDU){ VIDU[k].then(f=>f._u&&URL.revokeObjectURL(f._u)).catch(()=>{}); delete VIDU[k] } for(const k in DRV) delete DRV[k]; for(const k in MAT) delete MAT[k]; for(const k in THU){ try{ if(typeof THU[k]==='string'&&THU[k].startsWith('blob:')) URL.revokeObjectURL(THU[k]) }catch(e){} delete THU[k] } }
 $('lf').addEventListener('submit',async e=>{ e.preventDefault(); $('lerr').textContent=''; $('lb').disabled=true;
   try{ const em=$('le').value.trim().toLowerCase(); const j=await auth('token?grant_type=password',{email:em,password:$('lp').value});
     saveSession({access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+j.expires_in*1000,email:em},$('lr').checked); $('lp').value=''; start() }

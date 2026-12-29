@@ -159,7 +159,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 .dtb tr.tot td{font-weight:700}
 .dsb .row.tot span{font-weight:700;color:var(--txt)}
 .dsb .row span:last-child{text-align:right}
-.drawer .rth{width:112px;height:112px}
+.drawer .rth{width:112px;height:112px}.vid{border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}.vid video{display:block;width:100%;max-height:60vh;background:#000;border-radius:6px;margin:8px 0}.vidt{font-weight:600}.vidb{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 
 
 .banco-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.banco-cab h3{margin:0}
@@ -280,7 +280,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=parpadeo-20261228';
+  programa.src = 'panel.js?v=videos-20261229';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
