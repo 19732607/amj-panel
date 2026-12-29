@@ -121,6 +121,32 @@
     return res;
   }
 
+  /* 29/12/2026 (Antonio: «debe admitir pegado»): fotos y vídeos pegados con Ctrl+V / Cmd+V o con el botón «Pegar foto», además de elegidos.
+     Se ven en miniatura y se quitan antes de crear la orden. De momento solo en beta/; el principal sigue como estaba. */
+  const PEGAR = /\/beta\//.test(location.pathname);
+  function adjuntos(entrada, vivo) {
+    const lista = [], tira = E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }), aviso = E('div', { class: 'nota', role: 'status' }); let n = 0;
+    const pinta = () => tira.replaceChildren(...lista.map((f) => { const quita = E('button', { type: 'button', 'aria-label': 'Quitar ' + f.name, text: '×', style: 'position:absolute;top:2px;right:2px;width:28px;height:28px;border:0;border-radius:14px;background:#0d2140;color:#fff;font-size:18px;line-height:1;cursor:pointer', onclick: () => { lista.splice(lista.indexOf(f), 1); pinta(); aviso.textContent = lista.length ? lista.length + ' de 20' : ''; } });
+      let v; if (/^video\//.test(f.type)) v = E('div', { text: '▶ ' + f.name, style: 'padding:30px 6px 6px;font-size:11px;overflow:hidden;height:100%;box-sizing:border-box;background:#e9eef6' });
+      else { const u = URL.createObjectURL(f); v = E('img', { alt: f.name, src: u, style: 'width:100%;height:100%;object-fit:cover', onload: () => URL.revokeObjectURL(u), onerror: () => URL.revokeObjectURL(u) }); }
+      return E('div', { class: 'adj', style: 'position:relative;width:88px;height:88px;border-radius:8px;overflow:hidden;border:1px solid #c8d2e1' }, v, quita); }));
+    const suma = (fs, pegado) => { const valen = fs.filter((f) => /^image\//.test(f.type) || f.type === 'video/mp4' || f.type === 'video/quicktime'), caben = valen.slice(0, 20 - lista.length);
+      caben.forEach((f) => lista.push(pegado ? new File([f], 'pegada-' + (++n) + '.' + (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('quicktime', 'mov'), { type: f.type }) : f)); pinta();
+      aviso.textContent = !valen.length ? 'Eso no es una foto ni un vídeo MP4 o MOV.' : caben.length < valen.length ? 'Solo caben 20. Las demás no se han añadido.' : lista.length + ' de 20'; };
+    entrada.addEventListener('change', () => { if (entrada.files.length) suma(Array.from(entrada.files)); entrada.value = ''; });
+    const alPegar = (e) => { if (!vivo().isConnected) { document.removeEventListener('paste', alPegar); return; } if (document.getElementById('gx').hidden) return;
+      const d = e.clipboardData, fs = Array.from((d && d.files) || []); if (!fs.length) return;
+      /* al copiar texto de Word o Excel llega también una imagen: en un campo de escribir manda el texto */
+      if (d.getData('text/plain') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
+      e.preventDefault(); if (activo) suma(fs, true); };
+    let activo = true; document.addEventListener('paste', alPegar);
+    const boton = E('button', { type: 'button', class: 'bt s', text: 'Pegar foto', onclick: async () => {
+      try { const fs = []; for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => /^image\//.test(x)); if (t) fs.push(await it.getType(t)); }
+        if (fs.length) suma(fs, true); else aviso.textContent = 'No hay ninguna foto copiada.'; } catch (_) { aviso.textContent = 'El navegador no deja leer lo copiado. Pulsa Ctrl+V (en Mac, Cmd+V) o elige el archivo.'; } } });
+    const caja = E('div', { style: 'margin-bottom:10px' }, tira, navigator.clipboard && navigator.clipboard.read ? boton : null, aviso);
+    return { lista, caja, cierra: () => { activo = false; caja.remove(); } };
+  }
+
   /* ---------- Nueva orden (real) ---------- */
   function nuevaOrden() {
     try { document.getElementById('nw').hidden = true; } catch (_) {}
@@ -143,6 +169,7 @@
     const fotos = E('input', { type: 'file', accept: 'image/*,video/mp4,video/quicktime', multiple: true });
     const estado = E('div', { class: 'nota' });
     const crear = E('button', { class: 'bt', text: 'Crear orden' });
+    const adj = PEGAR ? adjuntos(fotos, () => crear) : null;
     async function cargarPisos() {
       piso.replaceChildren(E('option', { value: '', text: 'Cargando pisos…' })); piso.disabled = true;
       try {
@@ -180,7 +207,8 @@
           p_nombre: nombre.value.trim(), p_telefono: telefono.value.trim(), p_acceso: acceso.value.trim(), p_prueba: prueba.checked }) : suma.length ? await crearConPendiente() : await llamar('amj_admin_crear_orden', { p_event: evento, p_cliente: cli.value, p_codigo: piso.value, p_servicio: serv.value, p_descripcion: desc.value.trim(),
           p_fecha: fecha.value, p_hora: hora.value, p_acceso: acceso.value.trim(), p_prueba: prueba.checked });
         let textoFotos = '';
-        if (fotos.files.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, fotos.files, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
+        const archivos = adj ? adj.lista.slice() : fotos.files; if (adj) { fotos.disabled = true; adj.cierra(); }
+        if (archivos.length) { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo fotos…'; const sub = await subirFotos(r.id, archivos, (i, n) => { estado.textContent = 'Orden AMJ-' + r.reference + ' creada. Subiendo foto ' + i + ' de ' + n + '…'; });
           textoFotos = ' Fotos: ' + sub.ok + ' de ' + sub.total + ' subidas' + (sub.errores.length ? ' (no se pudo: ' + sub.errores.join('; ') + ')' : '') + '.'; }
         estado.className = 'ok'; estado.textContent = '✔ AMJ-' + r.reference + ' creada' + (r.replayed ? ' (ya estaba creada; no se ha duplicado)' : '') + '. Estado: ' + (ESTADOS[r.status] || r.status) + '.' + textoFotos;
         crear.replaceWith(E('div', { class: 'acc', style: 'display:flex;gap:8px;flex-wrap:wrap' },
@@ -196,7 +224,7 @@
     para.onchange = elegido; elegido(); cPara.style.display = nPara.style.display = 'none'; llamar('amj_admin_ordenes_cliente', {}).then(() => { cPara.style.display = nPara.style.display = ''; }).catch(() => {});
     c.append(cPara, nPara, ...deContrato, persona, sitio, campo('Servicio', serv), campo('Incidencia', desc),
       E('div', { class: 'fila' }, campo('Fecha solicitada', fecha), campo('Hora', hora)), campo('Instrucciones de acceso', acceso),
-      campo('Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos),
+      campo(adj ? 'Fotos y vídeos: cópialos en WhatsApp o donde estén y pega aquí (Ctrl+V, en Mac Cmd+V). También puedes elegirlos' : 'Fotos o vídeos de la incidencia (opcional, hasta 20; los verá el técnico)', fotos), ...(adj ? [adj.caja] : []),
       E('label', { class: 'gx-c', style: 'flex-direction:row;align-items:center;gap:8px' }, prueba, E('span', { text: 'Orden de PRUEBA (el técnico verá «NO DESPLAZARSE»)' })),
       E('div', { class: 'nota', text: 'La orden entra en el mismo circuito que las de la app: sale en el Panel y en la app al momento. Después asignas el técnico aquí mismo.' }),
       E('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px' }, crear, estado));
