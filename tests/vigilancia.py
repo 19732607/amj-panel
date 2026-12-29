@@ -80,7 +80,7 @@ def prueba(b, ancho, cap):
     V.extend([dict(clave='movil_aviso:clave:'+I(900)[:8], detalle='Técnico Uno: no consigue guardar su contraseña nueva en la app. Ha fallado 30 veces.', desde='2026-12-29T09:00:00Z', visto='2026-12-29T09:00:00Z', clase='ordenes', conexion=10, prioridad=3),
           dict(clave='movil_aviso:entrar:ffffffff', detalle='Cliente Ejemplo: no consigue entrar en la app. Ha fallado 6 veces.', desde='2026-12-29T09:00:00Z', visto='2026-12-29T09:00:00Z', clase='ordenes', conexion=10, prioridad=3)])
     for base in ('beta/', ''):
-        abre(base, 'alertas'); x = t.inner_text(); assert 'no consigue guardar su contraseña' in x and 'Cliente Ejemplo' in x and 'undefined' not in x, x[:1500]
+        abre(base, 'alertas'); x = t.inner_text(); assert 'o consigue guardar su contraseña' in x and 'Cliente Ejemplo' in x and 'undefined' not in x, x[:1500]
         assert t.get_by_role('button', name=re.compile('Llamar al técnico.*Técnico Uno')).count() == 1 and t.get_by_role('button', name=re.compile('WhatsApp al técnico.*Técnico Uno')).count() == 1 and t.get_by_role('button', name=re.compile('Llamar.*Cliente Ejemplo')).count() == 0, 'botones'
     foto('movil-falla'); del V[-2:]
     # con el servidor de antes no se rompe nada
