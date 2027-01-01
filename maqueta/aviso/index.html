@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<!-- Maqueta (01/01/2027, pedida por Antonio). Datos inventados. No tiene ninguna conexión: la política de abajo impide enviar nada. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Nuevo aviso · A.M.J.</title>
+<meta property="og:title" content="Nuevo aviso · A.M.J.">
+<meta property="og:description" content="Elige el piso, cuenta qué ocurre y añade una foto. (Maqueta)">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://19732607.github.io/amj-panel/maqueta/aviso/">
+<meta property="og:image" content="https://19732607.github.io/amj-panel/maqueta/aviso/vista.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<link rel="icon" type="image/png" href="../../icono/panel-32.png">
+<link rel="apple-touch-icon" href="../../icono/panel-180.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#1b2533;font:16px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #1b7fb0;outline-offset:2px}
+::placeholder{color:#5f6b7a;opacity:1}
+[hidden]{display:none!important}
+header{background:#fff;border-bottom:1px solid #dfe5ec}
+header div{max-width:560px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between}
+header img{height:42px;width:auto}
+main{max-width:560px;margin:0 auto;padding:24px 20px 32px}
+h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em;color:#0d2a4a}
+.sub{margin:6px 0 0;color:#4a5666}
+.b{margin-top:24px;display:flex;flex-direction:column;gap:8px}
+.l{font-weight:600}
+.c{width:100%;min-height:50px;padding:12px 14px;border:1px solid #aab5c3;border-radius:10px;background:#fff}
+textarea.c{resize:vertical}
+.lista{background:#fff;border:1px solid #dfe5ec;border-radius:10px;overflow:hidden}
+.lista button{display:block;width:100%;min-height:52px;padding:7px 14px;border:0;border-bottom:1px solid #edf1f5;background:none;text-align:left}
+.lista button:last-child{border-bottom:0}
+.lista b,.sel b{font-weight:600}
+.p{display:block;font-size:14px;color:#4a5666}
+.lista p{margin:0;padding:14px}
+.sel{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 8px 10px 14px;border:2px solid #0d2a4a;border-radius:10px;background:#fff}
+.sel button{min-height:44px;padding:0 12px;border:0;background:none;font-size:15px;font-weight:600;color:#1b5d9c}
+.ojo{margin:0;padding:12px 14px;border-radius:10px;background:#fff1cc;color:#6b4700;font-size:15px}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dos button{min-height:50px;padding:6px 8px;border:2px solid #c5ced9;border-radius:10px;background:#fff;font-size:15px;font-weight:600}
+.dos button[aria-pressed=true]{border-color:#0d2a4a;background:#0d2a4a;color:#fff}
+.foto{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;border:1px dashed #7d8a9a;border-radius:10px;background:#fff;font-weight:600;color:#0d2a4a;cursor:pointer}
+.foto:focus-within{outline:3px solid #1b7fb0;outline-offset:2px}
+.foto input{position:absolute;opacity:0;width:1px;height:1px}
+.minis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.minis img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
+.go,.otro{width:100%;min-height:54px;border:2px solid #0d2a4a;border-radius:10px;background:#0d2a4a;color:#fff;font-size:17px;font-weight:700}
+.otro{background:#fff;color:#0d2a4a;margin-top:20px}
+#falta{margin:0;min-height:21px;font-size:15px;font-weight:600;text-align:center;color:#a11d1d}
+.ok h1{margin-top:20px}
+.ok .sub{margin-top:8px;color:#3b4756}
+.ficha{margin-top:20px;padding:16px;border:1px solid #dfe5ec;border-radius:12px;background:#fff;overflow-wrap:anywhere}
+.ficha b{display:block;font-size:20px;color:#0d2a4a}
+.ficha span{display:block;margin-top:4px}
+.pie{margin:24px 0 0;font-size:13px;color:#556070;text-align:center}
+</style>
+</head>
+<body>
+<header><div><img src="../../documentos/amj-horizontal.png" alt="A.M.J. Asset maintenance, just in time"><img src="../../diseno/logos/helphousing.png" alt="HELPHOUSING"></div></header>
+<main>
+<section id="form">
+<h1>Nuevo aviso</h1>
+<p class="sub">HELPHOUSING Barcelona. Un aviso por cada piso.</p>
+<div class="b"><label class="l" for="q">Piso</label>
+<div id="busca" class="b" style="margin:0"><input class="c" id="q" placeholder="Escribe el código o la calle" autocomplete="off"><div class="lista" id="lista"></div></div>
+<div id="elegido" class="b" style="margin:0" hidden><div class="sel"><div><b id="cod"></b><span class="p" id="dir"></span></div><button type="button" id="cambiar">Cambiar</button></div>
+<p class="ojo" id="ojo" hidden>Este piso ya tiene una orden abierta: <b id="abierta"></b>. Si es lo mismo, no hace falta otro aviso.</p></div></div>
+<div class="b"><span class="l" id="lt">Qué necesitas</span><div class="dos" role="group" aria-labelledby="lt"><button type="button" data-t="rep" aria-pressed="true">Reparar una avería</button><button type="button" data-t="pre" aria-pressed="false">Pedir presupuesto</button></div></div>
+<div class="b"><label class="l" for="que">Qué ocurre</label><textarea class="c" id="que" rows="3" placeholder="Ejemplo: el fregadero no traga"></textarea>
+<label class="foto"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg><span id="ft">Añadir foto</span><input type="file" id="fotos" accept="image/*" multiple></label>
+<div class="minis" id="minis"></div></div>
+<div class="b"><label class="l" for="acc">Cómo se entra al piso</label><input class="c" id="acc" placeholder="Llaves, código o persona de contacto"></div>
+<div class="b"><button type="button" class="go" id="enviar">Enviar aviso</button><p id="falta" role="status"></p></div>
+</section>
+<section id="fin" class="ok" hidden>
+<svg aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" fill="none"><circle cx="28" cy="28" r="28" fill="#1d7a45"/><path d="M16 29l8 8 16-17" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1 tabindex="-1" id="tf">Aviso recibido</h1><p class="sub" id="xf"></p>
+<div class="ficha"><b>AMJ-802</b><span class="l" id="pf"></span><span id="af"></span></div>
+<button type="button" class="otro" id="otro">Enviar otro aviso</button>
+</section>
+<p class="pie">Maqueta con datos inventados. No envía ni guarda nada.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const PISOS=[{c:'DEMO1_11',d:'Calle de Ejemplo 1, 1.º 1.ª'},{c:'DEMO1_32',d:'Calle de Ejemplo 1, 3.º 2.ª',a:'AMJ-801'},{c:'DEMO8_21',d:'Avenida Inventada 8, 2.º 1.ª'}];
+let piso=null,tipo='rep',n=0;
+function pinta(){
+  const q=$('q').value.trim().toLowerCase(),L=PISOS.filter(p=>!q||(p.c+' '+p.d).toLowerCase().includes(q));
+  $('lista').replaceChildren(...L.map(p=>{const b=document.createElement('button'),t=document.createElement('b'),s=document.createElement('span');b.type='button';t.textContent=p.c;s.className='p';s.textContent=p.d;b.append(t,s);b.onclick=()=>{piso=p;$('falta').textContent='';pinta()};return b}));
+  if(!L.length){const x=document.createElement('p');x.className='p';x.textContent='No encontramos ese piso. Prueba con la calle.';$('lista').append(x)}
+  $('busca').hidden=!!piso;$('elegido').hidden=!piso;
+  if(piso){$('cod').textContent=piso.c;$('dir').textContent=piso.d;$('ojo').hidden=!piso.a;$('abierta').textContent=piso.a||''}
+  document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===tipo));
+  $('ft').textContent=n?(n===1?'1 foto añadida':n+' fotos añadidas'):'Añadir foto';
+}
+$('q').oninput=pinta;$('cambiar').onclick=()=>{piso=null;$('q').value='';pinta();$('q').focus()};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tipo=b.dataset.t;pinta()});
+$('fotos').onchange=e=>{for(const f of e.target.files){if(!f.type.startsWith('image/'))continue;const i=new Image();i.alt='Foto '+(++n);i.src=URL.createObjectURL(f);$('minis').append(i)}e.target.value='';pinta()};
+$('que').oninput=()=>$('falta').textContent='';
+$('enviar').onclick=()=>{
+  if(!piso){$('falta').textContent='Elige el piso.';return}
+  if(!$('que').value.trim()){$('falta').textContent='Escribe qué ocurre.';return}
+  $('xf').textContent=tipo==='pre'||piso.a?'AMJ lo revisa y te responde.':'Ya se lo hemos enviado al técnico. Guarda este número para preguntar por el aviso.';
+  $('pf').textContent=piso.c+' · '+piso.d;$('af').textContent=$('que').value.trim();
+  $('form').hidden=true;$('fin').hidden=false;scrollTo(0,0);$('tf').focus({preventScroll:true});
+};
+$('otro').onclick=()=>{piso=null;tipo='rep';n=0;$('q').value=$('que').value=$('acc').value='';$('minis').replaceChildren();$('form').hidden=false;$('fin').hidden=true;pinta();scrollTo(0,0)};
+pinta();
+</script>
+</body>
+</html>
