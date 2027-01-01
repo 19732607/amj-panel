@@ -3269,6 +3269,9 @@ const RANGE='Todas las órdenes reales del servidor, sin órdenes de prueba.';
 /* Revisión de tickets y excepciones de material (igual que el Panel principal, 06/12/2026) */
 const pendingReceiptApprovals=new Set();
 let receiptApprovalStatus='';
+/* Motivos de revisión en palabras (AMJ-ARQ-027). Un código nuevo sale tal cual: nunca se oculta. */
+const TICKET_MOTIVO={AI_UNAVAILABLE:'La IA no pudo leerlo',UNREADABLE:'No se lee bien',DATE_MISMATCH:'La fecha no es la de la orden',TECHNICIAN_TAX_ID_MISSING:'Falta el NIF del técnico',NOT_IN_TECHNICIAN_NAME:'No está a nombre del técnico',DUPLICATE:'⚠ Ticket repetido: ya se presentó antes',NO_QUOTE:'Sin material declarado',EXCEEDS_QUOTE:'Supera lo declarado'};
+const ticketMotivos=i=>[...(i||[])].sort((a,b)=>(b==='DUPLICATE')-(a==='DUPLICATE')).map(c=>TICKET_MOTIVO[c]||c).join(' · ')||'—';
 function receiptApprovalButton(receipt){
   const button=el('button','out','Aprobar');
   button.type='button';
@@ -3277,7 +3280,7 @@ function receiptApprovalButton(receipt){
   if(!receipt.id||!Number.isFinite(amount)||amount<=0) return 'Corrige el total en la app';
   button.onclick=async()=>{
     if(!session||pendingReceiptApprovals.has(receipt.id)) return;
-    if(!window.confirm('¿Aprobar '+eur(amount)+' del ticket de la orden AMJ-'+receipt.reference+'?')) return;
+    if(!window.confirm(((receipt.issues||[]).includes('DUPLICATE')?'ATENCIÓN: este ticket ya se presentó antes. Si lo apruebas, puede pagarse dos veces.\n\n':'')+'¿Aprobar '+eur(amount)+' del ticket de la orden AMJ-'+receipt.reference+'?')) return;
     pendingReceiptApprovals.add(receipt.id);
     button.disabled=true;
     receiptApprovalStatus='';
@@ -3854,7 +3857,7 @@ const SECS={
      src('Revisa los tickets y autoriza el importe de materiales en las órdenes que requieren una decisión de AMJ.'),
      ...(receiptApprovalStatus?[Object.assign(src(receiptApprovalStatus),{role:'status'})]:[]),
      ...matFalta(),
-     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,tcDe(r)||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',(r.issues||[]).join(', ')||'—',receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
+     card('Tickets por revisar',['Orden','Técnico','Proveedor','Fecha ticket','Total','Motivo','Acción'],rc.map(r=>['AMJ-'+r.reference,tcDe(r)||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?Number(r.total).toFixed(2)+' €':'—',ticketMotivos(r.issues),receiptApprovalButton(r)]),'No hay tickets pendientes de revisar.'),
      card('Órdenes con materiales pendientes de AMJ',['Orden','Técnico','Terminada','Motivo','Acción'],od.map(x=>['AMJ-'+x.reference,tcDe(x)||'—',fmtD(x.finished_at),({NO_RECEIPT:'Sin ticket',NO_QUOTE:'Sin presupuesto de materiales',EXCEEDS_QUOTE:'Ticket supera lo presupuestado',RECEIPTS_PENDING:'Ticket por revisar'})[(x.materials_state||{}).reason]||(x.materials_state||{}).reason||'—',orderMaterialsAction(x)]),'No hay órdenes pendientes.'),
      card('Histórico de tickets (60 días)',['Orden','Técnico','Proveedor','Fecha ticket','Total ticket','Aceptado','Estado'],(RH||[]).map(r=>['AMJ-'+r.reference,tcDe(r)||'—',r.vendor_name||'—',r.receipt_date?fmtD(r.receipt_date):'—',r.total!=null?eur(r.total):'—',r.accepted_total!=null?eur(r.accepted_total):'—',badge(({approved:'Aprobado',validated:'Validado',rejected:'Rechazado',withdrawn:'Retirado',pending_review:'Por revisar'})[r.status]||r.status,r.status==='approved'||r.status==='validated'?'ok':(r.status==='pending_review'?'s-pending':'no'))]),RH?'No hay tickets en los últimos 60 días.':'Cargando…')] }],
  informes:['Informes',()=>{ if(!repDay) repDay=todayStr();
