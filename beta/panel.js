@@ -577,6 +577,19 @@ function spPayLabel(x){
 }
 /* AMJ-ARQ-005: órdenes cuyo cliente no se lee en su texto (particulares, internas, sin cliente y corregidas). Sin esa función en el servidor, todo sigue como antes. */
 let AP=null; /* 24/12/2026 (AMJ-ARQ-007): respuestas del cliente a los presupuestos. null = el servidor aún no lo tiene */
+/* 02/01/2027 (AMJ-ARQ-030): avisos que el cliente escribe en su enlace. null = el servidor aún no los tiene y la sección no aparece. La pantalla está en gestion/avisos.js y lleva su propio estado. */
+let AV=null, avVista=null, avCaja=null;
+async function avApi(accion,d){ let nuevo=null;
+  if(accion==='decidir') await rpcW('amj_admin_aviso_decidir',{p_aviso:d.id,p_accion:d.accion,p_datos:d.extra||{}});
+  if(accion==='persona') await rpcW('amj_admin_avisos_persona',{p_accion:d.que,p_datos:d});
+  if(accion==='modo') await rpcW('amj_admin_avisos_modo',{p_modo:d.modo});
+  if(accion==='enlace'){ const x=await rpcW('amj_admin_avisos_enlace',{p_cliente:d.cliente,p_accion:d.que}); if(x&&x.llave) nuevo={cliente:d.cliente,url:'https://amjmaintenance.es/avisos#'+x.llave} }
+  AV=await rpc('amj_admin_avisos',{}); avCuenta(); if(accion==='decidir') setTimeout(load,0); return nuevo?{...AV,nuevo}:AV }
+async function avFoto(ruta){ const x=await fetch(SB+'/storage/v1/object/authenticated/amj-service-media/'+ruta.split('/').map(encodeURIComponent).join('/'),{headers:await authHdr()}); if(!x.ok) throw new Error('FOTO'); return URL.createObjectURL(await x.blob()) }
+function avCuenta(){ const b=$('navav'); if(!b) return; const q=$('seccion-movil')?.querySelector('option[value=avisos]'), hay=!!AV&&!!window.AvisosPanel; b.hidden=!hay; if(q) q.hidden=q.disabled=!hay; const n=hay?AV.confirmar.length+AV.riesgo.length:0; $('avn').textContent=n?String(n):'' }
+function avSeccion(){ if(!AV||!window.AvisosPanel) return [el('div','empty','El servidor todavía no tiene los avisos de clientes.')];
+  if(!avVista){ const st=el('style'); st.textContent=AvisosPanel.css; document.head.append(st); avCaja=el('div'); avCaja.style.paddingBottom='96px'; /* hueco para el botón flotante del móvil */ avVista=AvisosPanel(avCaja,avApi,avFoto,true) }
+  avVista.recarga(AV); return [avCaja] }
 let FR=null, CE=null; const FRB=location.pathname.includes('/beta/'); /* 27/12/2026 (AMJ-ARQ-014): facturas recibidas y correos sin contestar. De momento solo en beta. null = el servidor aún no los tiene */
 let BN=null; /* 24/12/2026 (AMJ-ARQ-012): el banco y las facturas recibidas. null = el servidor aún no los tiene */
 let CM=null; /* 24/12/2026 (AMJ-ARQ-011): contactos comerciales. null = el servidor aún no los tiene */
@@ -645,6 +658,7 @@ async function load(){
     try{ const x=await rpc('amj_admin_aprobaciones',{}); AP=x&&Array.isArray(x.casos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) AP=null }
     try{ const x=await rpc('amj_admin_informados',{}); IE=x&&Array.isArray(x.envios)?x:null; IEO={} }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) IE=null }
     try{ const x=await rpc('amj_admin_banco',{}); BN=x&&Array.isArray(x.por_decidir)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) BN=null }
+    try{ const x=await rpc('amj_admin_avisos',{}); AV=x&&Array.isArray(x.confirmar)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) AV=null }
     if(FRB){ try{ const x=await rpc('amj_admin_facturas_control',{}); FR=x&&Array.isArray(x.facturas)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) FR=null } try{ const x=await rpc('amj_admin_correos',{}); CE=x&&Array.isArray(x.correos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) CE=null } }
     try{ const x=await rpc('amj_admin_comercial',{}); CM=x&&Array.isArray(x.contactos)?x:null }catch(e){ if(e.message==='ACCESS_DENIED') throw e; if(e.status===404) CM=null }
     const fresh=normalize(all), changed=new Set();
@@ -3387,6 +3401,7 @@ function alItems(){
     else if(/^informe_sin_copia:/.test(k)) out.push({...base,g:'Órdenes',n:'d',tipo:'Informe enviado sin su copia',titulo:(a.detalle||'').split(':')[0]+' · informe enviado',acc:['informes','visto']});
     else if(o&&/^aprobacion_cobro:/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:'Trabajo aprobado sin su cobro',titulo:'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''),acc:['finance','abrir']});
     else if(/^aprobacion(_espera)?:/.test(k)) out.push({...base,g:'Dinero',n:'d',tipo:/_espera/.test(k)?'El cliente no contesta':'Falta la aprobación del cliente',titulo:o?'AMJ-'+o.ref+' · '+clName(o.cl)+(o.piso?' · '+o.piso:''):(a.detalle||'').split(':')[0]+' · extra sin orden',acc:o?['aprobar','abrir']:['aprobar','finance']});
+    else if(/^aviso_cliente/.test(k)) out.push({...base,g:'Órdenes',n:'u',tipo:/apagado|codigo/.test(k)?'Avisos de clientes':'Aviso de un cliente por decidir',titulo:o?'AMJ-'+o.ref:/apagado/.test(k)?'Avisos apagados':/codigo/.test(k)?'El código no llega por correo':'Aviso '+(k.split(':')[1]||''),acc:['avisos']});
     else if(/^aviso_sin_(aceptar|iniciar)/.test(k)&&o) out.push({...base,g:'Órdenes',n:'u',tipo:'Orden sin aceptar',titulo:'AMJ-'+o.ref+' · '+(o.tc||'sin técnico'),acc:['llamar','whatsapp','reasignar','abrir']});
     /* a alguien le falla la app (29/12/2026): si es técnico, se le llama desde aquí. Se cierra solo cuando le funciona. De momento solo en beta/. */
     else if(k.startsWith('movil_aviso:')){ const t=(T||[]).find(x=>String(x.id).startsWith(k.split(':')[2])); out.push({...base,o:o||(t&&{tid:t.id}),g:'Órdenes',n:'d',tipo:'No le funciona la app',titulo:(a.detalle||'').split(':')[0],acc:t?['llamar','whatsapp','claude']:['claude']}); }
@@ -3441,6 +3456,7 @@ const AL_ACC={
   visto:['👁 Marcar como visto','Queda anotado quién y cuándo',true],
   revisado:['✓ Revisado, es correcto','Queda anotado; no vuelve a salir',true],
   cliente:['Abrir la ficha del cliente','Contrato, cuota, cupo y pisos',true],
+  avisos:['Abrir Avisos de clientes','Ahí lo decides con un toque',true],
   finance:['Abrir FINANCE por cliente','Cuotas, extras y cierres',false],
   pagos:['Abrir Pagos a técnicos','',false],
   informes:['Abrir Informes','',false],
@@ -3457,6 +3473,7 @@ async function alDo(it,a){
   if(a==='pendiente'&&o){ const x=pdDe(o.ref); if(x&&x.abierto){ x.candidatas?openDr(o):pdAbrir(x); return } alMsg='Este pendiente ya está resuelto. La alerta se quita sola en unos minutos.' }
   if(a==='banco_visto'){ const x=BN&&BN.extractos.find(z=>z.id===it.key.slice(16)); if(x&&x.estado==='rechazado'){ bnQuitar(x); return } alMsg='Ya está visto. La alerta se quita sola en unos minutos.' }
   if(a==='recibidas'||a==='correos'){ frMsg=''; alGo(a); return }
+  if(a==='avisos'){ alGo('avisos'); return }
   if(/^banco/.test(a)){ alGo('banco'); return }
   if(/^contacto/.test(a)){ if(!it.c){ alGo('comercial'); return } if(a==='contacto') cmPaso(it.c); else cmFicha(it.c); return }
   if(/corregir/.test(a)&&o){ const c=ieCam(o); if(c&&!c.como){ ieDecide(c,a==='no_corregir'?'no_hace_falta':'proximo',a==='corregir_ya'); return } if(c&&a==='corregir_ya'){ repUna(o.ref); return } alMsg='Ya está decidido. La alerta se quita sola en unos minutos.' }
@@ -4011,15 +4028,17 @@ const SECS={
    out.push(card('Valoraciones del periodo',['Orden','Cliente','Técnico','Valoración','Fecha','Comentario'],RVp.map(r=>['AMJ-'+r.reference,r.customer||'—',tcDe(r)||'—','★'.repeat(Number(r.stars))+'☆'.repeat(5-Number(r.stars)),fmtD(r.created_at),r.comment||'—']),RV?'No hay valoraciones en el periodo.':'Cargando…'));
    out.push(src('Datos reales del servidor, sin órdenes de prueba. «Hasta empezar» = de creada a iniciada; «hasta terminar» = de creada a finalizada. Severidad, prioridad, subcategoría, reabiertas y pool no existen en AMJ y no se muestran.'));
    return out }],
+ avisos:['Avisos de clientes',()=>avSeccion()],
  alertas:['Alertas',()=>alertasAcc()],
  estado:['Estado de AMJ',()=>estadoAmj()]
 };
-function renderSec(modo){
+function renderSec(modo){ avCuenta();
   [['navfr',FR,'recibidas','frn',()=>frDe('rojo').length+frDe('amarillo').length],['navce',CE,'correos','cen',()=>CE.correos.length]].forEach(([i,D,v,q,f])=>{ const b=$(i); if(!b) return; const x=$('seccion-movil')?.querySelector('option[value='+v+']'); b.hidden=!D; if(x) x.hidden=x.disabled=!D; const m=D?f():0; $(q).textContent=m?String(m):'' });
   const n=alMias().length; $('alertn').textContent=n?String(n):''; { const b=$('navea'); if(b){ b.hidden=!EA; const q=$('seccion-movil')?.querySelector('option[value=estado]'); if(q) q.hidden=q.disabled=!EA } } { const m=((PD||{}).pendientes||[]).filter(x=>x.abierto).length, b=$('navpd'); if(b){ b.hidden=!PD; const q=$('seccion-movil')?.querySelector('option[value=pendientes]'); if(q) q.hidden=q.disabled=!PD; $('pdn').textContent=m?String(m):'' } { const nc=$('navcm'); if(nc){ nc.hidden=!CM; const o=$('seccion-movil')?.querySelector('option[value=comercial]'); if(o) o.hidden=o.disabled=!CM; const n3=CM?cmL().filter(cmToca).length:0; $('cmn').textContent=n3?String(n3):''; } } const z=$('navap'); if(z){ const n2=apCasos().filter(c=>/espera|pedir|extra/.test(c.grupo)).length, q2=$('seccion-movil')?.querySelector('option[value=aprobaciones]'); z.hidden=!AP; if(q2) q2.hidden=q2.disabled=!AP; $('apn').textContent=n2?String(n2):'' } }
   const isO=sec==='ordenes'; $('sec-ordenes').hidden=!isO; $('sec-other').hidden=isO;let firma=null;
   if(sec!=='ingresos') finVistaFirma=null;
   if(isO){if(modo!=='auto'){fillFilters();render()}return}
+  if(modo==='auto'&&sec==='avisos'&&avVista&&AV&&$('obody').contains(avCaja)){ avVista.recarga(AV); return }   // no se repinta: se perdería lo que se está escribiendo
   if(modo==='auto'&&sec!=='ingresos'&&secFirma&&secFirma===firmaDatos()){ if(sec==='banco') refrescarBancoProgramado(); if(sec==='banco'||sec==='pagos') refrescarControl(); if(sec==='informes') repEns(); return }
   if(sec==='ingresos'){
     if(modo==='auto'&&ingForm)return;
@@ -4172,7 +4191,7 @@ function nwSummary(){
 let ordenPedida=false;
 function start(){ $('login').hidden=true; $('app').hidden=false; $('fab').hidden=false;
   const entrada=new URLSearchParams(location.search).get('seccion');
-  if(['gastos','ingresos','informes','clientes','banco','pagos','alertas'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
+  if(['gastos','ingresos','informes','clientes','banco','pagos','alertas','avisos'].includes(entrada)) document.querySelector('.nav[data-sec="'+entrada+'"]').click();
   /* ?orden=586: el correo de la mañana abre cada orden con un toque */
   const pide=/^\d{1,9}$/.exec(new URLSearchParams(location.search).get('orden')||''); if(pide&&!ordenPedida){ ordenPedida=true; let v=0; const abre=setInterval(()=>{ const o=O.find(x=>Number(x.ref)===Number(pide[0])); if(o||++v>60||!session) clearInterval(abre); if(o) openDr(o) },500) }
   load(); clearInterval(timer); timer=setInterval(()=>{ load(); liveLabel() },POLL) }

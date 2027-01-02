@@ -206,6 +206,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 <script defer src="../solicitudes/navegacion.js"></script>
 <link rel="stylesheet" href="../documentos/marca.css">
 <script src="../documentos/marca.js" defer></script>
+<script src="../gestion/avisos.js?v=avisos-20270102" defer></script>
 <script src="../gestion/gestion.js?v=cancelar-20261229p" defer></script>
 <link rel="stylesheet" href="../solicitudes/recepcion.css?v=1"><script defer src="../solicitudes/recepcion.js?v=correo-respuestas-20261221"></script></head>
 <body>
@@ -221,6 +222,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
  <button type="button" class="nav on" data-sec="ordenes">▤ Órdenes</button>
  <button type="button" class="nav" data-sec="comercial" id="navcm" hidden>◇ Comercial <span class="soon" id="cmn"></span></button>
  <a class="nav" id="solicitudes-web" href="../solicitudes/?vista=beta&amp;sp=gmail2">Solicitudes de Spotahome</a>
+ <button type="button" class="nav" data-sec="avisos" id="navav" hidden>✉ Avisos de clientes <span class="soon" id="avn"></span></button>
  <button type="button" class="nav" data-sec="pendientes" id="navpd" hidden>◷ Trabajos pendientes <span class="soon" id="pdn"></span></button>
  <button type="button" class="nav" data-sec="aprobaciones" id="navap" hidden>✓ Presupuestos por aprobar <span class="soon" id="apn"></span></button>
  <button type="button" class="nav" data-sec="hoy">◎ Hoy por zona</button>
@@ -282,7 +284,7 @@ tr.flash td{animation:fl 2.5s}@keyframes fl{0%{background:#fff3b8}100%{backgroun
 const acceso = document.getElementById('lerr');
 if (panelPublicado) {
   const programa = document.createElement('script');
-  programa.src = 'panel.js?v=ticket-20270101a';
+  programa.src = 'panel.js?v=avisos-20270102';
   programa.onload = () => {
     for (const id of ['le', 'lp', 'lb']) document.getElementById(id).disabled = false;
   };
